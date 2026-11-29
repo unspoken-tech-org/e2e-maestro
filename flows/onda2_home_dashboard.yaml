@@ -1,0 +1,22 @@
+url: http://localhost:3000
+---
+# Onda 2 (§5.7): Home Dashboard — estatísticas por grupo, banner de duplicados e atalho Nova OS
+- runFlow: subflows/boot_home.yaml
+- assertVisible: "Início"
+- assertVisible: "Ordens de serviço"
+- assertVisible: "Em revisão.*"
+- tapOn:
+    id: "home.stat.revision"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 15000
+- tapOn:
+    id: "drawer.home"
+- extendedWaitUntil:
+    visible: "Início"
+    timeout: 15000
+- tapOn:
+    id: "home.newOrder"
+- extendedWaitUntil:
+    visible: "Nova Ordem de Serviço"
+    timeout: 15000

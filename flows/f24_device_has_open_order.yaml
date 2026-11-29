@@ -1,0 +1,31 @@
+url: http://localhost:3000
+---
+# R6 (Decisão 3): aparelho com OS aberta fica bloqueado, mostra "Já está na oficina (OS #X)"
+# com link para a OS e oferece "Clonar Aparelho".
+# Massa: db/scenarios/onda2_lote_a.sh (Elisa Lote A).
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: Elisa Lote A
+- tapOn:
+    id: "newOrder.customer.${ELISA_CUSTOMER}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.device.${ELISA_DEVICE}.busy"
+      containsDescendants:
+        - text: "Já está na oficina \\(OS #${ELISA_ORDER}\\)"
+    timeout: 15000
+- assertVisible:
+    id: "newOrder.device.${ELISA_DEVICE}.clone"
+# Tocar no aparelho bloqueado não avança para o Passo 3
+- tapOn:
+    id: "newOrder.device.${ELISA_DEVICE}"
+- assertVisible: "2. Aparelho de Elisa Lote A"
+- assertNotVisible:
+    id: "newOrder.problemField"
+# O link abre a OS em aberto
+- tapOn:
+    id: "newOrder.device.${ELISA_DEVICE}.openOrder"
+- extendedWaitUntil:
+    visible: "Dados da OS"
+    timeout: 15000

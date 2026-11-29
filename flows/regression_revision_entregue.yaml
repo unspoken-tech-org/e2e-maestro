@@ -1,0 +1,82 @@
+url: http://localhost:3000
+---
+# Regressão W1-F3 + W2-B2 (front v1.8.0):
+# 1. OS DESCARTADO (ID 8) não mostra botão "Abrir revisão" nem chip de revisão.
+# 2. OS ENTREGUE (ID 7) mostra "Abrir revisão" -> cancelar não cria OS ->
+#    abrir novamente e confirmar cria nova OS com dados da origem e abre no detalhe.
+- runFlow: subflows/boot_home.yaml
+- runFlow: subflows/open_devices.yaml
+
+# 1. Validar que OS DESCARTADO (ID 8) não mostra botão/chip de revisão
+- tapOn:
+    id: "(searchDevices|allDevices)\\.search"
+- inputText: "Inspiron 15"
+- extendedWaitUntil:
+    visible:
+      id: "device.card.8"
+    timeout: 15000
+- tapOn:
+    id: "device.card.8"
+- extendedWaitUntil:
+    visible:
+      id: "deviceDetail.customerLink"
+    timeout: 15000
+- assertVisible: ".*Descartado.*"
+- assertNotVisible:
+    id: "deviceDetail.openRevision"
+- assertNotVisible:
+    id: "deviceDetail.revision"
+
+# 2. Voltar à lista e abrir OS ENTREGUE (ID 7)
+- runFlow: subflows/open_devices.yaml
+- tapOn:
+    id: "(searchDevices|allDevices)\\.search"
+- inputText: "Galaxy S23"
+- extendedWaitUntil:
+    visible:
+      id: "device.card.7"
+    timeout: 15000
+- tapOn:
+    id: "device.card.7"
+- extendedWaitUntil:
+    visible:
+      id: "deviceDetail.openRevision"
+    timeout: 15000
+- assertVisible: ".*Entregue.*"
+
+# 3. Abrir modal "Abrir revisão" e cancelar (nada é criado)
+- tapOn:
+    id: "deviceDetail.openRevision"
+- extendedWaitUntil:
+    visible:
+      id: "deviceDetail.openRevision.cancel"
+    timeout: 10000
+- tapOn:
+    id: "deviceDetail.openRevision.cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "deviceDetail.openRevision.cancel"
+    timeout: 10000
+- assertVisible: ".*Entregue.*"
+- assertVisible:
+    id: "deviceDetail.openRevision"
+
+# 4. Abrir modal novamente e confirmar -> navega para a nova OS de revisão
+- tapOn:
+    id: "deviceDetail.openRevision"
+- extendedWaitUntil:
+    visible:
+      id: "deviceDetail.openRevision.confirm"
+    timeout: 10000
+- tapOn:
+    id: "deviceDetail.openRevision.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "deviceDetail.revision"
+    timeout: 15000
+- assertNotVisible:
+    id: "deviceDetail.openRevision"
+- assertVisible: ".*Novo.*"
+- assertVisible: ".*Lucas Ferreira Santos.*"
+- assertVisible:
+    id: "deviceDetail.customerLink"

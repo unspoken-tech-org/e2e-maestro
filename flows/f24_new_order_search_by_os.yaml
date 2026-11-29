@@ -1,0 +1,19 @@
+url: http://localhost:3000
+---
+# R3 (Decisão 10): `OS-NNNN` (sem distinguir maiúsculas) e o número puro encontram o cliente da OS.
+# Massa: db/scenarios/onda2_lote_a.sh (Elisa Lote A, OS aberta).
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: os-${ELISA_ORDER}
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.customer.${ELISA_CUSTOMER}"
+    timeout: 15000
+- assertNotVisible:
+    id: "newOrder.customer.(?!${ELISA_CUSTOMER}$).*"
+- tapOn:
+    id: "newOrder.customer.${ELISA_CUSTOMER}"
+- extendedWaitUntil:
+    visible: "2. Aparelho de Elisa Lote A"
+    timeout: 15000

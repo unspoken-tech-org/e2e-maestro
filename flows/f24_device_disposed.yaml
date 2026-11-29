@@ -1,0 +1,23 @@
+url: http://localhost:3000
+---
+# R7 (Decisão 3): aparelho cuja última OS é DESCARTADO aparece com selo "Descartado" e não é selecionável.
+# Massa: db/scenarios/onda2_lote_a.sh (Fabio Lote A).
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: Fabio Lote A
+- tapOn:
+    id: "newOrder.customer.${FABIO_CUSTOMER}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.device.${FABIO_DEVICE}.disposed"
+      containsDescendants:
+        - text: "Descartado"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.device.${FABIO_DEVICE}"
+- assertVisible: "2. Aparelho de Fabio Lote A"
+- assertNotVisible:
+    id: "newOrder.problemField"
+- assertNotVisible:
+    id: "newOrder.device.${FABIO_DEVICE}.clone"

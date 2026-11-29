@@ -1,0 +1,6 @@
+# Escopo padrão ao rodar `run-flow.sh e2e-maestro/flows/`:
+# executa apenas os flows da raiz (que usam proxy=pass e web-start.sh padrão).
+# Exclui subflows/ (blocos reutilizáveis), faults/ (exigem proxy-mode.sh) e auth/ (exigem --no-dev-key),
+# que continuam executáveis individualmente passando o caminho do arquivo.
+flows:
+  - "*"

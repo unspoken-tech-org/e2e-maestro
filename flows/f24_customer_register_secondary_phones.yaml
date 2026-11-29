@@ -1,0 +1,71 @@
+url: http://localhost:3000
+---
+# R13 (B7): cadastro de cliente aberto pela lista de clientes aceita até 3 telefones
+# secundários; o 4º não é oferecido e os três aparecem no detalhe do cliente.
+# Massa: NEW_CUSTOMER_CPF de db/scenarios/onda2_lote_a.sh.
+- runFlow: subflows/boot_home.yaml
+- runFlow: subflows/open_customers.yaml
+- tapOn:
+    id: "customersList.addCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "customerRegister.submit"
+    timeout: 15000
+- tapOn:
+    id: "customerRegister.name"
+- inputText: "Helena Lote A"
+- tapOn:
+    id: "customerRegister.cpf"
+- inputText: "${NEW_CUSTOMER_CPF}"
+- tapOn:
+    id: "customerRegister.gender"
+- tapOn:
+    id: "customerRegister.gender.Feminino"
+- tapOn:
+    id: "customerRegister.mainPhone"
+- inputText: "11977770000"
+- tapOn:
+    id: "secondaryPhone.add"
+- tapOn:
+    id: "secondaryPhone.0.name"
+- inputText: "Trabalho"
+- tapOn:
+    id: "secondaryPhone.0.number"
+- inputText: "11977770001"
+- tapOn:
+    id: "secondaryPhone.add"
+- tapOn:
+    id: "secondaryPhone.1.name"
+- inputText: "Recado"
+- tapOn:
+    id: "secondaryPhone.1.number"
+- inputText: "11977770002"
+- tapOn:
+    id: "secondaryPhone.add"
+- tapOn:
+    id: "secondaryPhone.2.name"
+- inputText: "Esposa"
+- tapOn:
+    id: "secondaryPhone.2.number"
+- inputText: "11977770003"
+# Limite de 3: o botão some
+- assertNotVisible:
+    id: "secondaryPhone.add"
+- tapOn:
+    id: "customerRegister.submit"
+# Cadastro salvo: abre o detalhe do cliente com sexo e os 3 secundários persistidos
+# (valores de input não são expostos ao Maestro Web; conferência por id).
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.gender.Feminino"
+    timeout: 15000
+- assertNotVisible:
+    id: "customerRegister.submit"
+- assertVisible:
+    id: "secondaryPhone.0"
+- assertVisible:
+    id: "secondaryPhone.1"
+- assertVisible:
+    id: "secondaryPhone.2"
+- assertNotVisible:
+    id: "secondaryPhone.3"

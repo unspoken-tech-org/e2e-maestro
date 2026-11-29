@@ -1,0 +1,8 @@
+url: http://localhost:3000
+---
+# Subflow: abre o app em Flutter Web e aguarda o auto-login (DEV_API_KEY) pousar na Home
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "drawer.customers"
+    timeout: 30000

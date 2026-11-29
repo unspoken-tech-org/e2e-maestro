@@ -1,0 +1,66 @@
+url: http://localhost:3000
+---
+# R14 (Decisão 12): acessórios com chips sugeridos e item novo digitado (find-or-create no envio).
+# Massa: db/scenarios/onda2_lote_a.sh (Gabi Lote A; roda depois de f24_new_order_atomic ou não, tanto faz).
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: Gabi Lote A
+- tapOn:
+    id: "newOrder.customer.${GABI_CUSTOMER}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDevice"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.newDevice"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.accessoryField"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.typeField"
+- inputText: "Tablet"
+- tapOn:
+    id: "newOrder.brandField"
+- inputText: "Samsung"
+- tapOn:
+    id: "newOrder.modelField"
+- inputText: "Galaxy Tab A9"
+- tapOn:
+    id: "newOrder.problemField"
+- inputText: "Bateria estufada"
+- tapOn:
+    id: "newOrder.accessoryField"
+- inputText: "Capa E2E Azul"
+- pressKey: Enter
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.accessory.Capa E2E Azul"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.submitButton"
+- extendedWaitUntil:
+    visible: "Dados da OS"
+    timeout: 15000
+- assertVisible: "Problema: Bateria estufada"
+# O item novo entrou no catálogo: aparece no autocomplete de uma próxima OS
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: Gabi Lote A
+- tapOn:
+    id: "newOrder.customer.${GABI_CUSTOMER}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDevice"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.newDevice"
+- tapOn:
+    id: "newOrder.accessoryField"
+- inputText: "Capa E2E"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.accessory.Capa E2E Azul"
+    timeout: 10000

@@ -1,0 +1,46 @@
+url: http://localhost:3000
+---
+# R11 (Decisão 13): garantia da origem vencida -> marcar revisão pede confirmação;
+# cancelar mantém cobrável, confirmar abre a OS como revisão ligada à origem.
+# Massa: db/scenarios/onda2_lote_a.sh (Diego Lote A, ENTREGUE há 200 dias).
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: Diego Lote A
+- tapOn:
+    id: "newOrder.customer.${DIEGO_CUSTOMER}"
+- extendedWaitUntil:
+    visible: ".*AP-${DIEGO_DEVICE}.*Garantia vencida.*"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.device.${DIEGO_DEVICE}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.revisionSwitch"
+    timeout: 10000
+- assertNotVisible:
+    id: "newOrder.warrantySuggestion"
+- tapOn:
+    id: "newOrder.revisionSwitch"
+- extendedWaitUntil:
+    visible: "Garantia vencida"
+    timeout: 5000
+- assertVisible: ".*A garantia deste aparelho venceu em .*"
+- tapOn:
+    id: "newOrder.expiredWarrantyDialog.cancel"
+- assertNotVisible: "Revisão é sem cobrança. Desmarque a revisão para cobrar"
+- tapOn:
+    id: "newOrder.revisionSwitch"
+- tapOn:
+    id: "newOrder.expiredWarrantyDialog.confirm"
+- assertVisible: "Revisão é sem cobrança. Desmarque a revisão para cobrar"
+- tapOn:
+    id: "newOrder.problemField"
+- inputText: "Tela trincada de novo"
+- tapOn:
+    id: "newOrder.submitButton"
+- extendedWaitUntil:
+    visible: "Dados da OS"
+    timeout: 15000
+- assertNotVisible: "Não está em revisão"
+- assertVisible: "Problema: Tela trincada de novo"

@@ -1,0 +1,6 @@
+# Configuração local ativa (copie de .env.example)
+.env
+
+# Artefatos de execução (logs, PIDs, worktrees temporários, relatórios Maestro)
+.runs/
+__pycache__/

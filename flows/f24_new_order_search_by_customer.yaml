@@ -1,0 +1,22 @@
+url: http://localhost:3000
+---
+# R4: busca por nome e por telefone filtra a lista de clientes.
+# Massa: db/scenarios/onda2_lote_a.sh (Diego e Fabio Lote A).
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: Diego Lote
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.customer.${DIEGO_CUSTOMER}"
+    timeout: 15000
+- assertNotVisible:
+    id: "newOrder.customer.${FABIO_CUSTOMER}"
+- eraseText: 30
+- inputText: "11988880004"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.customer.${FABIO_CUSTOMER}"
+    timeout: 15000
+- assertNotVisible:
+    id: "newOrder.customer.${DIEGO_CUSTOMER}"

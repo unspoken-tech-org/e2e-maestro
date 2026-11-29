@@ -1,0 +1,18 @@
+url: http://localhost:3000
+---
+# Caminho triste (validação UI): submeter cadastro de cliente vazio deve bloquear envio e exibir erro
+- runFlow: subflows/boot_home.yaml
+- runFlow: subflows/open_customers.yaml
+- tapOn:
+    id: "customersList.addCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "customerRegister.submit"
+    timeout: 15000
+- tapOn:
+    id: "customerRegister.submit"
+- extendedWaitUntil:
+    visible: "Por favor, selecione o sexo"
+    timeout: 10000
+- assertVisible:
+    id: "customerRegister.submit"

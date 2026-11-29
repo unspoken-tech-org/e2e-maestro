@@ -1,0 +1,22 @@
+url: http://localhost:3000
+---
+# Onda 2 (§5.7): Listagem de clientes, ficha com Aparelhos do Cliente e tela de Duplicados
+- runFlow: subflows/boot_home.yaml
+- tapOn:
+    id: "drawer.customers"
+- extendedWaitUntil:
+    visible: "Clientes"
+    timeout: 15000
+- tapOn:
+    id: "customersList.searchField"
+- inputText: "Ana Beatriz"
+- extendedWaitUntil:
+    visible: "Ana Beatriz"
+    timeout: 15000
+- tapOn:
+    id: "customersList.card.1"
+- extendedWaitUntil:
+    visible: "Aparelhos do Cliente"
+    timeout: 15000
+- assertVisible:
+    id: "customerDetail.newOrderButton"

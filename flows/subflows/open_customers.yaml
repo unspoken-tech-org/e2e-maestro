@@ -1,0 +1,9 @@
+url: http://localhost:3000
+---
+# Subflow: navega pelo drawer para a lista de Clientes
+- tapOn:
+    id: "drawer.customers"
+- extendedWaitUntil:
+    visible:
+      id: "customersList.searchField"
+    timeout: 15000

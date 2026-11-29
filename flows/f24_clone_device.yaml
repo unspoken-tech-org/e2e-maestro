@@ -1,0 +1,39 @@
+url: http://localhost:3000
+---
+# R8 (Decisão 5): "Clonar Aparelho" abre o cadastro de um NOVO aparelho físico com
+# tipo/marca/modelo/cores do original e cria aparelho + OS.
+# Massa: db/scenarios/onda2_lote_a.sh (Elisa Lote A, Moto G24 com OS aberta).
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: Elisa Lote A
+- tapOn:
+    id: "newOrder.customer.${ELISA_CUSTOMER}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.device.${ELISA_DEVICE}.clone"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.device.${ELISA_DEVICE}.clone"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.cloneWarning"
+    timeout: 10000
+- assertVisible: ".*NOVO aparelho físico, igual ao AP-${ELISA_DEVICE}.*"
+- assertNotVisible:
+    id: "newOrder.revisionSwitch"
+- tapOn:
+    id: "newOrder.labelField"
+- inputText: "Clone E2E"
+- tapOn:
+    id: "newOrder.problemField"
+- inputText: "Não liga"
+- tapOn:
+    id: "newOrder.submitButton"
+- extendedWaitUntil:
+    visible: "Dados da OS"
+    timeout: 15000
+- assertVisible: "(?i)celular motorola moto g24"
+- assertVisible: "Problema: Não liga"
+# Aparelho novo: o original (com OS aberta) aparece em "Outros Aparelhos"
+- assertVisible: "Outros Aparelhos \\(1\\)"

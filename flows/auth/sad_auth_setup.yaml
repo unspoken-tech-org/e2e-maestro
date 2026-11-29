@@ -1,0 +1,23 @@
+url: http://localhost:3000
+---
+# Caminho triste (auth 401): tela de Setup manual sem DEV_API_KEY (chave revogada)
+# Pré-condição:
+#   bash e2e-maestro/scripts/web-stop.sh
+#   bash e2e-maestro/scripts/web-start.sh --no-dev-key
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "setup.apiKey"
+    timeout: 30000
+- assertVisible: "Configuração Inicial"
+# 1) Chave revogada (active=false -> 401) não deve autenticar
+- tapOn:
+    id: "setup.apiKey"
+- inputText: "e2e-maestro-revoked-synthetic-0003"
+- tapOn:
+    id: "setup.submit"
+- extendedWaitUntil:
+    visible: "Falha na autenticação. Verifique a chave e sua conexão."
+    timeout: 10000
+- assertNotVisible:
+    id: "drawer.customers"

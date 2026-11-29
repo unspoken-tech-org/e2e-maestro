@@ -1,0 +1,12 @@
+url: http://localhost:3000
+---
+# Subflow: abre Nova OS a partir da Home e digita ${QUERY} na busca única (Passo 1)
+- runFlow: boot_home.yaml
+- tapOn:
+    id: "home.newOrder"
+- extendedWaitUntil:
+    visible: "Nova Ordem de Serviço"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.lookupField"
+- inputText: ${QUERY}

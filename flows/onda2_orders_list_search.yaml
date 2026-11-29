@@ -1,0 +1,18 @@
+url: http://localhost:3000
+---
+# Onda 2 (§5.7): Listagem e busca de OS por AP-/OS-/texto, filtros e ordenação
+- runFlow: subflows/boot_home.yaml
+- tapOn:
+    id: "drawer.orders"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 15000
+- tapOn:
+    id: "ordersList.searchField"
+- inputText: "OS-0001"
+- extendedWaitUntil:
+    visible: "1 OS encontradas?"
+    timeout: 15000
+- tapOn:
+    id: "ordersList.sort.id"
+- assertVisible: "Ordens de serviço"

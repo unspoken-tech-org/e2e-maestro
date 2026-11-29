@@ -1,0 +1,23 @@
+url: http://localhost:3000
+---
+# R2 (Decisão 10 / D-6): busca `AP-` encontra o dono e pré-seleciona o aparelho no Passo 2.
+# Massa: db/scenarios/onda2_lote_a.sh (Carla Lote A, aparelho com OS ENTREGUE).
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: AP-${CARLA_DEVICE}
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.customer.${CARLA_CUSTOMER}"
+    timeout: 15000
+- assertNotVisible:
+    id: "newOrder.customer.(?!${CARLA_CUSTOMER}$).*"
+- tapOn:
+    id: "newOrder.customer.${CARLA_CUSTOMER}"
+- extendedWaitUntil:
+    visible: "2. Aparelho de Carla Lote A"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.device.${CARLA_DEVICE}.matched"
+    timeout: 10000

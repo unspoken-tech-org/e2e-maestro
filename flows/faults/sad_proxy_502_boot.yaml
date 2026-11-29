@@ -1,0 +1,18 @@
+url: http://localhost:3000
+---
+# Caminho triste (proxy 502 em /v1/**): falha de gateway na Home deve exibir erro + retry
+# sem derrubar a sessão nem redirecionar para SetupPage.
+# Pré-condição:
+#   bash e2e-maestro/scripts/proxy-mode.sh 502
+# Pós-condição:
+#   bash e2e-maestro/scripts/proxy-mode.sh pass
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "home.stats.retry"
+    timeout: 30000
+- assertVisible: "Erro ao carregar estatísticas. Tente novamente."
+- assertVisible:
+    id: "drawer.customers"
+- assertNotVisible:
+    id: "setup.apiKey"

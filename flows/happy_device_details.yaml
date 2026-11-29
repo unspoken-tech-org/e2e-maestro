@@ -1,0 +1,25 @@
+url: http://localhost:3000
+---
+# Caminho feliz: busca aparelho na listagem, abre detalhes do aparelho urgente EM_ANDAMENTO (ID 2)
+- runFlow: subflows/boot_home.yaml
+- runFlow: subflows/open_devices.yaml
+- tapOn:
+    id: "(searchDevices|allDevices)\\.search"
+- inputText: "iPhone 14"
+- extendedWaitUntil:
+    visible:
+      id: "device.card.2"
+    timeout: 15000
+- assertNotVisible:
+    id: "device.card.1"
+- tapOn:
+    id: "device.card.2"
+- extendedWaitUntil:
+    visible:
+      id: "deviceDetail.customerLink"
+    timeout: 15000
+- assertVisible: ".*Ana Beatriz Silva.*"
+- assertVisible:
+    id: "deviceDetail.urgency"
+- assertVisible:
+    id: "deviceDetail.addContact"

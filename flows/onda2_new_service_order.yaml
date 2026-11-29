@@ -1,0 +1,20 @@
+url: http://localhost:3000
+---
+# Onda 2 (§5.7): Abertura de Nova OS em 3 passos com lookup unificado
+- runFlow: subflows/boot_home.yaml
+- tapOn:
+    id: "home.newOrder"
+- extendedWaitUntil:
+    visible: "Nova Ordem de Serviço"
+    timeout: 15000
+- assertVisible: "1. Identificar cliente.*"
+- tapOn:
+    id: "newOrder.lookupField"
+- inputText: "Ana Beatriz"
+- extendedWaitUntil:
+    visible: "Ana Beatriz"
+    timeout: 15000
+- tapOn: "Ana Beatriz Silva.*"
+- extendedWaitUntil:
+    visible: "2. Aparelho de Ana Beatriz Silva"
+    timeout: 15000

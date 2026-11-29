@@ -1,0 +1,9 @@
+url: http://localhost:3000
+---
+# Subflow: navega pelo drawer para a tela Buscar Aparelhos
+- tapOn:
+    id: "drawer.searchDevices"
+- extendedWaitUntil:
+    visible:
+      id: "(searchDevices|allDevices)\\.search"
+    timeout: 15000

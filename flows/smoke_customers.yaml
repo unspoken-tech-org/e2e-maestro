@@ -1,0 +1,23 @@
+url: http://localhost:3000
+---
+# Smoke (caminho feliz): busca cliente por nome, valida filtro negativo e abre detalhes
+- runFlow: subflows/boot_home.yaml
+- runFlow: subflows/open_customers.yaml
+- tapOn:
+    id: "customersList.searchField"
+- inputText: "Ana Beatriz"
+- extendedWaitUntil:
+    visible:
+      id: "customersList.card.1"
+    timeout: 15000
+- assertNotVisible:
+    id: "customersList.card.2"
+- tapOn:
+    id: "customersList.card.1"
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.name"
+    timeout: 15000
+- assertVisible: "Detalhes do Cliente"
+- assertVisible:
+    id: "customerDetail.gender.Feminino"

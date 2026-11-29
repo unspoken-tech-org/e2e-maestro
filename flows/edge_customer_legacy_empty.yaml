@@ -1,0 +1,25 @@
+url: http://localhost:3000
+---
+# Edge case: cliente sem aparelhos e com gênero legado 'MALE' no banco (ID 4)
+# Valida normalização do gênero legado para 'Masculino' e abertura limpa sem aparelhos
+- runFlow: subflows/boot_home.yaml
+- runFlow: subflows/open_customers.yaml
+- tapOn:
+    id: "customersList.searchField"
+- inputText: "Pedro Henrique"
+- extendedWaitUntil:
+    visible:
+      id: "customersList.card.4"
+    timeout: 15000
+- assertNotVisible:
+    id: "customersList.card.1"
+- tapOn:
+    id: "customersList.card.4"
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.gender"
+    timeout: 15000
+- assertVisible:
+    id: "customerDetail.gender.Masculino"
+- assertVisible:
+    id: "customerDetail.registerDevice"

@@ -1,0 +1,20 @@
+url: http://localhost:3000
+---
+# R5: código AP-/OS- inexistente devolve lista vazia, sem mensagem de erro.
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: AP-999999
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertNotVisible:
+    id: "newOrder\\.customer\\..*"
+- assertNotVisible: ".*Não foi possível.*"
+- eraseText: 30
+- inputText: OS-999999
+- waitForAnimationToEnd:
+    timeout: 3000
+- assertNotVisible:
+    id: "newOrder\\.customer\\..*"
+- assertNotVisible: ".*Não foi possível.*"
+- assertVisible: "1. Identificar cliente.*"

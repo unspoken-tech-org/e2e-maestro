@@ -1,0 +1,28 @@
+url: http://localhost:3000
+---
+# Onda 2 (§5.7 + Decisão 13): Detalhes da OS — seletor de status, modal de garantia na entrega e revisão
+- runFlow: subflows/boot_home.yaml
+- tapOn:
+    id: "drawer.orders"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 15000
+# Massa de outros cenários pode empurrar a OS 1 para baixo na lista
+- scrollUntilVisible:
+    element:
+      id: "ordersList.card.1"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "ordersList.card.1"
+- extendedWaitUntil:
+    visible: "Dados da OS"
+    timeout: 15000
+- assertVisible: "Pagamentos"
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.delivered"
+- assertVisible: "Confirmar entrega da OS"
+- tapOn:
+    id: "orderDetails.deliveryDialog.cancel"
