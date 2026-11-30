@@ -1,17 +1,9 @@
 url: http://localhost:3000
 ---
-# Subflow: abre os Detalhes da OS buscando pelo código na listagem. Env: ORDER (id), ORDER_CODE (OS-0001)
+# Subflow: abre os Detalhes da OS direto pela rota. Env: ORDER (id numérico da OS)
+# O deep link só funciona com o app já no ar; no boot ele é perdido pelo redirect de auth.
 - runFlow: boot_home.yaml
-- tapOn:
-    id: "drawer.orders"
-- extendedWaitUntil:
-    visible: "Ordens de serviço"
-    timeout: 15000
-- tapOn:
-    id: "ordersList.search"
-- inputText: "${ORDER_CODE}"
-- tapOn:
-    id: "ordersList.card.${ORDER}"
+- openLink: "http://localhost:3000/#/service-orders/${ORDER}"
 - extendedWaitUntil:
     visible:
       id: "orderDetails.status(Locked)?"
