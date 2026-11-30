@@ -1,0 +1,8 @@
+url: http://localhost:3000
+---
+# Subflow: abre a gaveta de filtros avançados da listagem de OS.
+- tapOn:
+    id: "ordersList.advancedButton"
+- extendedWaitUntil:
+    visible: "Filtros Avançados"
+    timeout: 10000

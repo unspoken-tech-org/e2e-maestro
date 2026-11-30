@@ -1,0 +1,140 @@
+url: http://localhost:3000
+---
+# R50 (D-2) — Paridade dos filtros da listagem: status múltiplo, urgência, revisão,
+# data de entrada, tipo e marca. Ancorado no tipo/marca exclusivos do lote F.
+# Massa: db/scenarios/onda2_lote_f.sh (Sofia Lote F, 7 OS, contagens exportadas).
+# A gaveta de filtros é modal: o total só é conferido com ela fechada
+# (subflows/orders_filters_close_check.yaml fecha e assere; _open reabre).
+- runFlow: subflows/boot_home.yaml
+- tapOn:
+    id: "drawer.orders"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 15000
+- runFlow: subflows/orders_filters_open.yaml
+
+# Marca: 7 OS (inclui a origem da revisão)
+- tapOn:
+    id: "ordersList.panel.brand"
+- inputText: "${R50_BRAND}"
+- extendedWaitUntil:
+    visible:
+      text: "${R50_BRAND}"
+      below:
+        id: "ordersList.panel.brand"
+    timeout: 15000
+- tapOn:
+    text: "${R50_BRAND}"
+    below:
+      id: "ordersList.panel.brand"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: ${R50_BRAND_TOTAL}
+- runFlow: subflows/orders_filters_open.yaml
+
+# Tipo: mesmo conjunto (7)
+- tapOn:
+    id: "ordersList.panel.type"
+- inputText: "${R50_TYPE}"
+- extendedWaitUntil:
+    visible:
+      text: "${R50_TYPE}"
+      below:
+        id: "ordersList.panel.type"
+    timeout: 15000
+- tapOn:
+    text: "${R50_TYPE}"
+    below:
+      id: "ordersList.panel.type"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: ${R50_BRAND_TOTAL}
+- runFlow: subflows/orders_filters_open.yaml
+
+# Status único: NOVO
+- tapOn:
+    id: "ordersList.panel.statusChip.NOVO"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: ${R50_STATUS_NOVO}
+- runFlow: subflows/orders_filters_open.yaml
+# Status múltiplo: NOVO + PRONTO
+- tapOn:
+    id: "ordersList.panel.statusChip.PRONTO"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: ${R50_STATUS_MULTI}
+- runFlow: subflows/orders_filters_open.yaml
+# Desmarca os dois → volta ao conjunto
+- tapOn:
+    id: "ordersList.panel.statusChip.NOVO"
+- tapOn:
+    id: "ordersList.panel.statusChip.PRONTO"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: ${R50_BRAND_TOTAL}
+- runFlow: subflows/orders_filters_open.yaml
+
+# Urgência: 2
+- tapOn:
+    id: "ordersList.panel.urgency"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: ${R50_URGENCY_TOTAL}
+- runFlow: subflows/orders_filters_open.yaml
+- tapOn:
+    id: "ordersList.panel.urgency"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: ${R50_BRAND_TOTAL}
+- runFlow: subflows/orders_filters_open.yaml
+
+# Revisão: 1
+- tapOn:
+    id: "ordersList.panel.revision"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: ${R50_REVISION_TOTAL}
+- runFlow: subflows/orders_filters_open.yaml
+- tapOn:
+    id: "ordersList.panel.revision"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: ${R50_BRAND_TOTAL}
+- runFlow: subflows/orders_filters_open.yaml
+
+# Data de entrada: 1º dia do mês até hoje
+- tapOn:
+    id: "ordersList.panel.entryDate"
+- extendedWaitUntil:
+    visible: "${R50_RANGE_START_LABEL}"
+    timeout: 10000
+- tapOn: "${R50_RANGE_START_LABEL}"
+- tapOn: "${R50_RANGE_END_LABEL}"
+- tapOn: "OK"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: ${R50_RANGE_COUNT}
+- runFlow: subflows/orders_filters_open.yaml
+
+# Limpar tudo e fechar a gaveta
+- tapOn:
+    id: "ordersList.filter.clear"
+- extendedWaitUntil:
+    visible: "Filtros (0)"
+    timeout: 10000
+- tapOn:
+    id: "ordersList.sideSheet.close"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 10000

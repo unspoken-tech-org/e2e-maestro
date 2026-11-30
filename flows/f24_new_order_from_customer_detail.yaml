@@ -1,0 +1,47 @@
+url: http://localhost:3000
+---
+# Lote E — R42b (D-17): o "Nova OS" do cabeçalho da Ficha do Cliente abre a Nova OS
+# já no Passo 2, com o cliente selecionado e os aparelhos carregados, sem repetir
+# a busca do Passo 1; "Trocar cliente" volta ao Passo 1.
+# Massa: db/scenarios/onda2_lote_f.sh (Rita Lote F: 3 aparelhos, 2 com OS aberta).
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Rita Lote F
+      CUSTOMER_ID: ${RITA_CUSTOMER}
+- assertVisible:
+    id: "customerDetail.newOrderButton"
+- tapOn:
+    id: "customerDetail.newOrderButton"
+# Passo 2 direto, com o cliente da rota carregado (sem passar pela busca do Passo 1)
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.deviceStep"
+    timeout: 15000
+- assertVisible:
+    text: "Passo 2 — Aparelho de Rita Lote F"
+- assertVisible:
+    id: "newOrder.selectedCustomer"
+- assertNotVisible:
+    id: "newOrder.customerSearch"
+# Aparelhos do cliente já listados, sem nova busca
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.deviceCard.AP-${RITA_DEVICE_A}"
+    timeout: 15000
+- assertVisible:
+    id: "newOrder.deviceCard.AP-${RITA_DEVICE_B}"
+- assertVisible:
+    id: "newOrder.deviceCard.AP-${RITA_CLOSED_DEVICE}"
+# Voltar ao Passo 1 é possível e volta para a busca de cliente
+- tapOn:
+    id: "newOrder.backToStep1"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.customerSearch"
+    timeout: 10000
+- assertVisible: "Passo 1 — Selecionar ou Cadastrar Cliente"
+- extendedWaitUntil:
+    notVisible:
+      id: "newOrder.deviceStep"
+    timeout: 5000

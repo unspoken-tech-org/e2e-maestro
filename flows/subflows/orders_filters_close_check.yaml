@@ -1,0 +1,13 @@
+url: http://localhost:3000
+---
+# Subflow: fecha a gaveta de filtros e confere o total da listagem.
+# A gaveta é um `showGeneralDialog` (rota modal): com ela aberta a listagem atrás
+# sai da árvore de acessibilidade, então "OS encontradas: N" e os cards só são
+# visíveis com ela fechada. Deixa a gaveta FECHADA; reabra com
+# subflows/orders_filters_open.yaml.
+# Env: EXPECTED (total esperado em "OS encontradas: N").
+- tapOn:
+    id: "ordersList.sideSheet.close"
+- extendedWaitUntil:
+    visible: "OS encontradas: ${EXPECTED}"
+    timeout: 15000

@@ -1,0 +1,49 @@
+url: http://localhost:3000
+---
+# R52 — Scroll infinito de 12 e rodapé "Fim da lista · N OS"; busca/filtro volta à pág. 1 (A32).
+# Massa: db/scenarios/onda2_lote_f.sh (Vanessa Lote F: 15 OS com entrada de 1 a 15 dias
+# atrás; a de 15 dias está ENTREGUE para o filtro de status).
+- runFlow: subflows/boot_home.yaml
+- tapOn:
+    id: "drawer.orders"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 15000
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${VANESSA_QUERY}"
+- extendedWaitUntil:
+    visible: "OS encontradas: ${R52_TOTAL}"
+    timeout: 15000
+# A 1ª página traz 12 OS (1d..12d): a 13ª ainda não está carregada e o rodapé final não existe.
+- assertNotVisible:
+    id: "ordersList.card.${VANESSA_ORDER_13}"
+- assertNotVisible:
+    id: "ordersList.endOfList"
+- scrollUntilVisible:
+    element:
+      id: "ordersList.endOfList"
+    direction: DOWN
+    timeout: 60000
+- assertVisible: "Fim da lista · ${R52_TOTAL} OS"
+- assertVisible:
+    id: "ordersList.card.${VANESSA_ORDER_13}"
+- assertVisible:
+    id: "ordersList.card.${VANESSA_ORDER_15}"
+# A32: com a 2ª página carregada, filtrar ENTREGUE precisa voltar à pág. 1 (1 OS).
+- runFlow: subflows/orders_filters_open.yaml
+- tapOn:
+    id: "ordersList.panel.statusChip.ENTREGUE"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: 1
+- assertVisible:
+    id: "ordersList.card.${VANESSA_DELIVERED_ORDER}"
+- assertVisible: "Fim da lista · 1 OS"
+# Limpar o filtro mantém a busca e volta ao total (12 carregadas + paginação)
+- tapOn:
+    id: "ordersList.strip.clearAll"
+- extendedWaitUntil:
+    visible: "OS encontradas: ${R52_TOTAL}"
+    timeout: 15000

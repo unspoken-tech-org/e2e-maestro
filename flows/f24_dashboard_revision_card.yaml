@@ -1,0 +1,36 @@
+url: http://localhost:3000
+---
+# R49 — Home: card "Em revisão" conta só OS abertas e o clique leva à listagem com o mesmo total.
+# Massa: db/scenarios/onda2_lote_f.sh (Rita Lote F: 2 revisões abertas + 1 encerrada).
+# R49_OPEN_REVISIONS é contado no fim do script e já inclui a revisão aberta da massa base.
+- runFlow: subflows/boot_home.yaml
+- extendedWaitUntil:
+    visible:
+      id: "home.stat.revision"
+    timeout: 15000
+# Nó de Semantics do card: "Em revisão<total>\nApenas OS em aberto" (título e total
+# ficam na mesma linha; o subtítulo confirma a regra de contar só OS abertas).
+- assertVisible: "Em revisão${R49_OPEN_REVISIONS}\nApenas OS em aberto"
+- tapOn:
+    id: "home.stat.revision"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 15000
+# O clique aplica revision=true; a listagem precisa excluir ENTREGUE/DESCARTADO.
+- extendedWaitUntil:
+    visible: "OS encontradas: ${R49_OPEN_REVISIONS}"
+    timeout: 15000
+# A listagem abre com filtro ativo: só revisão (1) ou revisão + status abertos (2, correção de R49).
+- assertVisible: "Filtros avançados \\([12]\\)"
+- assertVisible:
+    id: "ordersList.card.${RITA_ORDER_A}"
+- assertVisible:
+    id: "ordersList.card.${RITA_ORDER_B}"
+- assertNotVisible:
+    id: "ordersList.card.${RITA_CLOSED_ORDER}"
+- scrollUntilVisible:
+    element:
+      id: "ordersList.endOfList"
+    direction: DOWN
+    timeout: 15000
+- assertVisible: "Fim da lista · ${R49_OPEN_REVISIONS} OS"

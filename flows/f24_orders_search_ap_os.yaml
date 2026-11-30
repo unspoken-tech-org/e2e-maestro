@@ -1,0 +1,117 @@
+url: http://localhost:3000
+---
+# R51 — Busca OS-/número, AP-, etiqueta, S/N e combinada com filtros.
+# Massa: db/scenarios/onda2_lote_f.sh (Tiago Lote F: OS A EM_ANDAMENTO com etiqueta/S/N;
+# OS B PRONTO com etiqueta/S/N sem similaridade).
+- runFlow: subflows/boot_home.yaml
+- tapOn:
+    id: "drawer.orders"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 15000
+
+# OS-XXXX
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${TIAGO_ORDER_A_CODE}"
+- extendedWaitUntil:
+    visible: "OS encontradas: 1"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+
+# número puro
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${TIAGO_ORDER_A}"
+- extendedWaitUntil:
+    visible: "OS encontradas: 1"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+
+# AP-XXXX
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "AP-${TIAGO_DEVICE_A}"
+- extendedWaitUntil:
+    visible: "OS encontradas: 1"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+
+# etiqueta
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${TIAGO_LABEL}"
+- extendedWaitUntil:
+    visible: "OS encontradas: 1"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+
+# S/N
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${TIAGO_SERIAL}"
+- extendedWaitUntil:
+    visible: "OS encontradas: 1"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+
+# Cliente (2 OS) + filtros combinados
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${TIAGO_CUSTOMER_NAME}"
+- extendedWaitUntil:
+    visible: "OS encontradas: 2"
+    timeout: 15000
+- tapOn:
+    id: "ordersList.advancedButton"
+- extendedWaitUntil:
+    visible: "Filtros Avançados"
+    timeout: 10000
+- tapOn:
+    id: "ordersList.panel.statusChip.EM_ANDAMENTO"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: 1
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+- runFlow: subflows/orders_filters_open.yaml
+- tapOn:
+    id: "ordersList.panel.statusChip.PRONTO"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: 2
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_B}"
+- runFlow: subflows/orders_filters_open.yaml
+- tapOn:
+    id: "ordersList.panel.statusChip.EM_ANDAMENTO"
+- runFlow:
+    file: subflows/orders_filters_close_check.yaml
+    env:
+      EXPECTED: 1
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_B}"
+- assertNotVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 10000
