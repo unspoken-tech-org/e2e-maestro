@@ -1,0 +1,35 @@
+url: http://localhost:3000
+---
+# Lote D — R34: contato oculto em OS encerrada (409 da API coberto por teste de API).
+# Cenário: db/scenarios/onda2_lote_d.sh (ANA ENTREGUE; EDU EM_ANDAMENTO como controle)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${ANA_ORDER}"
+      ORDER_CODE: "${ANA_ORDER_CODE}"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.tab.contacts"
+    direction: DOWN
+- tapOn:
+    id: "orderDetails.tab.contacts"
+- scrollUntilVisible:
+    element: "Não foram encontrados contatos.*"
+    direction: DOWN
+- assertNotVisible:
+    id: "orderDetails.addContact"
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${EDU_ORDER}"
+      ORDER_CODE: "${EDU_ORDER_CODE}"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.tab.contacts"
+    direction: DOWN
+- tapOn:
+    id: "orderDetails.tab.contacts"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.addContact"
+    direction: DOWN

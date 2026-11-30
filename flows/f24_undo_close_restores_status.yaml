@@ -1,0 +1,28 @@
+url: http://localhost:3000
+---
+# Lote D — R37/R38: "Desfazer encerramento" nas primeiras 4h com tempo restante; volta o status anterior, limpa a saída e restaura a garantia.
+# Cenário: db/scenarios/onda2_lote_d.sh (FLAVIA EM_ANDAMENTO 30d encerrada ENTREGUE agora)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${FLAVIA_ORDER}"
+      ORDER_CODE: "${FLAVIA_ORDER_CODE}"
+- assertVisible: "Desfazer encerramento \\(3h .*min\\)"
+- tapOn:
+    id: "orderDetails.undoClosure"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.undoClosure.confirm"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.undoClosure.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.edit"
+    timeout: 15000
+- assertVisible: ".*Em andamento.*"
+- assertNotVisible:
+    id: "orderDetails.statusLocked"
+- assertNotVisible: "OS #${FLAVIA_ORDER} encerrada como Entregue"
+- assertNotVisible: "Data de saída"
+- assertVisible: "Garantia: 30 dias após entrega"

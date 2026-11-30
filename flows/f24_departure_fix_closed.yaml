@@ -1,0 +1,42 @@
+url: http://localhost:3000
+---
+# Lote D — R35: data de saída corrigida inline em OS encerrada; datas inválidas bloqueadas; garantia recalculada.
+# Cenário: db/scenarios/onda2_lote_d.sh (DIEGO ENTREGUE: entrada há 10d, saída há 5d, garantia 90d).
+# PICK_* vêm do cenário (rótulos pt-BR do date picker relativos a hoje).
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${DIEGO_ORDER}"
+      ORDER_CODE: "${DIEGO_ORDER_CODE}"
+- assertVisible: "${DIEGO_DEPARTURE_DATE}"
+# Data futura fica desabilitada: tocar nela e salvar não altera a saída
+- tapOn:
+    id: "orderDetails.departureDate"
+- extendedWaitUntil:
+    visible: "Salvar data"
+    timeout: 10000
+- tapOn: "${PICK_FUTURE_LABEL}"
+- tapOn: "Salvar data"
+- extendedWaitUntil:
+    notVisible: "Salvar data"
+    timeout: 10000
+- assertVisible: "${DIEGO_DEPARTURE_DATE}"
+# Data válida: persiste e recalcula a garantia
+- tapOn:
+    id: "orderDetails.departureDate"
+- extendedWaitUntil:
+    visible: "Salvar data"
+    timeout: 10000
+- tapOn: "${PICK_VALID_LABEL}"
+- tapOn: "Salvar data"
+- extendedWaitUntil:
+    visible: ".*Garantia ativa até ${PICK_VALID_WARRANTY_UNTIL}.*"
+    timeout: 15000
+# Persistência pós-reload
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${DIEGO_ORDER}"
+      ORDER_CODE: "${DIEGO_ORDER_CODE}"
+- assertVisible: "${PICK_VALID_DATE}"
+- assertVisible: ".*Garantia ativa até ${PICK_VALID_WARRANTY_UNTIL}.*"

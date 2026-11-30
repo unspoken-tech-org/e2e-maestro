@@ -1,0 +1,39 @@
+url: http://localhost:3000
+---
+# Lote D — R36: OS aberta — saída não aparece/é só leitura; entrada editável apenas até hoje.
+# Cenário: db/scenarios/onda2_lote_d.sh (EDU EM_ANDAMENTO, entrada há 10d).
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${EDU_ORDER}"
+      ORDER_CODE: "${EDU_ORDER_CODE}"
+- assertNotVisible:
+    id: "orderDetails.departureDate"
+- tapOn:
+    id: "orderDetails.edit"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.entryDate"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.entryDate"
+- extendedWaitUntil:
+    visible: "${PICK_VALID_LABEL}"
+    timeout: 10000
+# Amanhã está fora do intervalo do seletor (desabilitado): o toque não seleciona
+- tapOn: "${PICK_FUTURE_LABEL}"
+- tapOn: "${PICK_VALID_LABEL}"
+- tapOn: "OK"
+- tapOn:
+    id: "orderDetails.save"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.edit"
+    timeout: 15000
+# Persistência pós-reload
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${EDU_ORDER}"
+      ORDER_CODE: "${EDU_ORDER_CODE}"
+- assertVisible: "${PICK_VALID_DATE}"

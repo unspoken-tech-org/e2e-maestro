@@ -1,0 +1,34 @@
+url: http://localhost:3000
+---
+# Lote D — R33: pagamento permitido em ENTREGUE e bloqueado em DESCARTADO.
+# Cenário: db/scenarios/onda2_lote_d.sh (ANA ENTREGUE; CARLA DESCARTADO)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${ANA_ORDER}"
+      ORDER_CODE: "${ANA_ORDER_CODE}"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.addPayment"
+    direction: DOWN
+- tapOn:
+    id: "orderDetails.addPayment"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.paymentDialog.submit"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.paymentDialog.cancel"
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${CARLA_ORDER}"
+      ORDER_CODE: "${CARLA_ORDER_CODE}"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.addPayment"
+    direction: DOWN
+- tapOn:
+    id: "orderDetails.addPayment"
+- assertNotVisible:
+    id: "orderDetails.paymentDialog.submit"

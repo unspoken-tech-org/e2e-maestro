@@ -14,5 +14,5 @@ url: http://localhost:3000
     id: "ordersList.card.${ORDER}"
 - extendedWaitUntil:
     visible:
-      id: "orderDetails.status"
+      id: "orderDetails.status(Locked)?"
     timeout: 15000

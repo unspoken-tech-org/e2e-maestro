@@ -1,0 +1,13 @@
+url: http://localhost:3000
+---
+# Lote D — R32: DESCARTADO não oferece "Abrir nova OS" (409 da API coberto por teste de API).
+# Cenário: db/scenarios/onda2_lote_d.sh (CARLA DESCARTADO)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${CARLA_ORDER}"
+      ORDER_CODE: "${CARLA_ORDER_CODE}"
+- assertVisible: "OS #${CARLA_ORDER} encerrada como Descartado"
+- assertVisible: ".*não permite abertura de nova OS.*"
+- assertNotVisible:
+    id: "orderDetails.openNewOrder"

@@ -1,0 +1,24 @@
+url: http://localhost:3000
+---
+# Lote D — R39: desfazer encerramento funciona em DESCARTADO.
+# Cenário: db/scenarios/onda2_lote_d.sh (GABRIEL PRONTO encerrada DESCARTADO agora)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${GABRIEL_ORDER}"
+      ORDER_CODE: "${GABRIEL_ORDER_CODE}"
+- assertVisible: "OS #${GABRIEL_ORDER} encerrada como Descartado"
+- tapOn:
+    id: "orderDetails.undoClosure"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.undoClosure.confirm"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.undoClosure.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.edit"
+    timeout: 15000
+- assertVisible: ".*Pronto.*"
+- assertNotVisible: "OS #${GABRIEL_ORDER} encerrada como Descartado"

@@ -1,0 +1,13 @@
+url: http://localhost:3000
+---
+# Lote D — R40: desfazer encerramento oculto quando há OS posterior no aparelho.
+# Cenário: db/scenarios/onda2_lote_d.sh (HELENA ENTREGUE agora + OS posterior aberta)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${HELENA_ORDER}"
+      ORDER_CODE: "${HELENA_ORDER_CODE}"
+- assertVisible: "OS #${HELENA_ORDER} encerrada como Entregue"
+- assertNotVisible:
+    id: "orderDetails.undoClosure"
+- assertNotVisible: "Desfazer encerramento.*"

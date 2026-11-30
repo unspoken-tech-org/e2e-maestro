@@ -1,0 +1,18 @@
+url: http://localhost:3000
+---
+# Lote D — R30: OS encerrada mostra banner, status com cadeado, campos só leitura e sem salvar.
+# Cenário: db/scenarios/onda2_lote_d.sh (ANA ENTREGUE agora)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${ANA_ORDER}"
+      ORDER_CODE: "${ANA_ORDER_CODE}"
+- assertVisible: "OS #${ANA_ORDER} encerrada como Entregue"
+- assertVisible:
+    id: "orderDetails.statusLocked"
+- assertNotVisible:
+    id: "orderDetails.edit"
+- assertNotVisible:
+    id: "orderDetails.save"
+- assertNotVisible:
+    id: "orderDetails.editAccessories"

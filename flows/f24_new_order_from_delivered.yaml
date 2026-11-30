@@ -1,0 +1,23 @@
+url: http://localhost:3000
+---
+# Lote D — R31: ENTREGUE mostra "Abrir nova OS" — na garantia sugere revisão, fora dela é cobrável.
+# Cenário: db/scenarios/onda2_lote_d.sh (ANA ENTREGUE agora 90d; BRUNO ENTREGUE há 200d)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${ANA_ORDER}"
+      ORDER_CODE: "${ANA_ORDER_CODE}"
+- assertVisible: "Abrir nova OS (sugerir revisão)"
+- assertVisible: ".*Garantia ativa até.*"
+- tapOn:
+    id: "orderDetails.openNewOrder"
+- extendedWaitUntil:
+    visible: "Nova Ordem de Serviço"
+    timeout: 15000
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${BRUNO_ORDER}"
+      ORDER_CODE: "${BRUNO_ORDER_CODE}"
+- assertVisible: "Abrir nova OS para este aparelho"
+- assertNotVisible: "Abrir nova OS (sugerir revisão)"
