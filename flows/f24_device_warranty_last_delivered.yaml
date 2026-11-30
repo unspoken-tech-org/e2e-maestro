@@ -1,0 +1,28 @@
+url: http://localhost:3000
+---
+# Lote C — R29: garantia do aparelho = última OS ENTREGUE.
+# Cenário: db/scenarios/onda2_lote_c.sh (RAFAEL: 1ª OS ENTREGUE há 200d vencida; 2ª OS PRONTO 60d)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${RAFAEL_ORDER}"
+      ORDER_CODE: "${RAFAEL_ORDER_CODE}"
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.delivered"
+- extendedWaitUntil:
+    visible: "Confirmar entrega"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.confirmDelivery.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.statusLocked"
+    timeout: 15000
+- tapOn:
+    id: "orderDetails.customerLink"
+- extendedWaitUntil:
+    visible: "Rafael Lote C"
+    timeout: 15000
+- assertVisible: ".*Garantia até.*"

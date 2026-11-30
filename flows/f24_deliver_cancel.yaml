@@ -1,0 +1,24 @@
+url: http://localhost:3000
+---
+# Lote C — R23: cancelar o modal de confirmação de entrega não altera o status da OS.
+# Cenário: db/scenarios/onda2_lote_c.sh (NANDO em PRONTO com garantia 90d)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${NANDO_ORDER}"
+      ORDER_CODE: "${NANDO_ORDER_CODE}"
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.delivered"
+- extendedWaitUntil:
+    visible: "Confirmar entrega"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.confirmDelivery.cancel"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 10000
+- assertVisible: ".*Pronto.*"
+- assertVisible: "Garantia: 90 dias após entrega"

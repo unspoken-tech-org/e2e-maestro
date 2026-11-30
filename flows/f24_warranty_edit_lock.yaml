@@ -1,0 +1,54 @@
+url: http://localhost:3000
+---
+# Lote C — R28: garantia editável só fora de ENTREGUE/NAO_APROVADO/DESCARTADO.
+# Cenário: db/scenarios/onda2_lote_c.sh (QUITERIA em EM_ANDAMENTO com garantia 90d)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${QUITERIA_ORDER}"
+      ORDER_CODE: "${QUITERIA_ORDER_CODE}"
+- tapOn:
+    id: "orderDetails.edit"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.warrantyDays"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.warrantyDays"
+- eraseText: 5
+- inputText: "120"
+- tapOn:
+    id: "orderDetails.save"
+- extendedWaitUntil:
+    visible: "Garantia: 120 dias após entrega"
+    timeout: 15000
+# Em NAO_APROVADO, o campo de garantia fica travado em edição
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.notApproved"
+- extendedWaitUntil:
+    visible: "Sem garantia"
+    timeout: 15000
+- tapOn:
+    id: "orderDetails.edit"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.save"
+    timeout: 10000
+- assertNotVisible:
+    id: "orderDetails.warrantyDays"
+- tapOn:
+    id: "orderDetails.cancelEdit"
+# Em DESCARTADO, a OS encerra e nem edição nem garantia ficam disponíveis
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.disposed"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.statusLocked"
+    timeout: 15000
+- assertVisible: "Sem garantia"
+- assertNotVisible:
+    id: "orderDetails.edit"

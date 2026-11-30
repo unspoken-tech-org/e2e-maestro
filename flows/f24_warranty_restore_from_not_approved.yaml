@@ -1,0 +1,43 @@
+url: http://localhost:3000
+---
+# Lote C — R26 e R27: sair de NAO_APROVADO para conserto restaura o prazo anterior;
+# encerrar zera urgência e mantém revisão (origem).
+# Cenário: db/scenarios/onda2_lote_c.sh (PAULA: 2ª OS revisão + urgente + 60d em AGUARDANDO)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${PAULA_ORDER}"
+      ORDER_CODE: "${PAULA_ORDER_CODE}"
+- assertVisible: "Garantia: 60 dias após entrega"
+- assertVisible: "Origem: OS #${PAULA_ORIGIN}"
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.notApproved"
+- extendedWaitUntil:
+    visible: "Sem garantia"
+    timeout: 15000
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.inProgress"
+- extendedWaitUntil:
+    visible: "Garantia: 60 dias após entrega"
+    timeout: 15000
+# R27: encerrar como ENTREGUE zera urgência e mantém revisão
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.delivered"
+- extendedWaitUntil:
+    visible: "Confirmar entrega"
+    timeout: 10000
+- assertVisible: ".*A garantia deste aparelho é de 60 dias e termina em.*"
+- tapOn:
+    id: "orderDetails.confirmDelivery.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.statusLocked"
+    timeout: 15000
+- assertVisible: "Origem: OS #${PAULA_ORIGIN}"
+- assertVisible: ".*Garantia: 60 dias · válida até.*"

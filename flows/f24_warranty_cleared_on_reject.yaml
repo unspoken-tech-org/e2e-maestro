@@ -1,0 +1,25 @@
+url: http://localhost:3000
+---
+# Lote C — R25: NAO_APROVADO apaga garantia e trava o campo em modo de edição.
+# Cenário: db/scenarios/onda2_lote_c.sh (OTAVIO em AGUARDANDO com garantia 90d)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${OTAVIO_ORDER}"
+      ORDER_CODE: "${OTAVIO_ORDER_CODE}"
+- assertVisible: "Garantia: 90 dias após entrega"
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.notApproved"
+- extendedWaitUntil:
+    visible: "Sem garantia"
+    timeout: 15000
+- tapOn:
+    id: "orderDetails.edit"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.save"
+    timeout: 10000
+- assertNotVisible:
+    id: "orderDetails.warrantyDays"

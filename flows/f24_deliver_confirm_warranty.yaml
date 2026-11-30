@@ -1,0 +1,46 @@
+url: http://localhost:3000
+---
+# Lote C — R22 e R24: ir para ENTREGUE abre modal com prazo/data da garantia (ou aviso sem garantia) e confirma entrega.
+# Cenário: db/scenarios/onda2_lote_c.sh (LUCAS com 90d, MARIA sem garantia)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${LUCAS_ORDER}"
+      ORDER_CODE: "${LUCAS_ORDER_CODE}"
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.delivered"
+- extendedWaitUntil:
+    visible: "Confirmar entrega"
+    timeout: 10000
+- assertVisible: ".*A garantia deste aparelho é de 90 dias e termina em.*"
+- tapOn:
+    id: "orderDetails.confirmDelivery.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.statusLocked"
+    timeout: 15000
+- assertVisible: ".*Garantia: 90 dias · válida até.*"
+
+# R24: OS sem garantia mostra mensagem específica no modal
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${MARIA_ORDER}"
+      ORDER_CODE: "${MARIA_ORDER_CODE}"
+- tapOn:
+    id: "orderDetails.status"
+- tapOn:
+    id: "orderDetails.status.delivered"
+- extendedWaitUntil:
+    visible: "Confirmar entrega"
+    timeout: 10000
+- assertVisible: "Esta OS está sem garantia. Confirmar a entrega?"
+- tapOn:
+    id: "orderDetails.confirmDelivery.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.statusLocked"
+    timeout: 15000
+- assertVisible: "Sem garantia"
