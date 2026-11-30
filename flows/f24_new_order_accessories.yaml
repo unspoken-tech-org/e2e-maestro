@@ -7,60 +7,171 @@ url: http://localhost:3000
     env:
       QUERY: Gabi Lote A
 - tapOn:
-    id: "newOrder.customer.${GABI_CUSTOMER}"
+    id: "newOrder.customerCard.${GABI_CUSTOMER}"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.newDevice"
+      id: "newOrder.openNewDeviceForm"
     timeout: 15000
 - tapOn:
-    id: "newOrder.newDevice"
+    id: "newOrder.openNewDeviceForm"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.accessoryField"
+      id: "newOrder.newDeviceType"
     timeout: 10000
 - tapOn:
-    id: "newOrder.typeField"
+    id: "newOrder.newDeviceType"
 - inputText: "Tablet"
+- extendedWaitUntil:
+    visible:
+      text: "Tablet"
+      below:
+        id: "newOrder.newDeviceType"
+    timeout: 5000
 - tapOn:
-    id: "newOrder.brandField"
+    text: "Tablet"
+    below:
+      id: "newOrder.newDeviceType"
+- tapOn:
+    id: "newOrder.newDeviceBrand"
 - inputText: "Samsung"
+- extendedWaitUntil:
+    visible:
+      text: "Samsung"
+      below:
+        id: "newOrder.newDeviceBrand"
+    timeout: 5000
 - tapOn:
-    id: "newOrder.modelField"
+    text: "Samsung"
+    below:
+      id: "newOrder.newDeviceBrand"
+- tapOn:
+    id: "newOrder.newDeviceModel"
 - inputText: "Galaxy Tab A9"
+- extendedWaitUntil:
+    visible: 'Criar novo modelo: "Galaxy Tab A9"'
+    timeout: 5000
+- tapOn: 'Criar novo modelo: "Galaxy Tab A9"'
 - tapOn:
-    id: "newOrder.problemField"
+    id: "newOrder.newDeviceColors"
+- inputText: "Preto"
+- extendedWaitUntil:
+    visible:
+      text: "Preto"
+      below:
+        id: "newOrder.newDeviceColors"
+    timeout: 5000
+- tapOn:
+    text: "Preto"
+    below:
+      id: "newOrder.newDeviceColors"
+- tapOn:
+    id: "newOrder.newDeviceLabel"
+- inputText: "Etiqueta Gabi 02"
+- tapOn:
+    id: "newOrder.confirmNewDevice"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.accessoryCombobox"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.problemInput"
 - inputText: "Bateria estufada"
 - tapOn:
-    id: "newOrder.accessoryField"
+    id: "newOrder.accessoryCombobox"
 - inputText: "Capa E2E Azul"
 - pressKey: Enter
 - extendedWaitUntil:
     visible:
-      id: "newOrder.accessory.Capa E2E Azul"
+      id: "newOrder.selectedAccessory.Capa E2E Azul"
     timeout: 10000
 - tapOn:
-    id: "newOrder.submitButton"
+    id: "newOrder.submitOrderButton"
 - extendedWaitUntil:
-    visible: "Dados da OS"
+    visible:
+      id: "newOrder.dialogOpenOrder"
     timeout: 15000
-- assertVisible: "Problema: Bateria estufada"
+- tapOn:
+    id: "newOrder.dialogOpenOrder"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 15000
+- assertVisible: ".*Bateria estufada.*"
 # O item novo entrou no catálogo: aparece no autocomplete de uma próxima OS
 - runFlow:
     file: subflows/new_order_lookup.yaml
     env:
       QUERY: Gabi Lote A
 - tapOn:
-    id: "newOrder.customer.${GABI_CUSTOMER}"
+    id: "newOrder.customerCard.${GABI_CUSTOMER}"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.newDevice"
+      id: "newOrder.openNewDeviceForm"
     timeout: 15000
 - tapOn:
-    id: "newOrder.newDevice"
-- tapOn:
-    id: "newOrder.accessoryField"
-- inputText: "Capa E2E"
+    id: "newOrder.openNewDeviceForm"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.accessory.Capa E2E Azul"
+      id: "newOrder.newDeviceType"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceType"
+- inputText: "Tablet"
+- extendedWaitUntil:
+    visible:
+      text: "Tablet"
+      below:
+        id: "newOrder.newDeviceType"
+    timeout: 5000
+- tapOn:
+    text: "Tablet"
+    below:
+      id: "newOrder.newDeviceType"
+- tapOn:
+    id: "newOrder.newDeviceBrand"
+- inputText: "Samsung"
+- extendedWaitUntil:
+    visible:
+      text: "Samsung"
+      below:
+        id: "newOrder.newDeviceBrand"
+    timeout: 5000
+- tapOn:
+    text: "Samsung"
+    below:
+      id: "newOrder.newDeviceBrand"
+- tapOn:
+    id: "newOrder.newDeviceModel"
+- inputText: "Galaxy Tab S9"
+- extendedWaitUntil:
+    visible: 'Criar novo modelo: "Galaxy Tab S9"'
+    timeout: 5000
+- tapOn: 'Criar novo modelo: "Galaxy Tab S9"'
+- tapOn:
+    id: "newOrder.newDeviceColors"
+- inputText: "Preto"
+- extendedWaitUntil:
+    visible:
+      text: "Preto"
+      below:
+        id: "newOrder.newDeviceColors"
+    timeout: 5000
+- tapOn:
+    text: "Preto"
+    below:
+      id: "newOrder.newDeviceColors"
+- tapOn:
+    id: "newOrder.newDeviceLabel"
+- inputText: "Etiqueta Gabi 02"
+- tapOn:
+    id: "newOrder.confirmNewDevice"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.accessoryCombobox"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.accessoryCombobox"
+- inputText: "Capa E2E"
+- extendedWaitUntil:
+    visible: "Capa E2E Azul"
     timeout: 10000

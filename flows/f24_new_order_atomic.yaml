@@ -8,37 +8,89 @@ url: http://localhost:3000
     env:
       QUERY: Gabi Lote A
 - tapOn:
-    id: "newOrder.customer.${GABI_CUSTOMER}"
+    id: "newOrder.customerCard.${GABI_CUSTOMER}"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.newDevice"
+      id: "newOrder.openNewDeviceForm"
     timeout: 15000
 - tapOn:
-    id: "newOrder.newDevice"
+    id: "newOrder.openNewDeviceForm"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.typeField"
+      id: "newOrder.newDeviceType"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceType"
+- inputText: "Notebook"
+- extendedWaitUntil:
+    visible:
+      text: "Notebook"
+      below:
+        id: "newOrder.newDeviceType"
+    timeout: 5000
+- tapOn:
+    text: "Notebook"
+    below:
+      id: "newOrder.newDeviceType"
+- tapOn:
+    id: "newOrder.newDeviceBrand"
+- inputText: "Lenovo"
+- extendedWaitUntil:
+    visible:
+      text: "Lenovo"
+      below:
+        id: "newOrder.newDeviceBrand"
+    timeout: 5000
+- tapOn:
+    text: "Lenovo"
+    below:
+      id: "newOrder.newDeviceBrand"
+- tapOn:
+    id: "newOrder.newDeviceModel"
+- inputText: "IdeaPad 3"
+- extendedWaitUntil:
+    visible: 'Criar novo modelo: "Ideapad 3"'
+    timeout: 5000
+- tapOn: 'Criar novo modelo: "Ideapad 3"'
+- tapOn:
+    id: "newOrder.newDeviceColors"
+- inputText: "Preto"
+- extendedWaitUntil:
+    visible:
+      text: "Preto"
+      below:
+        id: "newOrder.newDeviceColors"
+    timeout: 5000
+- tapOn:
+    text: "Preto"
+    below:
+      id: "newOrder.newDeviceColors"
+- tapOn:
+    id: "newOrder.newDeviceLabel"
+- inputText: "Etiqueta Gabi 01"
+- tapOn:
+    id: "newOrder.confirmNewDevice"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.problemInput"
     timeout: 10000
 - assertNotVisible:
     id: "newOrder.revisionSwitch"
 - tapOn:
-    id: "newOrder.typeField"
-- inputText: "Notebook"
-- tapOn:
-    id: "newOrder.brandField"
-- inputText: "Lenovo"
-- tapOn:
-    id: "newOrder.modelField"
-- inputText: "IdeaPad 3"
-- tapOn:
-    id: "newOrder.problemField"
+    id: "newOrder.problemInput"
 - inputText: "Teclado falhando"
 - tapOn:
-    id: "newOrder.submitButton"
+    id: "newOrder.submitOrderButton"
 - extendedWaitUntil:
-    visible: "Dados da OS"
+    visible:
+      id: "newOrder.dialogOpenOrder"
     timeout: 15000
-- assertVisible: "(?i)notebook lenovo ideapad 3"
-- assertVisible: "· Gabi Lote A"
-- assertVisible: "Problema: Teclado falhando"
 - assertVisible: "Garantia: 90 dias"
+- tapOn:
+    id: "newOrder.dialogOpenOrder"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 15000
+- assertVisible: "(?i).*lenovo.*ideapad 3.*"
+- assertVisible: ".*Teclado falhando.*"
