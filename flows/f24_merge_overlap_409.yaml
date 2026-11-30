@@ -1,0 +1,22 @@
+url: http://localhost:3000
+---
+# Lote E — R46 (Decisão 11): passagens sobrepostas não viram candidatos a duplicado.
+# O merge manual via API responde 409 customer-device.merge-overlapping-orders
+# (validado em db/scenarios/onda2_lote_e.sh, que imprime R46_API_409=OK).
+# Massa: db/scenarios/onda2_lote_e.sh (Ursula Lote E, 2 Galaxy A50 com OS aberta).
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Ursula Lote E
+      CUSTOMER_ID: ${URSULA_CUSTOMER}
+- assertVisible:
+    id: "customerDetail.device.AP-${URSULA_DEVICE_A}.openOrderBadge"
+- assertVisible:
+    id: "customerDetail.device.AP-${URSULA_DEVICE_B}.openOrderBadge"
+- assertVisible: "Na oficina (OS #${URSULA_ORDER_A})"
+- assertVisible: "Na oficina (OS #${URSULA_ORDER_B})"
+# Sem chip de duplicados: o par sobreposto não é sugerido
+- extendedWaitUntil:
+    notVisible:
+      id: "customerDetail.duplicatesChip"
+    timeout: 3000

@@ -1,0 +1,52 @@
+url: http://localhost:3000
+---
+# Lote E — R43 (Decisão 5): "Novo aparelho igual" herda tipo/marca/modelo/cores,
+# permite editar etiqueta, S/N, observações e cores, cria um novo aparelho físico
+# e encadeia direto para "+ Nova OS" do aparelho recém-criado.
+# Massa: db/scenarios/onda2_lote_e.sh (Sofia Lote E, Galaxy A30 sem OS).
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Sofia Lote E
+      CUSTOMER_ID: ${SOFIA_CUSTOMER}
+- tapOn:
+    id: "customerDetail.device.AP-${SOFIA_DEVICE}.addSimilar"
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.duplicateModal.label"
+    timeout: 10000
+- assertVisible: "(?i).*samsung galaxy a30.*"
+- assertVisible:
+    id: "customerDetail.duplicateModal.colors"
+- tapOn:
+    id: "customerDetail.duplicateModal.label"
+- inputText: "Segunda unidade"
+- tapOn:
+    id: "customerDetail.duplicateModal.serialNumber"
+- inputText: "SN-E2E-99"
+# Cores editáveis: adiciona Azul às cores herdadas (Preto)
+- tapOn:
+    id: "customerDetail.duplicateModal.colors"
+- inputText: "Azul"
+- tapOn: ".*Criar cor.*Azul.*"
+- tapOn:
+    id: "customerDetail.duplicateModal.confirm"
+# Encadeia para o modal de Nova OS do aparelho recém-criado
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.newOrderModal.problem"
+    timeout: 15000
+- assertVisible: ".*Segunda unidade.*"
+- tapOn:
+    id: "customerDetail.newOrderModal.problem"
+- inputText: "Não liga"
+- tapOn:
+    id: "customerDetail.newOrderModal.confirm"
+# O novo aparelho aparece na ficha, com etiqueta, S/N, cores e a OS criada
+- extendedWaitUntil:
+    visible: "Identificação: Segunda unidade"
+    timeout: 15000
+- assertVisible: "Nº de série: SN-E2E-99"
+- assertVisible: ".*(Preto/Azul|Azul/Preto).*"
+- assertVisible: "1 OS"
+- assertVisible: ".*Não liga.*"

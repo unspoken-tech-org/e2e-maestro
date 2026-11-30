@@ -1,0 +1,46 @@
+url: http://localhost:3000
+---
+# Lote E — R45: chip "1 possível duplicado" na Ficha do Cliente; unificar mantém
+# as duas OS e copia etiqueta/S/N/observações vazias do aparelho absorvido.
+# Massa: db/scenarios/onda2_lote_e.sh (Tatiane Lote E, 2 Galaxy A40 sem sobreposição).
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Tatiane Lote E
+      CUSTOMER_ID: ${TATIANE_CUSTOMER}
+- assertVisible:
+    id: "customerDetail.duplicatesChip"
+- assertVisible: ".*1 possível duplicado.*"
+- tapOn:
+    id: "customerDetail.duplicatesChip"
+- extendedWaitUntil:
+    visible: "Possíveis duplicados"
+    timeout: 10000
+- assertVisible: ".*2 registros com passagens em datas diferentes.*"
+- tapOn:
+    id: "customerDetail.unifyButton.AP-${TATIANE_TARGET_DEVICE}"
+- extendedWaitUntil:
+    visible: "Unificar aparelhos físicos"
+    timeout: 10000
+- assertVisible:
+    id: "customerDetail.unifyTarget.AP-${TATIANE_TARGET_DEVICE}"
+- assertVisible:
+    id: "customerDetail.unifyTarget.AP-${TATIANE_SOURCE_DEVICE}"
+- assertVisible: ".*Será copiado para AP-${TATIANE_TARGET_DEVICE}: Etiqueta.*"
+- assertVisible: ".*SN-E2E-45.*"
+- tapOn:
+    id: "customerDetail.unifyConfirm"
+# O aparelho absorvido some; o destino herda os campos vazios e mantém as 2 OS
+- extendedWaitUntil:
+    visible: "Identificação: Fita azul"
+    timeout: 20000
+- assertVisible: "Nº de série: SN-E2E-45"
+- assertVisible: "Risco na lateral"
+- assertVisible: "2 OS"
+# A unificação já expande o histórico do destino com as duas OS preservadas
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.orderItem.${TATIANE_TARGET_ORDER}"
+    timeout: 15000
+- assertVisible:
+    id: "customerDetail.orderItem.${TATIANE_SOURCE_ORDER}"

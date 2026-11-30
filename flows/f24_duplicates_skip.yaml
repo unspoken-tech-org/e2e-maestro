@@ -1,0 +1,48 @@
+url: http://localhost:3000
+---
+# Lote E — R48 (D-1): "Pular por agora" vale só para a sessão; o grupo some da
+# fila de pendentes, aparece em "Pulados na sessão" com "Desfazer decisão" e
+# volta ao recarregar a fila.
+# Massa: db/scenarios/onda2_lote_e.sh (William Lote E, 2 Galaxy A70 sem etiqueta).
+- runFlow: subflows/boot_home.yaml
+- extendedWaitUntil:
+    visible:
+      id: "home.duplicatesReview"
+    timeout: 15000
+- tapOn:
+    id: "home.duplicatesReview"
+- extendedWaitUntil:
+    visible: "Unificação de Aparelhos Duplicados"
+    timeout: 15000
+- tapOn:
+    id: "duplicates.search"
+- inputText: "William Lote E"
+- extendedWaitUntil:
+    visible:
+      id: "duplicates.group.${WILLIAM_GROUP}.skip"
+    timeout: 15000
+- tapOn:
+    id: "duplicates.group.${WILLIAM_GROUP}.skip"
+# O grupo continua na sessão, sob o filtro "Pulados"
+- tapOn:
+    id: "duplicates.filter.skipped"
+- extendedWaitUntil:
+    visible: "Pulado nesta sessão"
+    timeout: 10000
+- assertVisible:
+    id: "duplicates.group.${WILLIAM_GROUP}.undo"
+- tapOn:
+    id: "duplicates.group.${WILLIAM_GROUP}.undo"
+- tapOn:
+    id: "duplicates.filter.pending"
+- extendedWaitUntil:
+    visible:
+      id: "duplicates.group.${WILLIAM_GROUP}.skip"
+    timeout: 10000
+# Recarregar a fila também devolve o grupo aos pendentes
+- tapOn:
+    id: "duplicates.reloadHeader"
+- extendedWaitUntil:
+    visible:
+      id: "duplicates.group.${WILLIAM_GROUP}.skip"
+    timeout: 15000

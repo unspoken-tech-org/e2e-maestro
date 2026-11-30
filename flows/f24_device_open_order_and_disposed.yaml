@@ -1,0 +1,44 @@
+url: http://localhost:3000
+---
+# Lote E — R42 (Decisão 3): na Ficha do Cliente, aparelho com OS aberta mostra
+# "Na oficina (OS #X)" e bloqueia "+ Nova OS"; aparelho DESCARTADO mostra o selo
+# "Descartado" e não oferece "+ Nova OS". O 409 da API é coberto por teste de API.
+# Massa: db/scenarios/onda2_lote_e.sh (Renata Lote E).
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Renata Lote E
+      CUSTOMER_ID: ${RENATA_CUSTOMER}
+# Aparelho na oficina: selo, link para a OS e botão bloqueado
+- assertVisible:
+    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.openOrderBadge"
+- assertVisible: "Na oficina (OS #${RENATA_OPEN_ORDER})"
+- assertVisible:
+    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.openOrderLink"
+- assertVisible: "Ver OS #${RENATA_OPEN_ORDER}"
+- assertVisible:
+    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.newOrder"
+# Tocar no "+ Nova OS" bloqueado não abre o modal de nova OS
+- tapOn:
+    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.newOrder"
+- extendedWaitUntil:
+    notVisible:
+      id: "customerDetail.newOrderModal.problem"
+    timeout: 2000
+# Aparelho descartado: selo, sem "+ Nova OS", mas "Novo aparelho igual" disponível
+- assertVisible:
+    id: "customerDetail.device.AP-${RENATA_DISPOSED_DEVICE}.disposedBadge"
+- assertVisible: "Descartado"
+- extendedWaitUntil:
+    notVisible:
+      id: "customerDetail.device.AP-${RENATA_DISPOSED_DEVICE}.newOrder"
+    timeout: 2000
+- assertVisible:
+    id: "customerDetail.device.AP-${RENATA_DISPOSED_DEVICE}.addSimilar"
+# O link da OS aberta leva aos detalhes
+- tapOn:
+    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.openOrderLink"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 15000

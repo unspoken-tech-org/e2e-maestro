@@ -1,0 +1,17 @@
+url: http://localhost:3000
+---
+# Lote E — R47 (Decisão 11): etiquetas diferentes (ambas preenchidas) impedem a
+# sugestão automática do par, mesmo com tipo/marca/modelo/cores iguais e passagens
+# sem sobreposição.
+# Massa: db/scenarios/onda2_lote_e.sh (Vera Lote E, Galaxy A60 "Azul" e "Verde").
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Vera Lote E
+      CUSTOMER_ID: ${VERA_CUSTOMER}
+- assertVisible: "Identificação: Azul"
+- assertVisible: "Identificação: Verde"
+- extendedWaitUntil:
+    notVisible:
+      id: "customerDetail.duplicatesChip"
+    timeout: 3000

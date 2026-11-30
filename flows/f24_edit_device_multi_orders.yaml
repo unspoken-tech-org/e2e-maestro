@@ -1,0 +1,23 @@
+url: http://localhost:3000
+---
+# Lote E — R44: "Editar aparelho" avisa quando o aparelho físico tem mais de uma OS.
+# Massa: db/scenarios/onda2_lote_e.sh (Xavier Lote E, aparelho com 1 OS entregue + 1 aberta).
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: ${XAVIER_CURRENT_ORDER}
+      ORDER_CODE: ${XAVIER_CURRENT_ORDER_CODE}
+- tapOn:
+    id: "orderDetails.editPhysicalDevice"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.physicalDevice.multiOrderWarning"
+    timeout: 10000
+- assertVisible: "Este aparelho tem 2 OS.*"
+- assertVisible: ".*Alterações em cores e dados físicos valem.*"
+- tapOn:
+    id: "orderDetails.physicalDevice.cancel"
+- extendedWaitUntil:
+    notVisible:
+      id: "orderDetails.physicalDevice.multiOrderWarning"
+    timeout: 5000

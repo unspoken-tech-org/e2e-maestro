@@ -52,6 +52,20 @@ add HELENA  "Helena Lote D"  11977770008 "Moto G80" EM_ANDAMENTO ENTREGUE    90
 next=$(api POST /v1/service-orders "{\"customerDeviceId\":$LAST_DEVICE,\"problem\":\"Voltou\",\"warrantyDays\":90,\"technicianId\":1}" | jget 'd["id"]')
 printf 'HELENA_NEXT_ORDER=%s\n' "$next" >>"$out"
 
+# R41 (API) — desfazer encerramento após a janela de 4h deve responder
+# 409 service-order.undo-close.expired.
+add RONALDO "Ronaldo Lote D" 11977770009 "Moto G90" EM_ANDAMENTO ENTREGUE 90
+sql "update devices set departure_date = now() - interval '5 hours', closed_at = now() - interval '5 hours' where id = $LAST_ORDER"
+code=$(curl -s -o "$S/../.runs/scenario-api-body" -w '%{http_code}' -X POST \
+  "http://127.0.0.1:8085/v1/service-orders/$LAST_ORDER/undo-close" \
+  -H "Authorization: Bearer $(cat "$S/../.runs/scenario-api-token")" -H 'Content-Type: application/json')
+error=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("code",""))' "$S/../.runs/scenario-api-body")
+if [[ "$code" != "409" || "$error" != *"undo-close.expired"* ]]; then
+  echo "[lote D] R41: esperado 409 service-order.undo-close.expired, recebido HTTP $code ($error)" >&2
+  exit 1
+fi
+printf 'R41_API_409=OK\n' >>"$out"
+
 # Rótulos do date picker (Material, pt-BR) e datas esperadas para R35/R36 (relativos a hoje)
 python3 - >>"$out" <<'PY'
 import datetime as dt

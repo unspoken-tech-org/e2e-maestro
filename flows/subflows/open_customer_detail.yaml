@@ -1,0 +1,18 @@
+url: http://localhost:3000
+---
+# Subflow: abre a Ficha do Cliente pela lista, buscando pelo nome.
+# Env: CUSTOMER_NAME (texto da busca), CUSTOMER_ID (id usado em customer.card.<id>)
+- runFlow: boot_home.yaml
+- runFlow: open_customers.yaml
+- tapOn:
+    id: "customersList.searchField"
+- inputText: ${CUSTOMER_NAME}
+- extendedWaitUntil:
+    visible:
+      id: "customersList.card.${CUSTOMER_ID}"
+    timeout: 15000
+- tapOn:
+    id: "customersList.card.${CUSTOMER_ID}"
+- extendedWaitUntil:
+    visible: "Aparelhos do Cliente"
+    timeout: 15000
