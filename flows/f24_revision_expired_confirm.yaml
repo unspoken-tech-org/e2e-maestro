@@ -8,39 +8,54 @@ url: http://localhost:3000
     env:
       QUERY: Diego Lote A
 - tapOn:
-    id: "newOrder.customer.${DIEGO_CUSTOMER}"
+    id: "newOrder.customerCard.${DIEGO_CUSTOMER}"
 - extendedWaitUntil:
-    visible: ".*AP-${DIEGO_DEVICE}.*Garantia vencida.*"
+    visible:
+      id: "newOrder.selectDevice.AP-${DIEGO_DEVICE}"
     timeout: 15000
 - tapOn:
-    id: "newOrder.device.${DIEGO_DEVICE}"
+    id: "newOrder.selectDevice.AP-${DIEGO_DEVICE}"
 - extendedWaitUntil:
     visible:
       id: "newOrder.revisionSwitch"
     timeout: 10000
-- assertNotVisible:
-    id: "newOrder.warrantySuggestion"
+- assertVisible:
+    id: "newOrder.inspectionFeeInput"
 - tapOn:
     id: "newOrder.revisionSwitch"
 - extendedWaitUntil:
-    visible: "Garantia vencida"
+    visible:
+      id: "newOrder.revisionExpiredDialog.cancel"
     timeout: 5000
-- assertVisible: ".*A garantia deste aparelho venceu em .*"
+- assertVisible: ".*Marcar como revisão fora da garantia.*"
 - tapOn:
-    id: "newOrder.expiredWarrantyDialog.cancel"
-- assertNotVisible: "Revisão é sem cobrança. Desmarque a revisão para cobrar"
+    id: "newOrder.revisionExpiredDialog.cancel"
+- assertVisible:
+    id: "newOrder.inspectionFeeInput"
 - tapOn:
     id: "newOrder.revisionSwitch"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.revisionExpiredDialog.confirm"
+    timeout: 5000
 - tapOn:
-    id: "newOrder.expiredWarrantyDialog.confirm"
-- assertVisible: "Revisão é sem cobrança. Desmarque a revisão para cobrar"
+    id: "newOrder.revisionExpiredDialog.confirm"
+- assertVisible:
+    id: "newOrder.inspectionFeeBlockedInput"
 - tapOn:
-    id: "newOrder.problemField"
+    id: "newOrder.problemInput"
 - inputText: "Tela trincada de novo"
 - tapOn:
-    id: "newOrder.submitButton"
+    id: "newOrder.submitOrderButton"
 - extendedWaitUntil:
-    visible: "Dados da OS"
+    visible:
+      id: "newOrder.dialogOpenOrder"
     timeout: 15000
-- assertNotVisible: "Não está em revisão"
-- assertVisible: "Problema: Tela trincada de novo"
+- assertVisible: ".*Revisão: Sim.*"
+- tapOn:
+    id: "newOrder.dialogOpenOrder"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 15000
+- assertVisible: ".*Tela trincada de novo.*"

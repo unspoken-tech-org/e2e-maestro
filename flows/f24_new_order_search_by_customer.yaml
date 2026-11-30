@@ -8,15 +8,17 @@ url: http://localhost:3000
       QUERY: Diego Lote
 - extendedWaitUntil:
     visible:
-      id: "newOrder.customer.${DIEGO_CUSTOMER}"
+      id: "newOrder.customerCard.${DIEGO_CUSTOMER}"
     timeout: 15000
 - assertNotVisible:
-    id: "newOrder.customer.${FABIO_CUSTOMER}"
+    id: "newOrder.customerCard.${FABIO_CUSTOMER}"
+- tapOn:
+    id: "newOrder.customerSearch"
 - eraseText: 30
 - inputText: "11988880004"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.customer.${FABIO_CUSTOMER}"
+      id: "newOrder.customerCard.${FABIO_CUSTOMER}"
     timeout: 15000
 - assertNotVisible:
-    id: "newOrder.customer.${DIEGO_CUSTOMER}"
+    id: "newOrder.customerCard.${DIEGO_CUSTOMER}"

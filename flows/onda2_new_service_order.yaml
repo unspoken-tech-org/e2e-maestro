@@ -7,14 +7,18 @@ url: http://localhost:3000
 - extendedWaitUntil:
     visible: "Nova Ordem de Serviço"
     timeout: 15000
-- assertVisible: "1. Identificar cliente.*"
+- assertVisible:
+    id: "newOrder.step1"
 - tapOn:
-    id: "newOrder.lookupField"
+    id: "newOrder.customerSearch"
 - inputText: "Ana Beatriz"
 - extendedWaitUntil:
-    visible: "Ana Beatriz"
+    visible:
+      id: "newOrder.customerCard.1"
     timeout: 15000
-- tapOn: "Ana Beatriz Silva.*"
+- tapOn:
+    id: "newOrder.customerCard.1"
 - extendedWaitUntil:
-    visible: "2. Aparelho de Ana Beatriz Silva"
+    visible:
+      id: "newOrder.openNewDeviceForm"
     timeout: 15000

@@ -7,17 +7,13 @@ url: http://localhost:3000
     env:
       QUERY: Fabio Lote A
 - tapOn:
-    id: "newOrder.customer.${FABIO_CUSTOMER}"
+    id: "newOrder.customerCard.${FABIO_CUSTOMER}"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.device.${FABIO_DEVICE}.disposed"
-      containsDescendants:
-        - text: "Descartado"
+      id: "newOrder.deviceCard.AP-${FABIO_DEVICE}"
     timeout: 15000
-- tapOn:
-    id: "newOrder.device.${FABIO_DEVICE}"
-- assertVisible: "2. Aparelho de Fabio Lote A"
+- assertVisible: ".*Descartado.*"
 - assertNotVisible:
-    id: "newOrder.problemField"
+    id: "newOrder.selectDevice.AP-${FABIO_DEVICE}"
 - assertNotVisible:
-    id: "newOrder.device.${FABIO_DEVICE}.clone"
+    id: "newOrder.problemInput"

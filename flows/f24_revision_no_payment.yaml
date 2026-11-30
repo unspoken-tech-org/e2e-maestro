@@ -1,0 +1,14 @@
+url: http://localhost:3000
+---
+# R18 (Decisão 13): OS de revisão mostra saldo R$ 0,00 e pagamento desabilitado com a dica.
+# Massa: db/scenarios/onda2_lote_b.sh (Igor Lote B, 2ª OS aberta como revisão).
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: ${IGOR_ORDER}
+      ORDER_CODE: ${IGOR_ORDER_CODE}
+- assertVisible:
+    id: "orderDetails.revision"
+- assertVisible: "Total"
+- assertVisible: "R\\$.0,00"
+- assertVisible: "Revisão é sem cobrança. Desmarque a revisão para cobrar."

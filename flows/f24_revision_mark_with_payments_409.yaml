@@ -1,0 +1,18 @@
+url: http://localhost:3000
+---
+# R17 (Decisão 13): marcar revisão numa OS que já tem pagamento -> 409 has-payments com mensagem;
+# a OS continua cobrável. Massa: db/scenarios/onda2_lote_b.sh (Helena Lote B, taxa paga).
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: ${HELENA_ORDER}
+      ORDER_CODE: ${HELENA_ORDER_CODE}
+- assertVisible: "R\\$.50,00"
+- tapOn:
+    id: "orderDetails.revision"
+- extendedWaitUntil:
+    visible: "Remova ou estorne os pagamentos registrados antes de marcar como revisão."
+    timeout: 10000
+- assertVisible:
+    id: "orderDetails.revision"
+- assertNotVisible: "Revisão é sem cobrança.*"

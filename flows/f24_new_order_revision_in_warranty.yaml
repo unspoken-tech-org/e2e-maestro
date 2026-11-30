@@ -9,28 +9,41 @@ url: http://localhost:3000
     env:
       QUERY: Carla Lote A
 - tapOn:
-    id: "newOrder.customer.${CARLA_CUSTOMER}"
-- extendedWaitUntil:
-    visible: ".*AP-${CARLA_DEVICE}.*Garantia até .*"
-    timeout: 15000
-- tapOn:
-    id: "newOrder.device.${CARLA_DEVICE}"
+    id: "newOrder.customerCard.${CARLA_CUSTOMER}"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.warrantySuggestion"
-    timeout: 10000
-- assertVisible: ".*\\(OS #${CARLA_ORDER}\\). Sugerido abrir como revisão.*"
-- assertVisible: "Revisão é sem cobrança. Desmarque a revisão para cobrar"
-- tapOn:
-    id: "newOrder.revisionSwitch"
-- assertNotVisible: "Revisão é sem cobrança. Desmarque a revisão para cobrar"
-- tapOn:
-    id: "newOrder.revisionSwitch"
-- assertVisible: "Revisão é sem cobrança. Desmarque a revisão para cobrar"
-- tapOn:
-    id: "newOrder.submitButton"
-- extendedWaitUntil:
-    visible: "Dados da OS"
+      id: "newOrder.selectDevice.AP-${CARLA_DEVICE}"
     timeout: 15000
-- assertVisible: "Problema: Tela trincada"
-- assertNotVisible: "Não está em revisão"
+- tapOn:
+    id: "newOrder.selectDevice.AP-${CARLA_DEVICE}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.revisionSwitch"
+    timeout: 10000
+- assertVisible:
+    id: "newOrder.inspectionFeeBlockedInput"
+- tapOn:
+    id: "newOrder.revisionSwitch"
+- assertVisible:
+    id: "newOrder.inspectionFeeInput"
+- tapOn:
+    id: "newOrder.revisionSwitch"
+- assertVisible:
+    id: "newOrder.inspectionFeeBlockedInput"
+- tapOn:
+    id: "newOrder.problemInput"
+- inputText: "Tela trincada"
+- tapOn:
+    id: "newOrder.submitOrderButton"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.dialogOpenOrder"
+    timeout: 15000
+- assertVisible: ".*Revisão: Sim.*"
+- tapOn:
+    id: "newOrder.dialogOpenOrder"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 15000
+- assertVisible: ".*Tela trincada.*"

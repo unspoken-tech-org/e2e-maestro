@@ -53,19 +53,15 @@ url: http://localhost:3000
     id: "secondaryPhone.add"
 - tapOn:
     id: "customerRegister.submit"
-# Cadastro salvo: abre o detalhe do cliente com sexo e os 3 secundários persistidos
-# (valores de input não são expostos ao Maestro Web; conferência por id).
+# Cadastro salvo: abre a Ficha do Cliente com os 3 telefones secundários persistidos.
 - extendedWaitUntil:
-    visible:
-      id: "customerDetail.gender.Feminino"
+    visible: "Helena Lote A"
     timeout: 15000
 - assertNotVisible:
     id: "customerRegister.submit"
-- assertVisible:
-    id: "secondaryPhone.0"
-- assertVisible:
-    id: "secondaryPhone.1"
-- assertVisible:
-    id: "secondaryPhone.2"
-- assertNotVisible:
-    id: "secondaryPhone.3"
+- assertVisible: "Trabalho"
+- assertVisible: "(11) 97777-0001"
+- assertVisible: "Recado"
+- assertVisible: "(11) 97777-0002"
+- assertVisible: "Esposa"
+- assertVisible: "(11) 97777-0003"

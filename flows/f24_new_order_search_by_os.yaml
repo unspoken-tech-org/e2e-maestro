@@ -8,12 +8,13 @@ url: http://localhost:3000
       QUERY: os-${ELISA_ORDER}
 - extendedWaitUntil:
     visible:
-      id: "newOrder.customer.${ELISA_CUSTOMER}"
+      id: "newOrder.customerCard.${ELISA_CUSTOMER}"
     timeout: 15000
 - assertNotVisible:
-    id: "newOrder.customer.(?!${ELISA_CUSTOMER}$).*"
+    id: "newOrder.customerCard.(?!${ELISA_CUSTOMER}$).*"
 - tapOn:
-    id: "newOrder.customer.${ELISA_CUSTOMER}"
+    id: "newOrder.customerCard.${ELISA_CUSTOMER}"
 - extendedWaitUntil:
-    visible: "2. Aparelho de Elisa Lote A"
+    visible:
+      id: "newOrder.openNewDeviceForm"
     timeout: 15000

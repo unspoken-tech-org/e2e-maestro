@@ -8,32 +8,42 @@ url: http://localhost:3000
     env:
       QUERY: Elisa Lote A
 - tapOn:
-    id: "newOrder.customer.${ELISA_CUSTOMER}"
+    id: "newOrder.customerCard.${ELISA_CUSTOMER}"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.device.${ELISA_DEVICE}.clone"
+      id: "newOrder.cloneDevice.AP-${ELISA_DEVICE}"
     timeout: 15000
 - tapOn:
-    id: "newOrder.device.${ELISA_DEVICE}.clone"
+    id: "newOrder.cloneDevice.AP-${ELISA_DEVICE}"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.cloneWarning"
+      id: "newOrder.newDeviceLabel"
     timeout: 10000
-- assertVisible: ".*NOVO aparelho físico, igual ao AP-${ELISA_DEVICE}.*"
+- tapOn:
+    id: "newOrder.newDeviceLabel"
+- inputText: "Clone E2E"
+- tapOn:
+    id: "newOrder.confirmNewDevice"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.problemInput"
+    timeout: 10000
 - assertNotVisible:
     id: "newOrder.revisionSwitch"
 - tapOn:
-    id: "newOrder.labelField"
-- inputText: "Clone E2E"
-- tapOn:
-    id: "newOrder.problemField"
+    id: "newOrder.problemInput"
 - inputText: "Não liga"
 - tapOn:
-    id: "newOrder.submitButton"
+    id: "newOrder.submitOrderButton"
 - extendedWaitUntil:
-    visible: "Dados da OS"
+    visible:
+      id: "newOrder.dialogOpenOrder"
     timeout: 15000
-- assertVisible: "(?i)celular motorola moto g24"
-- assertVisible: "Problema: Não liga"
-# Aparelho novo: o original (com OS aberta) aparece em "Outros Aparelhos"
-- assertVisible: "Outros Aparelhos \\(1\\)"
+- tapOn:
+    id: "newOrder.dialogOpenOrder"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 15000
+- assertVisible: "(?i).*motorola.*moto g24.*"
+- assertVisible: ".*Não liga.*"

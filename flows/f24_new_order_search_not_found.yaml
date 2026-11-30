@@ -8,13 +8,14 @@ url: http://localhost:3000
 - waitForAnimationToEnd:
     timeout: 3000
 - assertNotVisible:
-    id: "newOrder\\.customer\\..*"
+    id: "newOrder\\.customerCard\\..*"
 - assertNotVisible: ".*Não foi possível.*"
 - eraseText: 30
 - inputText: OS-999999
 - waitForAnimationToEnd:
     timeout: 3000
 - assertNotVisible:
-    id: "newOrder\\.customer\\..*"
+    id: "newOrder\\.customerCard\\..*"
 - assertNotVisible: ".*Não foi possível.*"
-- assertVisible: "1. Identificar cliente.*"
+- assertVisible:
+    id: "newOrder.step1"

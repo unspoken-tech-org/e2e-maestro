@@ -1,0 +1,25 @@
+url: http://localhost:3000
+---
+# R20 (Decisão 13): marcar revisão depois, nos Detalhes, com a origem fora da garantia pede a
+# mesma confirmação da Nova OS; cancelar mantém cobrável, confirmar marca com aviso.
+# Massa: db/scenarios/onda2_lote_b.sh (Kaio Lote B, origem ENTREGUE há 200 dias).
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: ${KAIO_ORDER}
+      ORDER_CODE: ${KAIO_ORDER_CODE}
+- tapOn:
+    id: "orderDetails.revision"
+- extendedWaitUntil:
+    visible: ".*A garantia venceu em.*"
+    timeout: 5000
+- tapOn:
+    id: "orderDetails.reclassifyRevision.cancel"
+- assertNotVisible: "Revisão é sem cobrança.*"
+- tapOn:
+    id: "orderDetails.revision"
+- tapOn:
+    id: "orderDetails.reclassifyRevision.confirm"
+- extendedWaitUntil:
+    visible: "Revisão é sem cobrança. Desmarque a revisão para cobrar."
+    timeout: 10000

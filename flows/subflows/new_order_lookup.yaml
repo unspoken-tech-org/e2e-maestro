@@ -8,5 +8,5 @@ url: http://localhost:3000
     visible: "Nova Ordem de Serviço"
     timeout: 15000
 - tapOn:
-    id: "newOrder.lookupField"
+    id: "newOrder.customerSearch"
 - inputText: ${QUERY}

@@ -8,16 +8,15 @@ url: http://localhost:3000
       QUERY: AP-${CARLA_DEVICE}
 - extendedWaitUntil:
     visible:
-      id: "newOrder.customer.${CARLA_CUSTOMER}"
+      id: "newOrder.customerCard.${CARLA_CUSTOMER}"
     timeout: 15000
 - assertNotVisible:
-    id: "newOrder.customer.(?!${CARLA_CUSTOMER}$).*"
+    id: "newOrder.customerCard.(?!${CARLA_CUSTOMER}$).*"
 - tapOn:
-    id: "newOrder.customer.${CARLA_CUSTOMER}"
-- extendedWaitUntil:
-    visible: "2. Aparelho de Carla Lote A"
-    timeout: 15000
+    id: "newOrder.customerCard.${CARLA_CUSTOMER}"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.device.${CARLA_DEVICE}.matched"
-    timeout: 10000
+      id: "newOrder.deviceCard.AP-${CARLA_DEVICE}"
+    timeout: 15000
+- assertVisible:
+    id: "newOrder.selectDevice.AP-${CARLA_DEVICE}"

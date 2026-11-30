@@ -79,7 +79,10 @@ url: http://localhost:3000
 - tapOn:
     id: "newOrder.accessoryCombobox"
 - inputText: "Capa E2E Azul"
-- pressKey: Enter
+- extendedWaitUntil:
+    visible: 'Adicionar novo: "Capa E2E Azul"'
+    timeout: 5000
+- tapOn: 'Adicionar novo: "Capa E2E Azul"'
 - extendedWaitUntil:
     visible:
       id: "newOrder.selectedAccessory.Capa E2E Azul"

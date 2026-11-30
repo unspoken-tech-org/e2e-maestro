@@ -1,0 +1,18 @@
+url: http://localhost:3000
+---
+# Subflow: abre os Detalhes da OS buscando pelo código na listagem. Env: ORDER (id), ORDER_CODE (OS-0001)
+- runFlow: boot_home.yaml
+- tapOn:
+    id: "drawer.orders"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 15000
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${ORDER_CODE}"
+- tapOn:
+    id: "ordersList.card.${ORDER}"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 15000

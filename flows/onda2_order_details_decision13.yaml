@@ -16,13 +16,14 @@ url: http://localhost:3000
 - tapOn:
     id: "ordersList.card.1"
 - extendedWaitUntil:
-    visible: "Dados da OS"
+    visible:
+      id: "orderDetails.status"
     timeout: 15000
 - assertVisible: "Pagamentos"
 - tapOn:
     id: "orderDetails.status"
 - tapOn:
     id: "orderDetails.status.delivered"
-- assertVisible: "Confirmar entrega da OS"
+- assertVisible: "Confirmar entrega"
 - tapOn:
-    id: "orderDetails.deliveryDialog.cancel"
+    id: "orderDetails.confirmDelivery.cancel"

@@ -1,0 +1,34 @@
+url: http://localhost:3000
+---
+# R19 (Decisão 7 + D-4): desmarcar revisão pede confirmação; cancelar não muda nada; confirmar
+# torna a OS cobrável com valores em R$ 0,00. Persistência conferida reabrindo a OS; a origem
+# (id_origin_order) é conferida por SQL no run do lote. Massa: onda2_lote_b.sh (Julia Lote B).
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: ${JULIA_ORDER}
+      ORDER_CODE: ${JULIA_ORDER_CODE}
+- tapOn:
+    id: "orderDetails.revision"
+- extendedWaitUntil:
+    visible: ".*Taxa e valor ficam em R\\$.0,00; informe-os ao editar a OS.*"
+    timeout: 5000
+- tapOn:
+    id: "orderDetails.reclassifyRevision.cancel"
+- assertVisible: "Revisão é sem cobrança. Desmarque a revisão para cobrar."
+- tapOn:
+    id: "orderDetails.revision"
+- tapOn:
+    id: "orderDetails.reclassifyRevision.confirm"
+- extendedWaitUntil:
+    notVisible: "Revisão é sem cobrança.*"
+    timeout: 10000
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: ${JULIA_ORDER}
+      ORDER_CODE: ${JULIA_ORDER_CODE}
+- assertVisible:
+    id: "orderDetails.revision"
+- assertNotVisible: "Revisão é sem cobrança.*"
+- assertVisible: "R\\$.0,00"

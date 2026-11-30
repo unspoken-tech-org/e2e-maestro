@@ -8,11 +8,12 @@ url: http://localhost:3000
     visible: "Ordens de serviço"
     timeout: 15000
 - tapOn:
-    id: "ordersList.searchField"
+    id: "ordersList.search"
 - inputText: "OS-0001"
 - extendedWaitUntil:
-    visible: "1 OS encontradas?"
+    visible:
+      id: "ordersList.card.1"
     timeout: 15000
 - tapOn:
-    id: "ordersList.sort.id"
+    id: "ordersList.sortPill.entryDate"
 - assertVisible: "Ordens de serviço"
