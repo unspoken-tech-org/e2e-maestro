@@ -58,6 +58,11 @@ DART_DEFINES=(
   "--dart-define=BASE_URL=http://127.0.0.1:$E2E_PROXY_PORT"
   "--dart-define=STORAGE_NAMESPACE=e2e_maestro"
   "--dart-define=RESET_STORAGE=$RESET_STORAGE"
+  # Sem isso o Flutter Web não materializa a árvore DOM de semântica e os
+  # seletores `id:` do Maestro ficam invisíveis. Fica fora do boot normal
+  # porque forçar a semântica no debug causa um blur espúrio nos campos de
+  # texto quando um overlay de sugestões aparece.
+  "--dart-define=WEB_SEMANTICS=true"
 )
 
 if [[ "$USE_DEV_KEY" == "true" ]]; then

@@ -64,6 +64,9 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # Lote numa única invocação do Maestro (amortiza JVM/browser; grava .runs/grupos-<grupo>.tsv):
 # bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml happy_device_details.yaml
 # Uso: run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>
+# Suíte completa por lotes (base + A..G + cnpj) ou grupos escolhidos:
+# bash e2e-maestro/scripts/run-suite.sh            # todos os grupos
+# bash e2e-maestro/scripts/run-suite.sh base A F G # grupos específicos
 # H0 opt-in (driver Web 100->50 ms por executeJS; ~26% mais rápido na suíte):
 # bash e2e-maestro/scripts/maestro-h0.sh
 # MAESTRO_BIN=e2e-maestro/.runs/maestro-h0/bin/maestro bash e2e-maestro/scripts/run-flows.sh ...
@@ -110,3 +113,4 @@ bash e2e-maestro/scripts/db-down.sh
      2. `bash e2e-maestro/scripts/trace.sh` (`--errors`, `--path`, `--rid`, `--body`, `--headers`; use `--full-body` ou `--all-headers` só se precisar).
      3. `bash e2e-maestro/scripts/api-log.sh --rid <prefixo>` (ou `--errors`; use `--raw` só se precisar do stacktrace de framework).
      4. **Console do app Flutter Web:** só abra `http://localhost:3000` numa sessão separada via browser/CDP quando precisar de `AppLogger`, `FlutterError` ou erros nativos do browser (veja `docs/maestro-guide.md` §4).
+10. **Falha durante execução da suíte (continuar até o fim e não corrigir automaticamente):** quando um passo/item de um flow falhar, **não interrompa a bateria nem tente corrigir o erro**. Continue executando os demais flows até concluir toda a execução solicitada e, ao final, faça a triagem enxuta (`triage.sh` / `trace.sh` / `api-log.sh`) e apresente ao usuário o resumo das falhas com a **possível causa** de cada erro, aguardando decisão antes de alterar código ou flows.

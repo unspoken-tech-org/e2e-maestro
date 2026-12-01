@@ -1,6 +1,17 @@
 # Escopo padrão ao rodar `run-flow.sh e2e-maestro/flows/`:
-# executa apenas os flows da raiz (que usam proxy=pass e web-start.sh padrão).
-# Exclui subflows/ (blocos reutilizáveis), faults/ (exigem proxy-mode.sh) e auth/ (exigem --no-dev-key),
-# que continuam executáveis individualmente passando o caminho do arquivo.
+# executa apenas os flows independentes de cenário (rodam sobre `db-seed.sh --reset` + proxy=pass).
+# Os flows `f24_*` (Lotes A–F) e `f25_*` (CNPJ) exigem massa criada por `db/scenarios/*.sh`
+# e são executados por `scripts/run-suite.sh` (ou `scripts/run-flows.sh`).
+# Exclui também subflows/, faults/ (exigem proxy-mode.sh) e auth/ (exigem --no-dev-key).
 flows:
-  - "*"
+  - smoke_customers
+  - edge_customer_legacy_empty
+  - sad_customer_register_validation
+  - happy_device_details
+  - regression_revision_entregue
+  - onda2_home_dashboard
+  - onda2_orders_list_search
+  - onda2_order_details_decision13
+  - onda2_customer_devices_and_duplicates
+  - onda2_new_service_order
+  - onda2_customer_notes

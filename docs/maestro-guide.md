@@ -46,7 +46,9 @@ Quando usar cada modo:
 ## 3. Particularidades Críticas do Flutter Web no Maestro
 
 ### 3.1. `ensureSemantics()` habilitado no boot
-O `flutter-workshop-front/lib/main.dart` chama `SemanticsBinding.instance.ensureSemantics()` quando `kIsWeb && kDebugMode`. Sem isso, o Flutter Web não materializa a árvore DOM de semântica até o primeiro clique de leitor de tela, deixando os seletores `id:` invisíveis.
+O `flutter-workshop-front/lib/main.dart` chama `SemanticsBinding.instance.ensureSemantics()` quando `kIsWeb` e o build recebe `--dart-define=WEB_SEMANTICS=true` (o `AppConfig` só aceita o define em debug). Sem isso, o Flutter Web não materializa a árvore DOM de semântica até o primeiro clique de leitor de tela, deixando os seletores `id:` invisíveis.
+
+O `scripts/web-start.sh` já passa o define. Fora do Maestro a semântica fica desligada de propósito: forçá-la no debug faz o `<input>` do DOM perder o foco quando um overlay de sugestões entra na árvore de semântica, o que atrapalha quem digita devagar. Para dirigir o app por `Semantics(identifier:)` em outra ferramenta, suba com `--dart-define=WEB_SEMANTICS=true`.
 
 ### 3.2. Mapeamento `Semantics(identifier:)` → `id:`
 Todo controle interativo do front usa `Semantics(identifier: '<page>.<element>')` (ou `semanticsIdentifier:` em campos de formulário). No Maestro Web, esse identificador mapeia **1:1** para o seletor `id:`:

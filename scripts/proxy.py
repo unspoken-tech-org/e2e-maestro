@@ -284,6 +284,25 @@ class E2EProxyHandler(http.server.BaseHTTPRequestHandler):
             )
             return True
 
+        # Modo seletivo: 502:<METHOD>:<path-substring> (ex.: 502:POST:/v1/service-orders)
+        if mode.startswith("502:"):
+            parts = mode.split(":", 2)
+            if len(parts) == 3:
+                target_method, target_sub = parts[1].upper(), parts[2]
+                if (target_method in ("*", self.command.upper())) and (
+                    target_sub in clean_path
+                ):
+                    body = b"<html><body><h1>502 Bad Gateway</h1></body></html>"
+                    self._send_synthetic(
+                        502,
+                        "text/html; charset=utf-8",
+                        body,
+                        mode,
+                        started,
+                        req_body=req_body,
+                    )
+                    return True
+
         if mode == "403html" and clean_path.startswith("/v1/"):
             body = b"<html><body><h1>403 Forbidden (WAF)</h1></body></html>"
             self._send_synthetic(
