@@ -1,6 +1,8 @@
 url: http://localhost:3000
 ---
-# R51 — Busca OS-/número, AP-, etiqueta, S/N e combinada com filtros.
+# R51 — Busca da barra pela regra de 01/12 (decisão 10): AP/OS, cliente, CPF/CNPJ, telefone,
+# tipo e marca. Etiqueta e S/N não são buscáveis; o S/N `SN-LOTEF-001` era o caso do M6 (os
+# dígitos `001` casavam o telefone da Rita, 11955550001). Também combina com filtros.
 # Massa: db/scenarios/onda2_lote_f.sh (Tiago Lote F: OS A EM_ANDAMENTO com etiqueta/S/N;
 # OS B PRONTO com etiqueta/S/N sem similaridade).
 - runFlow: subflows/boot_home.yaml
@@ -44,29 +46,37 @@ url: http://localhost:3000
 - assertVisible:
     id: "ordersList.card.${TIAGO_ORDER_A}"
 
-# etiqueta
+# #número
 - tapOn:
     id: "ordersList.search.clear"
 - tapOn:
     id: "ordersList.search"
-- inputText: "${TIAGO_LABEL}"
+- inputText: "#${TIAGO_ORDER_A}"
 - extendedWaitUntil:
     visible: "OS encontradas: 1"
     timeout: 15000
 - assertVisible:
     id: "ordersList.card.${TIAGO_ORDER_A}"
 
-# S/N
+# etiqueta não é buscável
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${TIAGO_LABEL}"
+- extendedWaitUntil:
+    visible: "Nenhuma OS encontrada"
+    timeout: 15000
+
+# S/N não é buscável (M6)
 - tapOn:
     id: "ordersList.search.clear"
 - tapOn:
     id: "ordersList.search"
 - inputText: "${TIAGO_SERIAL}"
 - extendedWaitUntil:
-    visible: "OS encontradas: 1"
+    visible: "Nenhuma OS encontrada"
     timeout: 15000
-- assertVisible:
-    id: "ordersList.card.${TIAGO_ORDER_A}"
 
 # W2-B6: busca por CPF do cliente
 - tapOn:
@@ -95,6 +105,58 @@ url: http://localhost:3000
     id: "ordersList.card.${TIAGO_ORDER_A}"
 - assertVisible:
     id: "ordersList.card.${TIAGO_ORDER_B}"
+
+# telefone formatado
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "(11) 95555-0003"
+- extendedWaitUntil:
+    visible: "OS encontradas: 2"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_B}"
+
+# telefone sem DDD (casa pelo final)
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "95555-0003"
+- extendedWaitUntil:
+    visible: "OS encontradas: 2"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_B}"
+
+# cliente + marca (toda palavra casa por nome, tipo ou marca)
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "Tiago Motorola"
+- extendedWaitUntil:
+    visible: "OS encontradas: 2"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_B}"
+
+# modelo não é buscável
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "Tiago F1"
+- extendedWaitUntil:
+    visible: "Nenhuma OS encontrada"
+    timeout: 15000
 
 # Cliente (2 OS) + filtros combinados
 - tapOn:

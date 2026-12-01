@@ -154,7 +154,7 @@ printf 'SOFIA_CUSTOMER=%s\nR50_TYPE=%s\nR50_BRAND=%s\nR50_NOVO=%s\nR50_URGENT=%s
   "$R50_READY_URGENT" "$R50_DELIVERED" "$R50_DISPOSED" >>"$out"
 
 # ---------------------------------------------------------------------------
-# R51 — Busca AP-, OS-/número, etiqueta, S/N e combinada com filtros.
+# R51 — Busca AP-/OS-/número, CPF, telefone, cliente+marca; etiqueta e S/N não acham (01/12).
 # ---------------------------------------------------------------------------
 TIAGO_CPF=$(bash "$S/cpfgen.sh")
 TIAGO_PHONE="11955550003"
