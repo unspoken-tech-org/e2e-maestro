@@ -7,8 +7,7 @@ url: http://localhost:3000
     file: subflows/new_order_lookup.yaml
     env:
       QUERY: Elisa Lote A
-- tapOn:
-    id: "newOrder.customerCard.${ELISA_CUSTOMER}"
+- tapOn: ".*11988880003.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.openExistingOrder.AP-${ELISA_DEVICE}"

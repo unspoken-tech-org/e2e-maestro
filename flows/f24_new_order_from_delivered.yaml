@@ -1,6 +1,7 @@
 url: http://localhost:3000
 ---
-# Lote D — R31: ENTREGUE mostra "Abrir nova OS" — na garantia sugere revisão, fora dela é cobrável.
+# Lote D — R31 + A13: ENTREGUE mostra "Abrir nova OS" — na garantia pré-seleciona
+# o aparelho e sugere revisão (taxa bloqueada); fora da garantia abre cobrável.
 # Cenário: db/scenarios/onda2_lote_d.sh (ANA ENTREGUE agora 90d; BRUNO ENTREGUE há 200d)
 - runFlow:
     file: subflows/open_order.yaml
@@ -12,8 +13,15 @@ url: http://localhost:3000
 - tapOn:
     id: "orderDetails.openNewOrder"
 - extendedWaitUntil:
-    visible: "Nova Ordem de Serviço"
+    visible:
+      id: "newOrder.problemInput"
     timeout: 15000
+- assertVisible: "Nova Ordem de Serviço"
+- assertVisible: ".*AP-${ANA_DEVICE}.*"
+- assertVisible:
+    id: "newOrder.revisionSwitch"
+- assertVisible:
+    id: "newOrder.inspectionFeeBlockedInput"
 - runFlow:
     file: subflows/open_order.yaml
     env:
@@ -21,3 +29,14 @@ url: http://localhost:3000
       ORDER_CODE: "${BRUNO_ORDER_CODE}"
 - assertVisible: "Abrir nova OS para este aparelho"
 - assertNotVisible: "Abrir nova OS (sugerir revisão)"
+- tapOn:
+    id: "orderDetails.openNewOrder"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.problemInput"
+    timeout: 15000
+- assertVisible: ".*AP-${BRUNO_DEVICE}.*"
+- assertVisible:
+    id: "newOrder.revisionSwitch"
+- assertVisible:
+    id: "newOrder.inspectionFeeInput"

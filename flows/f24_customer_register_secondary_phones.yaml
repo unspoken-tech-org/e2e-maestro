@@ -65,3 +65,18 @@ url: http://localhost:3000
 - assertVisible: "(11) 97777-0002"
 - assertVisible: "Esposa"
 - assertVisible: "(11) 97777-0003"
+# Persistência pós-reload (R13): volta à lista, busca e reabre a ficha do cliente
+- runFlow: subflows/open_customers.yaml
+- tapOn:
+    id: "customersList.searchField"
+- inputText: "Helena Lote A"
+- extendedWaitUntil:
+    visible: "Helena Lote A"
+    timeout: 15000
+- tapOn: "Helena Lote A"
+- extendedWaitUntil:
+    visible: "Ficha do Cliente"
+    timeout: 15000
+- assertVisible: "(11) 97777-0001"
+- assertVisible: "(11) 97777-0002"
+- assertVisible: "(11) 97777-0003"

@@ -7,8 +7,7 @@ url: http://localhost:3000
     file: subflows/new_order_lookup.yaml
     env:
       QUERY: Gabi Lote A
-- tapOn:
-    id: "newOrder.customerCard.${GABI_CUSTOMER}"
+- tapOn: ".*11988880005.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.openNewDeviceForm"
@@ -93,4 +92,15 @@ url: http://localhost:3000
       id: "orderDetails.status"
     timeout: 15000
 - assertVisible: "(?i).*lenovo.*ideapad 3.*"
+- assertVisible: ".*Teclado falhando.*"
+# R15: chip de revisão oculto em OS de 1ª entrada
+- assertNotVisible:
+    id: "orderDetails.revision"
+# Persistência pós-reload (R1): reabre a ficha do cliente e confirma o aparelho e a OS gravados
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Gabi Lote A
+      CUSTOMER_ID: "${GABI_CUSTOMER}"
+- assertVisible: ".*Etiqueta Gabi 01.*"
 - assertVisible: ".*Teclado falhando.*"

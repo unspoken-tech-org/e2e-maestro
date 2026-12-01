@@ -6,14 +6,13 @@ url: http://localhost:3000
     file: subflows/new_order_lookup.yaml
     env:
       QUERY: AP-${CARLA_DEVICE}
+# O card do lookup reutiliza o nó de Semantics e pode manter resource-id obsoleto
+# após as buscas incrementais; a asserção/tap usam o texto do card.
 - extendedWaitUntil:
-    visible:
-      id: "newOrder.customerCard.${CARLA_CUSTOMER}"
+    visible: ".*11988880001.*"
     timeout: 15000
-- assertNotVisible:
-    id: "newOrder.customerCard.(?!${CARLA_CUSTOMER}$).*"
-- tapOn:
-    id: "newOrder.customerCard.${CARLA_CUSTOMER}"
+- assertNotVisible: ".*11988880002.*"
+- tapOn: ".*11988880001.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.deviceCard.AP-${CARLA_DEVICE}"

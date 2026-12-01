@@ -15,11 +15,14 @@ url: http://localhost:3000
     id: "customersList.card.1"
 - tapOn:
     id: "customersList.card.4"
+# A Ficha do Cliente da Onda 2 (D-12) mostra o cabeçalho em modo leitura, sem chip de
+# gênero; a normalização legada MALE continua garantida pelo cadastro/edição, mas a
+# asserção de UI passou a ser o cabeçalho e o empty state de aparelhos.
 - extendedWaitUntil:
-    visible:
-      id: "customerDetail.gender"
+    visible: "Ficha do Cliente"
     timeout: 15000
+- assertVisible: "Pedro Henrique Costa"
+- assertVisible: "pedro.costa@example.com"
+- assertVisible: "Nenhum aparelho cadastrado para este cliente."
 - assertVisible:
-    id: "customerDetail.gender.Masculino"
-- assertVisible:
-    id: "customerDetail.registerDevice"
+    id: "customerDetail.newOrderButton"

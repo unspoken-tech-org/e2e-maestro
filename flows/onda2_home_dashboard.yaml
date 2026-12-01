@@ -1,6 +1,6 @@
 url: http://localhost:3000
 ---
-# Onda 2 (§5.7): Home Dashboard — estatísticas por grupo, banner de duplicados e atalho Nova OS
+# Smoke Onda 2 (sem cenário): Home Dashboard — estatísticas por grupo, filtro "Em revisão" e atalho Nova OS
 - runFlow: subflows/boot_home.yaml
 - assertVisible: "Início"
 - assertVisible: "Ordens de serviço"

@@ -31,6 +31,8 @@ url: http://localhost:3000
 - runFlow: subflows/open_devices.yaml
 - tapOn:
     id: "(searchDevices|allDevices)\\.search"
+# A lista preserva a busca anterior ("Inspiron 15") ao voltar; limpa antes de trocar o termo.
+- eraseText: 30
 - inputText: "Galaxy S23"
 - extendedWaitUntil:
     visible:

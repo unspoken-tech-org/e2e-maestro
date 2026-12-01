@@ -1,8 +1,9 @@
 url: http://localhost:3000
 ---
-# Subflow: navega pelo drawer para a tela Buscar Aparelhos
-- tapOn:
-    id: "drawer.searchDevices"
+# Subflow: abre a tela Buscar Aparelhos.
+# O shell de navegação da Onda 2 não expõe mais o item "Buscar Aparelhos" no menu
+# (só Início/OS/Clientes); a rota continua registrada, então abrimos por deep link.
+- openLink: "http://localhost:3000/#/device/all"
 - extendedWaitUntil:
     visible:
       id: "(searchDevices|allDevices)\\.search"

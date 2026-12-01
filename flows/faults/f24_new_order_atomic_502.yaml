@@ -1,0 +1,97 @@
+url: http://localhost:3000
+---
+# Lote G — R53: erro 502 na criação atômica (R1) exibe feedback de erro, mantém o
+# formulário preenchido (sem diálogo de sucesso) e não deixa aparelho/OS órfão.
+# Pré-condição:
+#   bash e2e-maestro/scripts/db-seed.sh --reset
+#   bash e2e-maestro/db/scenarios/onda2_lote_a.sh
+#   bash e2e-maestro/scripts/proxy-mode.sh 502:POST:/v1/service-orders
+# Pós-condição:
+#   bash e2e-maestro/scripts/proxy-mode.sh pass
+- runFlow:
+    file: ../subflows/new_order_lookup.yaml
+    env:
+      QUERY: Gabi Lote A
+- tapOn: ".*11988880005.*"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.openNewDeviceForm"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.openNewDeviceForm"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceType"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceType"
+- inputText: "Notebook"
+- extendedWaitUntil:
+    visible:
+      text: "Notebook"
+      below:
+        id: "newOrder.newDeviceType"
+    timeout: 5000
+- tapOn:
+    text: "Notebook"
+    below:
+      id: "newOrder.newDeviceType"
+- tapOn:
+    id: "newOrder.newDeviceBrand"
+- inputText: "Lenovo"
+- extendedWaitUntil:
+    visible:
+      text: "Lenovo"
+      below:
+        id: "newOrder.newDeviceBrand"
+    timeout: 5000
+- tapOn:
+    text: "Lenovo"
+    below:
+      id: "newOrder.newDeviceBrand"
+- tapOn:
+    id: "newOrder.newDeviceModel"
+- inputText: "IdeaPad 502"
+- extendedWaitUntil:
+    visible: 'Criar novo modelo: "Ideapad 502"'
+    timeout: 5000
+- tapOn: 'Criar novo modelo: "Ideapad 502"'
+- tapOn:
+    id: "newOrder.newDeviceColors"
+- inputText: "Preto"
+- extendedWaitUntil:
+    visible:
+      text: "Preto"
+      below:
+        id: "newOrder.newDeviceColors"
+    timeout: 5000
+- tapOn:
+    text: "Preto"
+    below:
+      id: "newOrder.newDeviceColors"
+- tapOn:
+    id: "newOrder.confirmNewDevice"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.problemInput"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.problemInput"
+- inputText: "Falha 502 controlada"
+- tapOn:
+    id: "newOrder.submitOrderButton"
+# Proxy devolve 502: mostra feedback de erro e mantém o formulário aberto
+- extendedWaitUntil:
+    visible: ".*(Erro interno|Tente novamente|Erro ao|Não foi possível).*"
+    timeout: 15000
+- assertVisible:
+    id: "newOrder.submitOrderButton"
+- assertNotVisible:
+    id: "newOrder.dialogOpenOrder"
+# Confirma na ficha da cliente que nenhum aparelho/OS foi gravado
+- runFlow:
+    file: ../subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Gabi Lote A
+      CUSTOMER_ID: "${GABI_CUSTOMER}"
+- assertVisible: "Nenhum aparelho cadastrado para este cliente."

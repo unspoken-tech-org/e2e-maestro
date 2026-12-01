@@ -22,9 +22,8 @@ jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 out="$S/../.runs/scenario-lote_f.env"
 : >"$out"
 
-customer() { # nome telefone
-  local cpf
-  cpf=$(bash "$S/cpfgen.sh")
+customer() { # nome telefone [cpf]
+  local cpf="${3:-$(bash "$S/cpfgen.sh")}"
   api POST /v1/customer "{\"name\":\"$1\",\"cpf\":\"$cpf\",\"gender\":\"F\",\"phones\":[{\"name\":\"Celular\",\"number\":\"$2\",\"isPrimary\":true}]}" | jget 'd["customerId"]'
 }
 
@@ -157,7 +156,9 @@ printf 'SOFIA_CUSTOMER=%s\nR50_TYPE=%s\nR50_BRAND=%s\nR50_NOVO=%s\nR50_URGENT=%s
 # ---------------------------------------------------------------------------
 # R51 — Busca AP-, OS-/número, etiqueta, S/N e combinada com filtros.
 # ---------------------------------------------------------------------------
-TIAGO_CUSTOMER=$(customer "Tiago Lote F" 11955550003)
+TIAGO_CPF=$(bash "$S/cpfgen.sh")
+TIAGO_PHONE="11955550003"
+TIAGO_CUSTOMER=$(customer "Tiago Lote F" "$TIAGO_PHONE" "$TIAGO_CPF")
 TIAGO_LABEL="Etiqueta LoteF"
 TIAGO_SERIAL="SN-LOTEF-001"
 
@@ -172,8 +173,8 @@ TIAGO_DEVICE_B=$DEVICE_ID
 TIAGO_ORDER_B=$ORDER_ID
 set_status "$TIAGO_ORDER_B" PRONTO
 
-printf 'TIAGO_CUSTOMER=%s\nTIAGO_CUSTOMER_NAME=Tiago Lote F\nTIAGO_DEVICE_A=%s\nTIAGO_ORDER_A=%s\nTIAGO_ORDER_A_CODE=OS-%04d\nTIAGO_DEVICE_B=%s\nTIAGO_ORDER_B=%s\nTIAGO_ORDER_B_CODE=OS-%04d\nTIAGO_LABEL=%s\nTIAGO_SERIAL=%s\n' \
-  "$TIAGO_CUSTOMER" "$TIAGO_DEVICE_A" "$TIAGO_ORDER_A" "$TIAGO_ORDER_A" "$TIAGO_DEVICE_B" \
+printf 'TIAGO_CUSTOMER=%s\nTIAGO_CUSTOMER_NAME=Tiago Lote F\nTIAGO_CPF=%s\nTIAGO_PHONE=%s\nTIAGO_DEVICE_A=%s\nTIAGO_ORDER_A=%s\nTIAGO_ORDER_A_CODE=OS-%04d\nTIAGO_DEVICE_B=%s\nTIAGO_ORDER_B=%s\nTIAGO_ORDER_B_CODE=OS-%04d\nTIAGO_LABEL=%s\nTIAGO_SERIAL=%s\n' \
+  "$TIAGO_CUSTOMER" "$TIAGO_CPF" "$TIAGO_PHONE" "$TIAGO_DEVICE_A" "$TIAGO_ORDER_A" "$TIAGO_ORDER_A" "$TIAGO_DEVICE_B" \
   "$TIAGO_ORDER_B" "$TIAGO_ORDER_B" "$TIAGO_LABEL" "$TIAGO_SERIAL" >>"$out"
 
 # ---------------------------------------------------------------------------

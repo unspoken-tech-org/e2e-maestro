@@ -41,3 +41,13 @@ url: http://localhost:3000
     timeout: 15000
 - assertVisible: "Origem: OS #${PAULA_ORIGIN}"
 - assertVisible: ".*Garantia: 60 dias · válida até.*"
+# Persistência pós-reload (R26/R27)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${PAULA_ORDER}"
+      ORDER_CODE: "${PAULA_ORDER_CODE}"
+- assertVisible:
+    id: "orderDetails.statusLocked"
+- assertVisible: "Origem: OS #${PAULA_ORIGIN}"
+- assertVisible: ".*Garantia: 60 dias · válida até.*"

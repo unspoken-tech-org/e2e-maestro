@@ -6,8 +6,7 @@ url: http://localhost:3000
     file: subflows/new_order_lookup.yaml
     env:
       QUERY: Fabio Lote A
-- tapOn:
-    id: "newOrder.customerCard.${FABIO_CUSTOMER}"
+- tapOn: ".*11988880004.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.deviceCard.AP-${FABIO_DEVICE}"

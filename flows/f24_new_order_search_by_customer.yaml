@@ -6,19 +6,19 @@ url: http://localhost:3000
     file: subflows/new_order_lookup.yaml
     env:
       QUERY: Diego Lote
+# resource-id do card pode ficar obsoleto após buscas incrementais; usa o texto.
 - extendedWaitUntil:
-    visible:
-      id: "newOrder.customerCard.${DIEGO_CUSTOMER}"
+    visible: ".*Diego Lote A.*"
     timeout: 15000
-- assertNotVisible:
-    id: "newOrder.customerCard.${FABIO_CUSTOMER}"
+- assertNotVisible: ".*Fabio Lote A.*"
 - tapOn:
     id: "newOrder.customerSearch"
 - eraseText: 30
 - inputText: "11988880004"
+# A lista reutiliza o nó de Semantics da busca anterior e mantém um resource-id
+# obsoleto (ex.: customerCard.8 com o texto do Fabio); por isso a 2ª busca é
+# validada pelo conteúdo do card, não pelo id.
 - extendedWaitUntil:
-    visible:
-      id: "newOrder.customerCard.${FABIO_CUSTOMER}"
+    visible: ".*Fabio Lote A.*"
     timeout: 15000
-- assertNotVisible:
-    id: "newOrder.customerCard.${DIEGO_CUSTOMER}"
+- assertNotVisible: ".*Diego Lote A.*"

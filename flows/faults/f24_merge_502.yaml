@@ -1,0 +1,42 @@
+url: http://localhost:3000
+---
+# Lote G — R54: erro 502 no merge de duplicados (R45) exibe feedback de erro e preserva
+# ambos os aparelhos/OS intactos.
+# Pré-condição:
+#   bash e2e-maestro/scripts/db-seed.sh --reset
+#   bash e2e-maestro/db/scenarios/onda2_lote_e.sh
+#   bash e2e-maestro/scripts/proxy-mode.sh 502:POST:/merge
+# Pós-condição:
+#   bash e2e-maestro/scripts/proxy-mode.sh pass
+- runFlow:
+    file: ../subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Tatiane Lote E
+      CUSTOMER_ID: "${TATIANE_CUSTOMER}"
+- assertVisible:
+    id: "customerDetail.duplicatesChip"
+- tapOn:
+    id: "customerDetail.duplicatesChip"
+- extendedWaitUntil:
+    visible: "Possíveis duplicados"
+    timeout: 10000
+- tapOn:
+    id: "customerDetail.unifyButton.AP-${TATIANE_TARGET_DEVICE}"
+- extendedWaitUntil:
+    visible: "Unificar aparelhos físicos"
+    timeout: 10000
+- tapOn:
+    id: "customerDetail.unifyConfirm"
+# Proxy devolve 502 no POST /merge: mostra feedback de erro
+- extendedWaitUntil:
+    visible: ".*(Erro interno|Tente novamente|Erro ao|Não foi possível).*"
+    timeout: 15000
+# Recarrega a ficha e confirma que o par duplicado continua intacto
+- runFlow:
+    file: ../subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Tatiane Lote E
+      CUSTOMER_ID: "${TATIANE_CUSTOMER}"
+- assertVisible:
+    id: "customerDetail.duplicatesChip"
+- assertVisible: ".*1 possível duplicado.*"

@@ -1,6 +1,6 @@
 url: http://localhost:3000
 ---
-# Onda 2 (§5.7): Listagem de clientes, ficha com Aparelhos do Cliente e tela de Duplicados
+# Smoke Onda 2 (sem cenário): Listagem de clientes, busca e abertura da Ficha com Aparelhos do Cliente
 - runFlow: subflows/boot_home.yaml
 - tapOn:
     id: "drawer.customers"

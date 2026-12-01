@@ -26,3 +26,11 @@ url: http://localhost:3000
 - assertNotVisible: "OS #${FLAVIA_ORDER} encerrada como Entregue"
 - assertNotVisible: "Data de saída"
 - assertVisible: "Garantia: 30 dias após entrega"
+# Persistência pós-reload (R38)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${FLAVIA_ORDER}"
+      ORDER_CODE: "${FLAVIA_ORDER_CODE}"
+- assertVisible: ".*Em andamento.*"
+- assertVisible: "Garantia: 30 dias após entrega"

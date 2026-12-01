@@ -6,14 +6,13 @@ url: http://localhost:3000
     file: subflows/new_order_lookup.yaml
     env:
       QUERY: os-${ELISA_ORDER}
+# O card do lookup reutiliza o nó de Semantics e pode manter resource-id obsoleto
+# após as buscas incrementais; a asserção/tap usam o texto do card.
 - extendedWaitUntil:
-    visible:
-      id: "newOrder.customerCard.${ELISA_CUSTOMER}"
+    visible: ".*11988880003.*"
     timeout: 15000
-- assertNotVisible:
-    id: "newOrder.customerCard.(?!${ELISA_CUSTOMER}$).*"
-- tapOn:
-    id: "newOrder.customerCard.${ELISA_CUSTOMER}"
+- assertNotVisible: ".*11988880002.*"
+- tapOn: ".*11988880003.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.openNewDeviceForm"

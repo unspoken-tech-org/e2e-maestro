@@ -12,12 +12,11 @@ url: http://localhost:3000
 - tapOn:
     id: "newOrder.customerSearch"
 - inputText: "Ana Beatriz"
+# resource-id do card pode ficar obsoleto após buscas incrementais; usa o texto.
 - extendedWaitUntil:
-    visible:
-      id: "newOrder.customerCard.1"
+    visible: ".*Ana Beatriz Silva.*"
     timeout: 15000
-- tapOn:
-    id: "newOrder.customerCard.1"
+- tapOn: ".*11999991111.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.openNewDeviceForm"

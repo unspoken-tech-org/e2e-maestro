@@ -14,10 +14,11 @@ url: http://localhost:3000
     id: "customersList.card.2"
 - tapOn:
     id: "customersList.card.1"
+# A Ficha do Cliente da Onda 2 (D-12) mostra o cabeçalho em modo leitura:
+# nome/CPF/contatos como texto (não há mais `customerDetail.name` nem chip de gênero).
 - extendedWaitUntil:
-    visible:
-      id: "customerDetail.name"
+    visible: "Ficha do Cliente"
     timeout: 15000
-- assertVisible: "Detalhes do Cliente"
-- assertVisible:
-    id: "customerDetail.gender.Feminino"
+- assertVisible: "Ana Beatriz Silva"
+- assertVisible: "ana.beatriz@example.com"
+- assertVisible: "Aparelhos do Cliente"

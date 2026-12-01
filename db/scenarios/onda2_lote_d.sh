@@ -76,6 +76,7 @@ v=t-dt.timedelta(days=2); f=t+dt.timedelta(days=1)
 print(f"PICK_VALID_LABEL={lab(v)}")
 print(f"PICK_FUTURE_LABEL={lab(f)}")
 print(f"PICK_VALID_DATE={v:%d/%m/%Y}")
+print(f"PICK_FUTURE_INPUT={f:%d/%m/%Y}")
 print(f"PICK_VALID_WARRANTY_UNTIL={(v+dt.timedelta(days=90)):%d/%m/%Y}")
 print(f"DIEGO_DEPARTURE_DATE={(t-dt.timedelta(days=5)):%d/%m/%Y}")
 PY

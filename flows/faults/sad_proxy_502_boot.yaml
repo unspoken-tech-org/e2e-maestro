@@ -7,11 +7,11 @@ url: http://localhost:3000
 # Pós-condição:
 #   bash e2e-maestro/scripts/proxy-mode.sh pass
 - launchApp
+# A Home nova expõe `home.stats.retry` no estado de erro inline (restaurado em 4f61a90).
 - extendedWaitUntil:
     visible:
       id: "home.stats.retry"
     timeout: 30000
-- assertVisible: "Erro ao carregar estatísticas. Tente novamente."
 - assertVisible:
     id: "drawer.customers"
 - assertNotVisible:

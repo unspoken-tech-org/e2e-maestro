@@ -9,24 +9,38 @@ url: http://localhost:3000
       ORDER: "${DIEGO_ORDER}"
       ORDER_CODE: "${DIEGO_ORDER_CODE}"
 - assertVisible: "${DIEGO_DEPARTURE_DATE}"
-# Data futura fica desabilitada: tocar nela e salvar não altera a saída
+# Data futura fica desabilitada: no modo de entrada o Material recusa com
+# "Fora de alcance." e o valor da OS não muda ao cancelar.
 - tapOn:
     id: "orderDetails.departureDate"
 - extendedWaitUntil:
     visible: "Salvar data"
     timeout: 10000
-- tapOn: "${PICK_FUTURE_LABEL}"
+- tapOn: "Mudar para modo de entrada"
+- tapOn:
+    id: "Inserir data"
+- eraseText: 20
+- inputText: "${PICK_FUTURE_INPUT}"
 - tapOn: "Salvar data"
 - extendedWaitUntil:
-    notVisible: "Salvar data"
-    timeout: 10000
+    visible: "Fora de alcance."
+    timeout: 5000
+- tapOn: "Cancelar"
+- waitForAnimationToEnd:
+    timeout: 2000
 - assertVisible: "${DIEGO_DEPARTURE_DATE}"
-# Data válida: persiste e recalcula a garantia
+# Data válida: persiste e recalcula a garantia. O picker abre no mês da saída
+# atual; se a data válida cair no mês seguinte, avança um mês.
 - tapOn:
     id: "orderDetails.departureDate"
 - extendedWaitUntil:
     visible: "Salvar data"
     timeout: 10000
+- runFlow:
+    when:
+      notVisible: "${PICK_VALID_LABEL}"
+    commands:
+      - tapOn: "Próximo mês"
 - tapOn: "${PICK_VALID_LABEL}"
 - tapOn: "Salvar data"
 - extendedWaitUntil:

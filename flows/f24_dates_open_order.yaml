@@ -18,10 +18,34 @@ url: http://localhost:3000
 - tapOn:
     id: "orderDetails.entryDate"
 - extendedWaitUntil:
-    visible: "${PICK_VALID_LABEL}"
+    visible: "Mudar para modo de entrada"
     timeout: 10000
-# Amanhã está fora do intervalo do seletor (desabilitado): o toque não seleciona
-- tapOn: "${PICK_FUTURE_LABEL}"
+# Amanhã está fora do intervalo do seletor: no modo de entrada o Material recusa
+# com "Fora de alcance." e mantém o diálogo aberto (não seleciona).
+- tapOn: "Mudar para modo de entrada"
+- tapOn:
+    id: "Inserir data"
+- eraseText: 20
+- inputText: "${PICK_FUTURE_INPUT}"
+- tapOn: "OK"
+- extendedWaitUntil:
+    visible: "Fora de alcance."
+    timeout: 5000
+- tapOn: "Cancelar"
+- waitForAnimationToEnd:
+    timeout: 2000
+# Data válida: o picker abre no mês da entrada (10d atrás); se a data válida
+# cair no mês seguinte, avança um mês.
+- tapOn:
+    id: "orderDetails.entryDate"
+- extendedWaitUntil:
+    visible: "Mudar para modo de entrada"
+    timeout: 10000
+- runFlow:
+    when:
+      notVisible: "${PICK_VALID_LABEL}"
+    commands:
+      - tapOn: "Próximo mês"
 - tapOn: "${PICK_VALID_LABEL}"
 - tapOn: "OK"
 - tapOn:

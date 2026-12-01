@@ -1,19 +1,19 @@
 url: http://localhost:3000
 ---
-# R10 + R12 (Decisões 7 e 13): última entrega na garantia -> badge, sugestão de revisão,
-# revisão já marcada, problema pré-preenchido e Taxa travada em R$ 0,00 com a dica;
-# desmarcar libera a Taxa, marcar de novo trava; a OS gravada é revisão com o problema da origem.
+# R10 + R12 + R16 (Decisões 7 e 13): última entrega na garantia -> badge, sugestão de revisão,
+# revisão já marcada e Taxa travada em R$ 0,00; desmarcar libera a Taxa, digitar valor e marcar
+# de novo zera/trava (R16); a OS gravada é revisão ligada à origem e persiste pós-reload.
 # Massa: db/scenarios/onda2_lote_a.sh (Carla Lote A, ENTREGUE hoje com 90 dias).
 - runFlow:
     file: subflows/new_order_lookup.yaml
     env:
       QUERY: Carla Lote A
-- tapOn:
-    id: "newOrder.customerCard.${CARLA_CUSTOMER}"
+- tapOn: ".*11988880001.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.selectDevice.AP-${CARLA_DEVICE}"
     timeout: 15000
+- assertVisible: ".*Garantia.*"
 - tapOn:
     id: "newOrder.selectDevice.AP-${CARLA_DEVICE}"
 - extendedWaitUntil:
@@ -26,6 +26,10 @@ url: http://localhost:3000
     id: "newOrder.revisionSwitch"
 - assertVisible:
     id: "newOrder.inspectionFeeInput"
+# R16: preenche taxa enquanto cobrável e remarca revisão -> taxa volta a travar em R$ 0,00
+- tapOn:
+    id: "newOrder.inspectionFeeInput"
+- inputText: "5000"
 - tapOn:
     id: "newOrder.revisionSwitch"
 - assertVisible:
@@ -46,4 +50,15 @@ url: http://localhost:3000
     visible:
       id: "orderDetails.status"
     timeout: 15000
+- assertVisible:
+    id: "orderDetails.revision"
+- assertVisible: "Origem: OS #${CARLA_ORDER}"
+- assertVisible: ".*Tela trincada.*"
+- assertVisible: ".*R\\$ 0,00.*"
+# Persistência pós-reload (R16)
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Carla Lote A
+      CUSTOMER_ID: "${CARLA_CUSTOMER}"
 - assertVisible: ".*Tela trincada.*"

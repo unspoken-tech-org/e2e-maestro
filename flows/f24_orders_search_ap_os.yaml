@@ -68,6 +68,34 @@ url: http://localhost:3000
 - assertVisible:
     id: "ordersList.card.${TIAGO_ORDER_A}"
 
+# W2-B6: busca por CPF do cliente
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${TIAGO_CPF}"
+- extendedWaitUntil:
+    visible: "OS encontradas: 2"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_B}"
+
+# W2-B6: busca por telefone do cliente
+- tapOn:
+    id: "ordersList.search.clear"
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${TIAGO_PHONE}"
+- extendedWaitUntil:
+    visible: "OS encontradas: 2"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_A}"
+- assertVisible:
+    id: "ordersList.card.${TIAGO_ORDER_B}"
+
 # Cliente (2 OS) + filtros combinados
 - tapOn:
     id: "ordersList.search.clear"

@@ -44,3 +44,12 @@ url: http://localhost:3000
     timeout: 15000
 - assertVisible:
     id: "customerDetail.orderItem.${TATIANE_SOURCE_ORDER}"
+# Persistência pós-reload (R45)
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Tatiane Lote E
+      CUSTOMER_ID: "${TATIANE_CUSTOMER}"
+- assertVisible: "Identificação: Fita azul"
+- assertVisible: "Nº de série: SN-E2E-45"
+- assertVisible: "2 OS"

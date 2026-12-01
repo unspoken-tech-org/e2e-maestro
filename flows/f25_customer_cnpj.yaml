@@ -1,0 +1,75 @@
+url: http://localhost:3000
+---
+# Etapa 5e (Feature 25 / W2-F2 + W2-B6):
+# 1) Cadastro de cliente CNPJ alfanumérico sem campo Sexo (desabilitado: "Não se aplica a CNPJ");
+# 2) Ficha exibe rótulo CNPJ formatado e persiste pós-reload;
+# 3) Busca de clientes por CNPJ numérico e por CNPJ alfanumérico;
+# 4) Busca de OS por CNPJ alfanumérico (W2-B6).
+# Massa: db/scenarios/w2f2_cnpj.sh.
+- runFlow: subflows/boot_home.yaml
+- runFlow: subflows/open_customers.yaml
+- tapOn:
+    id: "customersList.addCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "customerRegister.submit"
+    timeout: 15000
+- tapOn:
+    id: "customerRegister.name"
+- inputText: "Empresa Gama Ltda"
+- tapOn:
+    id: "customerRegister.cpf"
+- inputText: "${NEW_CNPJ_ALPHA_RAW}"
+# Campo Sexo fica desabilitado para CNPJ (sem exigir seleção)
+- extendedWaitUntil:
+    visible: "Não se aplica a CNPJ"
+    timeout: 5000
+- tapOn:
+    id: "customerRegister.mainPhone"
+- inputText: "1133330003"
+- scrollUntilVisible:
+    element:
+      id: "customerRegister.submit"
+    direction: DOWN
+- tapOn:
+    id: "customerRegister.submit"
+# Ficha do Cliente abre com CNPJ formatado e rótulo CNPJ
+- extendedWaitUntil:
+    visible: "Empresa Gama Ltda"
+    timeout: 15000
+- assertNotVisible:
+    id: "customerRegister.submit"
+- assertVisible: "CNPJ"
+- assertVisible: "${NEW_CNPJ_ALPHA_FMT}"
+# Busca na lista de clientes por CNPJ numérico (criado via API sem gender)
+- runFlow: subflows/open_customers.yaml
+- tapOn:
+    id: "customersList.searchField"
+- inputText: "${CNPJ_NUM_RAW}"
+- extendedWaitUntil:
+    visible: "Oficina Alfa Ltda"
+    timeout: 15000
+- assertVisible: "${CNPJ_NUM_FMT}"
+# Busca na lista de clientes por CNPJ alfanumérico (criado via API sem gender)
+- tapOn:
+    id: "customersList.searchField"
+- eraseText: 30
+- inputText: "${CNPJ_ALPHA_RAW}"
+- extendedWaitUntil:
+    visible: "Tech Beta S/A"
+    timeout: 15000
+- assertVisible: "${CNPJ_ALPHA_FMT}"
+# Busca na lista de OS por CNPJ alfanumérico (W2-B6)
+- tapOn:
+    id: "drawer.orders"
+- extendedWaitUntil:
+    visible: "Ordens de serviço"
+    timeout: 15000
+- tapOn:
+    id: "ordersList.search"
+- inputText: "${CNPJ_ALPHA_RAW}"
+- extendedWaitUntil:
+    visible: "OS encontradas: 1"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${CNPJ_ALPHA_ORDER}"

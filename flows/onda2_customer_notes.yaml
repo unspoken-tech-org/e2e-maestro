@@ -1,0 +1,159 @@
+url: http://localhost:3000
+---
+# W2-F3 / D-14: observação permanente do cliente (nota interna) nos 3 pontos:
+#   1) cadastro + edição inline + exibição na Ficha do Cliente;
+#   2) Passo 1 da Nova OS ao selecionar o cliente;
+#   3) cabeçalho dos Detalhes da OS (`orderDetails.customerNotes`).
+# Também valida D-15: a listagem de clientes não expõe a observação no card.
+# CPF fixo e válido para não colidir com a massa base; exige `db-seed.sh --reset`.
+- runFlow: subflows/boot_home.yaml
+- runFlow: subflows/open_customers.yaml
+- tapOn:
+    id: "customersList.addCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "customerRegister.submit"
+    timeout: 15000
+- tapOn:
+    id: "customerRegister.name"
+- inputText: "Nina Observação"
+- tapOn:
+    id: "customerRegister.cpf"
+- inputText: "23233211376"
+- tapOn:
+    id: "customerRegister.gender"
+- tapOn:
+    id: "customerRegister.gender.Feminino"
+- tapOn:
+    id: "customerRegister.mainPhone"
+- inputText: "11977770010"
+- tapOn:
+    id: "customerRegister.notes"
+- inputText: "Prefere contato por WhatsApp; só retira à tarde"
+- scrollUntilVisible:
+    element:
+      id: "customerRegister.submit"
+    direction: DOWN
+- tapOn:
+    id: "customerRegister.submit"
+# Ponto 1 (D-14): Ficha do Cliente abre com a observação visível
+- extendedWaitUntil:
+    visible: "Nina Observação"
+    timeout: 15000
+- assertNotVisible:
+    id: "customerRegister.submit"
+- scrollUntilVisible:
+    element:
+      id: "customerDetail.notes"
+    direction: DOWN
+- assertVisible: "OBSERVAÇÃO"
+- assertVisible: "Prefere contato por WhatsApp; só retira à tarde"
+# Edição inline da observação na Ficha do Cliente
+- tapOn:
+    id: "customerDetail.editCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.editNotes"
+    timeout: 10000
+- tapOn:
+    id: "customerDetail.editNotes"
+- eraseText: 80
+- inputText: "Retira somente após 15h"
+- tapOn:
+    id: "customerDetail.saveEditCustomer"
+- extendedWaitUntil:
+    visible: "Retira somente após 15h"
+    timeout: 15000
+# D-15: a listagem de clientes não expõe a observação no card
+- runFlow: subflows/open_customers.yaml
+- assertVisible: "Nina Observação"
+- assertNotVisible: "Retira somente após 15h"
+# Ponto 2 (D-14): Passo 1 da Nova OS exibe a observação no card do cliente
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: Nina Observação
+- assertVisible: ".*Retira somente após 15h.*"
+- tapOn: ".*11977770010.*"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.openNewDeviceForm"
+    timeout: 15000
+# Cria aparelho + OS para verificar o Ponto 3 (D-14) no cabeçalho dos Detalhes da OS
+- tapOn:
+    id: "newOrder.openNewDeviceForm"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceType"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceType"
+- inputText: "Celular"
+- extendedWaitUntil:
+    visible:
+      text: "Celular"
+      below:
+        id: "newOrder.newDeviceType"
+    timeout: 5000
+- tapOn:
+    text: "Celular"
+    below:
+      id: "newOrder.newDeviceType"
+- tapOn:
+    id: "newOrder.newDeviceBrand"
+- inputText: "Samsung"
+- extendedWaitUntil:
+    visible:
+      text: "Samsung"
+      below:
+        id: "newOrder.newDeviceBrand"
+    timeout: 5000
+- tapOn:
+    text: "Samsung"
+    below:
+      id: "newOrder.newDeviceBrand"
+- tapOn:
+    id: "newOrder.newDeviceModel"
+- inputText: "Galaxy Note D14"
+- extendedWaitUntil:
+    visible: 'Criar novo modelo: "Galaxy Note D14"'
+    timeout: 5000
+- tapOn: 'Criar novo modelo: "Galaxy Note D14"'
+- tapOn:
+    id: "newOrder.newDeviceColors"
+- inputText: "Preto"
+- extendedWaitUntil:
+    visible:
+      text: "Preto"
+      below:
+        id: "newOrder.newDeviceColors"
+    timeout: 5000
+- tapOn:
+    text: "Preto"
+    below:
+      id: "newOrder.newDeviceColors"
+- tapOn:
+    id: "newOrder.confirmNewDevice"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.problemInput"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.problemInput"
+- inputText: "Conector solto"
+- tapOn:
+    id: "newOrder.submitOrderButton"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.dialogOpenOrder"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.dialogOpenOrder"
+# Ponto 3 (D-14): cabeçalho dos Detalhes da OS mostra `orderDetails.customerNotes`
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 15000
+- assertVisible:
+    id: "orderDetails.customerNotes"
+- assertVisible: ".*Retira somente após 15h.*"
