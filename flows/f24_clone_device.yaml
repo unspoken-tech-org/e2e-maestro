@@ -2,6 +2,8 @@ url: http://localhost:3000
 ---
 # R8 (Decisão 5): "Clonar Aparelho" abre o cadastro de um NOVO aparelho físico com
 # tipo/marca/modelo/cores do original e cria aparelho + OS.
+# D-18: avançar sem reescolher Tipo/Marca/Modelo prova que o clone restaura as seleções
+# (texto sem seleção não passa da validação, ver f24_new_order_select_only).
 # Massa: db/scenarios/onda2_lote_a.sh (Elisa Lote A, Moto G24 com OS aberta).
 - runFlow:
     file: subflows/new_order_lookup.yaml

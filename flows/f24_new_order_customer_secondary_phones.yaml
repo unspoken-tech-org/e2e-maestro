@@ -1,0 +1,94 @@
+url: http://localhost:3000
+---
+# Lote A — B7: cadastro rápido de cliente no Passo 1 da Nova OS com até 3 telefones
+# secundários persistidos na Ficha do Cliente. O limite de 3 (botão some) é asserido só
+# em f24_customer_register_secondary_phones (mesmo secondary_phones_widget.dart).
+# Massa: QUICK_CUSTOMER_CPF de db/scenarios/onda2_lote_a.sh.
+- runFlow: subflows/boot_home.yaml
+- tapOn:
+    id: "home.newOrder"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.toggleQuickCustomer"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.toggleQuickCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.quickCustomerName"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.quickCustomerName"
+- inputText: "Igor Balcao B7"
+- tapOn:
+    id: "newOrder.quickCustomerPhone"
+- inputText: "11966660000"
+- tapOn:
+    id: "newOrder.quickCustomerDoc"
+- inputText: "${QUICK_CUSTOMER_CPF}"
+- tapOn:
+    id: "newOrder.quickCustomerGender"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.quickCustomerGender.Masculino"
+    timeout: 5000
+- tapOn:
+    id: "newOrder.quickCustomerGender.Masculino"
+- tapOn:
+    id: "secondaryPhone.add"
+- tapOn:
+    id: "secondaryPhone.0.name"
+- inputText: "Comercial"
+- tapOn:
+    id: "secondaryPhone.0.number"
+- inputText: "11966660001"
+- tapOn:
+    id: "secondaryPhone.add"
+- tapOn:
+    id: "secondaryPhone.1.name"
+- inputText: "Casa"
+- tapOn:
+    id: "secondaryPhone.1.number"
+- inputText: "11966660002"
+- tapOn:
+    id: "secondaryPhone.add"
+- tapOn:
+    id: "secondaryPhone.2.name"
+- inputText: "Recado"
+- tapOn:
+    id: "secondaryPhone.2.number"
+- inputText: "11966660003"
+- scrollUntilVisible:
+    element:
+      id: "newOrder.quickCustomerSubmit"
+    direction: DOWN
+- tapOn:
+    id: "newOrder.quickCustomerSubmit"
+# Avança para o Passo 2 com o cliente recém-criado selecionado e o formulário de
+# aparelho novo já aberto (o botão "Cadastrar novo aparelho" fica oculto nesse estado).
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceType"
+    timeout: 15000
+- assertVisible: "Passo 2 — Aparelho de Igor Balcao B7"
+- assertNotVisible:
+    id: "newOrder.openNewDeviceForm"
+# Confirma persistência dos 3 telefones secundários na Ficha do Cliente
+- runFlow: subflows/open_customers.yaml
+- tapOn:
+    id: "customersList.searchField"
+- inputText: "Igor Balcao B7"
+- extendedWaitUntil:
+    visible: "1 clientes encontrados"
+    timeout: 15000
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "customersList\\.card\\..*"
+      - extendedWaitUntil:
+          visible: "Ficha do Cliente"
+          timeout: 6000
+- assertVisible: "(11) 96666-0001"
+- assertVisible: "(11) 96666-0002"
+- assertVisible: "(11) 96666-0003"

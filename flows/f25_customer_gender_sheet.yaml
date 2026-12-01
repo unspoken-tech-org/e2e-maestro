@@ -1,0 +1,79 @@
+url: http://localhost:3000
+---
+# Feature 25 / W2-F1 (FE09): campo Sexo na edição da Ficha do Cliente.
+#   1) CPF: Sexo aparece na leitura, edita para Feminino e persiste após reabrir;
+#   2) trocar o documento para CNPJ na edição bloqueia o campo ("Não se aplica a CNPJ");
+#   3) cliente CNPJ: Sexo some da leitura e fica bloqueado na edição.
+# Cenário: db/scenarios/w2f2_cnpj.sh (Paulo Sexo Ficha = CPF/M; Oficina Alfa Ltda = CNPJ)
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Paulo Sexo Ficha
+      CUSTOMER_ID: "${GENDER_CPF_CUSTOMER}"
+- assertVisible:
+    id: "customerDetail.gender"
+- assertVisible: ".*Masculino.*"
+- tapOn:
+    id: "customerDetail.editCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.saveEditCustomer"
+    timeout: 10000
+- tapOn:
+    id: "customerDetail.gender"
+- tapOn:
+    id: "customerDetail.gender.Feminino"
+- tapOn:
+    id: "customerDetail.saveEditCustomer"
+- extendedWaitUntil:
+    notVisible:
+      id: "customerDetail.saveEditCustomer"
+    timeout: 15000
+- assertVisible: ".*Feminino.*"
+# Persistência: reabre a ficha
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Paulo Sexo Ficha
+      CUSTOMER_ID: "${GENDER_CPF_CUSTOMER}"
+- assertVisible: ".*Feminino.*"
+# Trocar CPF por CNPJ na edição bloqueia o Sexo; cancelar mantém os dados
+- tapOn:
+    id: "customerDetail.editCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.editCpf"
+    timeout: 10000
+- tapOn:
+    id: "customerDetail.editCpf"
+- eraseText: 20
+- inputText: "${CNPJ_NUM_RAW}"
+- extendedWaitUntil:
+    visible: "Não se aplica a CNPJ"
+    timeout: 5000
+- tapOn:
+    id: "customerDetail.cancelEditCustomer"
+- extendedWaitUntil:
+    notVisible:
+      id: "customerDetail.cancelEditCustomer"
+    timeout: 10000
+- assertVisible: ".*Feminino.*"
+# Cliente CNPJ: Sexo na leitura mostra "—" (Q8: linha visível) e fica bloqueado na edição
+# Navegação intermediária para outro cliente (sem reload): não há persistência a provar aqui.
+- runFlow:
+    file: subflows/nav_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Oficina Alfa Ltda
+      CUSTOMER_ID: "${CNPJ_NUM_CUSTOMER}"
+- assertVisible:
+    id: "customerDetail.gender"
+- assertVisible: ".*Sexo.*—.*"
+- tapOn:
+    id: "customerDetail.editCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.saveEditCustomer"
+    timeout: 10000
+- assertVisible: "Não se aplica a CNPJ"
+- tapOn:
+    id: "customerDetail.cancelEditCustomer"

@@ -1,6 +1,6 @@
 url: http://localhost:3000
 ---
-# R4: busca por nome e por telefone filtra a lista de clientes.
+# R4: busca por nome, telefone e CPF filtra a lista de clientes.
 # Massa: db/scenarios/onda2_lote_a.sh (Diego e Fabio Lote A).
 - runFlow:
     file: subflows/new_order_lookup.yaml
@@ -22,3 +22,13 @@ url: http://localhost:3000
     visible: ".*Fabio Lote A.*"
     timeout: 15000
 - assertNotVisible: ".*Diego Lote A.*"
+# R4/M7: busca por CPF sem máscara filtra o cliente; a barra do Passo 1 aceita CPF.
+- tapOn:
+    id: "newOrder.customerSearch"
+- eraseText: 30
+- inputText: "${FABIO_CPF}"
+- extendedWaitUntil:
+    visible: ".*Fabio Lote A.*"
+    timeout: 15000
+- assertNotVisible: ".*Diego Lote A.*"
+- assertNotVisible: ".*Gabi Lote A.*"

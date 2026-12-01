@@ -1,0 +1,107 @@
+url: http://localhost:3000
+---
+# Lote D — R22/R23 pelo contato + W2-F1 diálogo de contato: registrar contato com
+# status ENTREGUE abre o modal de garantia; cancelar não grava nada; confirmar grava
+# o contato, encerra a OS e trava os contatos (R34).
+# Cenário: db/scenarios/onda2_lote_d.sh (JOANA EM_ANDAMENTO, garantia 90d)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${JOANA_ORDER}"
+      ORDER_CODE: "${JOANA_ORDER_CODE}"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.tab.contacts"
+    direction: DOWN
+- tapOn:
+    id: "orderDetails.tab.contacts"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.addContact"
+    direction: DOWN
+# 1ª tentativa: cancelar o modal de entrega não grava o contato nem muda o status (R23)
+- tapOn:
+    id: "orderDetails.addContact"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.contactDialog.save"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.contactDialog.deviceStatus"
+- tapOn:
+    id: "orderDetails.contactDialog.deviceStatus.ENTREGUE"
+- tapOn:
+    id: "orderDetails.contactDialog.conversation"
+- inputText: "Tentativa cancelada E2E"
+- tapOn:
+    id: "orderDetails.contactDialog.save"
+- extendedWaitUntil:
+    visible: "Confirmar entrega"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.confirmDelivery.cancel"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.addContact"
+    timeout: 10000
+- assertVisible: "Não foram encontrados contatos.*"
+- assertVisible:
+    id: "orderDetails.status"
+# 2ª tentativa: confirmar a entrega grava o contato e encerra a OS (R22)
+- tapOn:
+    id: "orderDetails.addContact"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.contactDialog.save"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.contactDialog.type"
+- tapOn:
+    id: "orderDetails.contactDialog.type.ligacao"
+- tapOn:
+    id: "orderDetails.contactDialog.phone"
+- tapOn:
+    id: "orderDetails.contactDialog.phone.\\(11\\) 97777-0013"
+- tapOn:
+    id: "orderDetails.contactDialog.deviceStatus"
+- tapOn:
+    id: "orderDetails.contactDialog.deviceStatus.ENTREGUE"
+- tapOn:
+    id: "orderDetails.contactDialog.conversation"
+- inputText: "Cliente retirou o aparelho E2E"
+- tapOn:
+    id: "orderDetails.contactDialog.save"
+- extendedWaitUntil:
+    visible: "Confirmar entrega"
+    timeout: 10000
+- assertVisible: ".*A garantia deste aparelho é de 90 dias e termina em.*"
+- tapOn:
+    id: "orderDetails.confirmDelivery.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.statusLocked"
+    timeout: 15000
+- assertVisible: ".*Garantia: 90 dias · válida até.*"
+# Persistência: reabre a OS; contato gravado e aba em somente leitura
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${JOANA_ORDER}"
+      ORDER_CODE: "${JOANA_ORDER_CODE}"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.tab.contacts"
+    direction: DOWN
+- tapOn:
+    id: "orderDetails.tab.contacts"
+- scrollUntilVisible:
+    element: ".*Cliente retirou o aparelho E2E.*"
+    direction: DOWN
+- assertNotVisible: ".*Tentativa cancelada E2E.*"
+- assertNotVisible:
+    id: "orderDetails.addContact"
+# R34: status travado + ausência do botão de contato provam a aba em somente leitura
+# (o aviso "OS encerrada · Somente leitura" é visível na tela, mas o Flutter Web não
+# expõe o cabeçalho do painel no accessibility tree).
+- assertVisible:
+    id: "orderDetails.statusLocked"

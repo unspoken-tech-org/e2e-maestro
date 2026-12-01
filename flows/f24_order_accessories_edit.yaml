@@ -1,0 +1,81 @@
+url: http://localhost:3000
+---
+# Lote D — A16: edição de acessórios nos Detalhes da OS (searchable dropdown,
+# cadastrar novo, limite visual de 3 itens com botão "Ver mais", PATCH e persistência).
+# Cenário: db/scenarios/onda2_lote_d.sh (EDU EM_ANDAMENTO).
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${EDU_ORDER}"
+      ORDER_CODE: "${EDU_ORDER_CODE}"
+- tapOn:
+    id: "orderDetails.editAccessories"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.accessoriesDialog.search"
+    timeout: 10000
+# Adiciona 4 acessórios novos para validar o corte de 3 itens + "Ver mais".
+# O item novo aparece como "Criar novo acessório: "<texto>"" (FE09) e compartilha o
+# mesmo `semanticsIdentifier`, então o fluxo mira o id em vez do rótulo.
+- tapOn:
+    id: "orderDetails.accessoriesDialog.search"
+- inputText: "Cabo E2E A16"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.accessoriesDialog.search.create"
+    timeout: 5000
+- tapOn:
+    id: "orderDetails.accessoriesDialog.search.create"
+- tapOn:
+    id: "orderDetails.accessoriesDialog.search"
+- eraseText: 40
+- inputText: "Fonte E2E A16"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.accessoriesDialog.search.create"
+    timeout: 5000
+- tapOn:
+    id: "orderDetails.accessoriesDialog.search.create"
+- tapOn:
+    id: "orderDetails.accessoriesDialog.search"
+- eraseText: 40
+- inputText: "Capa E2E A16"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.accessoriesDialog.search.create"
+    timeout: 5000
+- tapOn:
+    id: "orderDetails.accessoriesDialog.search.create"
+- tapOn:
+    id: "orderDetails.accessoriesDialog.search"
+- eraseText: 40
+- inputText: "Suporte E2E A16"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.accessoriesDialog.search.create"
+    timeout: 5000
+- tapOn:
+    id: "orderDetails.accessoriesDialog.search.create"
+- assertVisible: "SELECIONADOS \\(4\\)"
+- tapOn:
+    id: "orderDetails.accessoriesDialog.save"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.accessories.toggleMore"
+    timeout: 15000
+- assertVisible: "Cabo E2E A16"
+- tapOn:
+    id: "orderDetails.accessories.toggleMore"
+- assertVisible: "Suporte E2E A16"
+# Persistência pós-reload
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${EDU_ORDER}"
+      ORDER_CODE: "${EDU_ORDER_CODE}"
+- assertVisible:
+    id: "orderDetails.accessories.toggleMore"
+- tapOn:
+    id: "orderDetails.accessories.toggleMore"
+- assertVisible: "Cabo E2E A16"
+- assertVisible: "Suporte E2E A16"

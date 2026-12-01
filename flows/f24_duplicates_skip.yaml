@@ -9,6 +9,7 @@ url: http://localhost:3000
     visible:
       id: "home.duplicatesReview"
     timeout: 15000
+- assertVisible: ".*possíveis aparelhos duplicados para revisar.*"
 - tapOn:
     id: "home.duplicatesReview"
 - extendedWaitUntil:

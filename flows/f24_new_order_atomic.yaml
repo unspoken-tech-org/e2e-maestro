@@ -84,13 +84,13 @@ url: http://localhost:3000
     visible:
       id: "newOrder.dialogOpenOrder"
     timeout: 15000
-- assertVisible: "Garantia: 90 dias"
 - tapOn:
     id: "newOrder.dialogOpenOrder"
 - extendedWaitUntil:
     visible:
       id: "orderDetails.status"
     timeout: 15000
+- assertVisible: "Garantia: 90 dias após entrega"
 - assertVisible: "(?i).*lenovo.*ideapad 3.*"
 - assertVisible: ".*Teclado falhando.*"
 # R15: chip de revisão oculto em OS de 1ª entrada

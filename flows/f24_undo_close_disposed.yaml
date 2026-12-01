@@ -22,3 +22,5 @@ url: http://localhost:3000
     timeout: 15000
 - assertVisible: ".*Pronto.*"
 - assertNotVisible: "OS #${GABRIEL_ORDER} encerrada como Descartado"
+# M9/R38 (decisão 13): desfazer o descarte restaura o prazo de garantia anterior
+- assertVisible: "Garantia: 90 dias após entrega"

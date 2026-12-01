@@ -1,0 +1,60 @@
+url: http://localhost:3000
+---
+# Lote D — R33 (lado permitido) + W2-F1 dropdowns: lança um pagamento real em OS
+# ENTREGUE pelos dropdowns novos (categoria, tipo, recebido por) e confere a
+# linha do tempo e a persistência após reabrir a OS.
+# Cenário: db/scenarios/onda2_lote_d.sh (IARA ENTREGUE, valor do serviço R$ 150,00)
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${IARA_ORDER}"
+      ORDER_CODE: "${IARA_ORDER_CODE}"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.addPayment"
+    direction: DOWN
+- assertVisible: "Nenhum pagamento registrado"
+- tapOn:
+    id: "orderDetails.addPayment"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.paymentDialog.submit"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.paymentDialog.category"
+- tapOn:
+    id: "orderDetails.paymentDialog.category.service"
+- tapOn:
+    id: "orderDetails.paymentDialog.type"
+- tapOn:
+    id: "orderDetails.paymentDialog.type.pix"
+- tapOn:
+    id: "orderDetails.paymentDialog.value"
+- eraseText: 20
+- inputText: "5000"
+- tapOn:
+    id: "orderDetails.paymentDialog.receivedBy"
+- tapOn:
+    id: "orderDetails.paymentDialog.receivedBy.Carlos Silva"
+- tapOn:
+    id: "orderDetails.paymentDialog.submit"
+- extendedWaitUntil:
+    notVisible:
+      id: "orderDetails.paymentDialog.submit"
+    timeout: 10000
+- extendedWaitUntil:
+    visible: "Recebido por Carlos Silva"
+    timeout: 15000
+- assertVisible: ".*50,00.*"
+- assertVisible: "Pix"
+# Persistência: reabre a OS e confere o pagamento gravado
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${IARA_ORDER}"
+      ORDER_CODE: "${IARA_ORDER_CODE}"
+- scrollUntilVisible:
+    element: "Recebido por Carlos Silva"
+    direction: DOWN
+- assertVisible: ".*50,00.*"
+- assertVisible: "Pix"

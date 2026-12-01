@@ -28,7 +28,7 @@ url: http://localhost:3000
 - tapOn:
     id: "customerDetail.duplicateModal.colors"
 - inputText: "Azul"
-- tapOn: ".*Criar cor.*Azul.*"
+- tapOn: ".*Criar nova cor.*Azul.*"
 - tapOn:
     id: "customerDetail.duplicateModal.confirm"
 # Encadeia para o modal de Nova OS do aparelho recém-criado

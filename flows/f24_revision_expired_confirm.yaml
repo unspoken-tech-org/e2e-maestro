@@ -50,7 +50,7 @@ url: http://localhost:3000
     visible:
       id: "newOrder.dialogOpenOrder"
     timeout: 15000
-- assertVisible: ".*Revisão: Sim.*"
+- assertVisible: ".*Revisão Sim.*"
 - tapOn:
     id: "newOrder.dialogOpenOrder"
 - extendedWaitUntil:

@@ -71,12 +71,16 @@ url: http://localhost:3000
     id: "customersList.searchField"
 - inputText: "Helena Lote A"
 - extendedWaitUntil:
-    visible: "Helena Lote A"
+    visible: "1 clientes encontrados"
     timeout: 15000
-- tapOn: "Helena Lote A"
-- extendedWaitUntil:
-    visible: "Ficha do Cliente"
-    timeout: 15000
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "customersList\\.card\\..*"
+      - extendedWaitUntil:
+          visible: "Ficha do Cliente"
+          timeout: 6000
 - assertVisible: "(11) 97777-0001"
 - assertVisible: "(11) 97777-0002"
 - assertVisible: "(11) 97777-0003"

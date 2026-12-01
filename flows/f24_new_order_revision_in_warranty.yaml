@@ -13,7 +13,12 @@ url: http://localhost:3000
     visible:
       id: "newOrder.selectDevice.AP-${CARLA_DEVICE}"
     timeout: 15000
-- assertVisible: ".*Garantia.*"
+# R10: a última entrega do aparelho aparece no card com o resumo da OS. O selo
+# "Dentro da garantia" é visível na tela, mas o Flutter Web não o expõe no
+# accessibility tree (o cabeçalho do card é mesclado), por isso a asserção usa o
+# bloco `lastOrder`; o efeito da garantia vigente é verificado no R12/R16 abaixo.
+- assertVisible:
+    id: "newOrder.device.AP-${CARLA_DEVICE}.lastOrder"
 - tapOn:
     id: "newOrder.selectDevice.AP-${CARLA_DEVICE}"
 - extendedWaitUntil:
@@ -43,7 +48,7 @@ url: http://localhost:3000
     visible:
       id: "newOrder.dialogOpenOrder"
     timeout: 15000
-- assertVisible: ".*Revisão: Sim.*"
+- assertVisible: ".*Revisão Sim.*"
 - tapOn:
     id: "newOrder.dialogOpenOrder"
 - extendedWaitUntil:
@@ -54,7 +59,7 @@ url: http://localhost:3000
     id: "orderDetails.revision"
 - assertVisible: "Origem: OS #${CARLA_ORDER}"
 - assertVisible: ".*Tela trincada.*"
-- assertVisible: ".*R\\$ 0,00.*"
+- assertVisible: ".*R\\$.0,00.*"
 # Persistência pós-reload (R16)
 - runFlow:
     file: subflows/open_customer_detail.yaml

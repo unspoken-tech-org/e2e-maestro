@@ -1,0 +1,31 @@
+url: http://localhost:3000
+---
+# Lote F — D-15 (W2-B5 + FE05): selos de atividade no card da lista de clientes.
+#   Rita: "3 aparelhos", "2 OS abertas" e "Última visita: <entrada da revisão A>";
+#   Ursula (sem aparelho): "Sem aparelhos", sem selo de OS abertas nem de última visita.
+# Cenário: db/scenarios/onda2_lote_f.sh (RITA_*, URSULA_CUSTOMER, RITA_LAST_VISIT)
+# O card é um único nó de semântica com o nome, o ID, os contatos e os selos
+# concatenados, por isso as asserções usam regex com `(?s)` (o texto tem \n).
+- runFlow: subflows/boot_home.yaml
+- runFlow: subflows/open_customers.yaml
+- tapOn:
+    id: "customersList.searchField"
+- inputText: "Rita Lote F"
+- extendedWaitUntil:
+    visible:
+      id: "customersList.card.${RITA_CUSTOMER}"
+    timeout: 15000
+- assertVisible: "(?s).*3 aparelhos.*"
+- assertVisible: "(?s).*2 OS abertas.*"
+- assertVisible: "(?s).*Última visita: ${RITA_LAST_VISIT}.*"
+- tapOn:
+    id: "customersList.searchField"
+- eraseText: 30
+- inputText: "Ursula Lote F"
+- extendedWaitUntil:
+    visible:
+      id: "customersList.card.${URSULA_CUSTOMER}"
+    timeout: 15000
+- assertVisible: "(?s).*Sem aparelhos.*"
+- assertNotVisible: ".*OS abertas.*"
+- assertNotVisible: ".*Última visita.*"

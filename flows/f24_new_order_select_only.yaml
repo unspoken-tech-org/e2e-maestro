@@ -1,0 +1,59 @@
+url: http://localhost:3000
+---
+# Lote A — D-18 (W2-F1, FE09): Tipo/Marca/Modelo só aceitam item selecionado da lista.
+# Texto digitado sem escolher a sugestão não avança: o Passo 2 mostra a validação e o
+# Passo 3 (problema) não abre. Não grava nada.
+# Massa: db/scenarios/onda2_lote_a.sh (Gabi Lote A, cliente sem aparelho).
+- runFlow:
+    file: subflows/new_order_lookup.yaml
+    env:
+      QUERY: Gabi Lote A
+- tapOn: ".*11988880005.*"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.openNewDeviceForm"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.openNewDeviceForm"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceType"
+    timeout: 10000
+# Tipo digitado sem selecionar
+- tapOn:
+    id: "newOrder.newDeviceType"
+- inputText: "Notebook"
+- tapOn:
+    id: "newOrder.confirmNewDevice"
+- extendedWaitUntil:
+    visible: "Selecione um tipo de aparelho"
+    timeout: 5000
+- assertNotVisible:
+    id: "newOrder.problemInput"
+# Tipo selecionado, Marca digitada sem selecionar
+- tapOn:
+    id: "newOrder.newDeviceType.clear"
+- tapOn:
+    id: "newOrder.newDeviceType"
+- inputText: "Notebook"
+- extendedWaitUntil:
+    visible:
+      text: "Notebook"
+      below:
+        id: "newOrder.newDeviceType"
+    timeout: 5000
+- tapOn:
+    text: "Notebook"
+    below:
+      id: "newOrder.newDeviceType"
+- tapOn:
+    id: "newOrder.newDeviceBrand"
+- inputText: "Lenovo"
+- tapOn:
+    id: "newOrder.confirmNewDevice"
+- extendedWaitUntil:
+    visible: "Selecione uma marca"
+    timeout: 5000
+- assertNotVisible: "Selecione um tipo de aparelho"
+- assertNotVisible:
+    id: "newOrder.problemInput"
