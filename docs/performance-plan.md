@@ -286,7 +286,7 @@ Nos 53 flows únicos com `commands.json` registrados em `2026-12-01`:
 
 ### Calibrações e ajustes descobertos na validação
 
-1. **`MAESTRO_WEB_POINTER_MOVE_MS=300` (default no shim):** `50 ms` impedia o foco de campos de busca no Flutter Web após transição de rota; `300 ms` manteve estabilidade com `MAESTRO_WEB_JS_SLEEP_MS=0`, `MAESTRO_WEB_SETTLE_POLL_MS=50`, `MAESTRO_WEB_INPUT_MODE=bulk` e `MAESTRO_WEB_ERASE_SELECTALL=true`.
+1. **`MAESTRO_WEB_POINTER_MOVE_MS=300` (default no shim):** `50 ms` impedia o foco de campos de busca no Flutter Web após transição de rota; `300 ms` manteve estabilidade com `MAESTRO_WEB_JS_SLEEP_MS=0`, `MAESTRO_WEB_SETTLE_POLL_MS=50`, `MAESTRO_WEB_INPUT_MODE=bulk` e `MAESTRO_WEB_ERASE_SELECTALL=true`. No front (`flutter-workshop-front@c6de8e0`), transições de rota passaram a ser instantâneas (`Duration.zero`) quando `WEB_SEMANTICS=true` — pendente re-testar a redução de `MAESTRO_WEB_POINTER_MOVE_MS` após reiniciar o web server.
 2. **Rota da Home no Flutter Web:** os subflows `nav_order.yaml` e `nav_new_order_lookup.yaml` usam `openLink: "http://localhost:3000/#/home"` (a rota real em `HomePage.route`).
 3. **Race de debounce na busca de clientes:** `open_customer_detail.yaml` e `nav_customer_detail.yaml` envolvem o clique no card + `extendedWaitUntil "Aparelhos do Cliente"` em `retry: maxRetries: 3`, e `scripts/run-flows.sh` considera `maestro_rc == 0` ao classificar flows com `retry` bem-sucedido.
 4. **CORS por worker:** `scripts/api-start.sh` exporta `CORS_ALLOWED_ORIGINS` incluindo `http://localhost:${E2E_WEB_PORT}` e `http://127.0.0.1:${E2E_WEB_PORT}` para liberar origens `:3002` / `:3004`.
