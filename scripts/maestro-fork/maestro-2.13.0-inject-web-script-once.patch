@@ -1,0 +1,143 @@
+diff --git a/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt b/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
+index 776eb78..4fc8b83 100644
+--- a/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
++++ b/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
+@@ -56,6 +56,17 @@ import java.util.logging.Logger
+ 
+ private const val SYNTHETIC_COORDINATE_SPACE_OFFSET = 100000
+ 
++/**
++ * Marker returned by the injection probe. It is produced by the same evaluation as the expression
++ * under test, so it can never describe a different page than the one that runs it.
++ */
++private const val WEB_SCRIPT_MISSING_MARKER = "__maestroWebScriptMissing"
++
++// Pause before each read, and again right after (re)injecting maestro-web.js. 50 ms is the value
++// validated by the suite: below it, a read can see a list that is still filtering and the tap that
++// uses its coordinates lands on a stale row (measured: 0 ms breaks f24_new_order_from_customer_detail).
++private const val WEB_SCRIPT_SLEEP_MS_DEFAULT = 50L
++
+ class CdpWebDriver(
+     val isStudio: Boolean,
+     private val isHeadless: Boolean = false,
+@@ -69,6 +80,20 @@ class CdpWebDriver(
+     private var lastSeenWindowHandles = setOf<String>()
+     private var injectedArguments: Map<String, Any> = emptyMap()
+ 
++    /** Launch arguments known to be present on the page currently addressed by [cdpClient]. */
++    private var appliedArguments: Map<String, Any> = emptyMap()
++
++    /** Pause before evaluating an expression; see [WEB_SCRIPT_SLEEP_MS_DEFAULT]. */
++    private val webScriptSleepMs: Long =
++        System.getProperty("maestro.web.js.sleep.ms")?.toLongOrNull()?.coerceAtLeast(0L)
++            ?: WEB_SCRIPT_SLEEP_MS_DEFAULT
++
++    /** Pause after (re)injecting maestro-web.js, matching the historically validated delay. */
++    private val webScriptInjectSleepMs: Long =
++        System.getProperty("maestro.web.js.inject.sleep.ms")?.toLongOrNull()
++            ?.coerceAtLeast(0L)
++            ?: WEB_SCRIPT_SLEEP_MS_DEFAULT
++
+     private var webScreenRecorder: WebScreenRecorder? = null
+ 
+     init {
+@@ -194,15 +219,36 @@ class CdpWebDriver(
+                 try {
+                     val target = currentTarget()
+ 
+-                    cdpClient.evaluate("$maestroWebScript", target)
++                    applyInjectedArgumentsIfChanged(target)
+ 
+-                    injectedArguments.forEach { (key, value) ->
+-                        cdpClient.evaluate("$key = '$value'", target)
++                    if (webScriptSleepMs > 0) {
++                        Thread.sleep(webScriptSleepMs)
+                     }
+ 
+-                    Thread.sleep(100)
+-
+-                    val resultStr = cdpClient.evaluate(js, target)
++                    // maestro-web.js is 15 KB of JavaScript. Re-evaluating it before every
++                    // expression used to be the single largest per-command cost, so it is
++                    // injected once per page instead. The probe rides along with the expression
++                    // itself: it costs no extra round-trip, and because it runs in the same
++                    // evaluation as the expression it cannot be fooled by a navigation between
++                    // the check and the use — a page that reloaded simply answers
++                    // "missing" and gets the script again.
++                    var resultStr = cdpClient.evaluate(wrapWithWebScriptProbe(js), target)
++
++                    if (isWebScriptMissing(resultStr)) {
++                        cdpClient.evaluate("$maestroWebScript", target)
++                        appliedArguments = emptyMap()
++                        applyInjectedArguments(target)
++
++                        if (webScriptInjectSleepMs > 0) {
++                            Thread.sleep(webScriptInjectSleepMs)
++                        }
++
++                        resultStr = cdpClient.evaluate(wrapWithWebScriptProbe(js), target)
++
++                        if (isWebScriptMissing(resultStr)) {
++                            error("maestro web script did not stay injected (getContentDescription)")
++                        }
++                    }
+ 
+                     // CDP returns an empty value for expressions that evaluate to undefined (e.g.
+                     // window.scroll(...)). There is nothing to deserialize in that case.
+@@ -227,10 +273,38 @@ class CdpWebDriver(
+         }
+     }
+ 
++    /**
++     * Guards [js] with an in-page presence check for maestro-web.js.
++     *
++     * The script is a no-op when it is already installed (`window.maestro = window.maestro || {}`),
++     * so injection only has to happen after a navigation drops it. Keeping the check inside the
++     * same evaluation as the expression means the fast path is a single CDP round-trip, and no
++     * separate "is it injected?" bookkeeping can go stale.
++     */
++    private fun wrapWithWebScriptProbe(js: String): String =
++        "(() => { if (typeof window.maestro === 'undefined') return { $WEB_SCRIPT_MISSING_MARKER: true }; return ($js); })()"
++
++    private fun isWebScriptMissing(resultStr: String): Boolean =
++        resultStr.contains("\"$WEB_SCRIPT_MISSING_MARKER\":true")
++
++    private suspend fun applyInjectedArgumentsIfChanged(target: CdpTarget) {
++        if (appliedArguments != injectedArguments) {
++            applyInjectedArguments(target)
++        }
++    }
++
++    private suspend fun applyInjectedArguments(target: CdpTarget) {
++        injectedArguments.forEach { (key, value) ->
++            cdpClient.evaluate("$key = '$value'", target)
++        }
++        appliedArguments = injectedArguments
++    }
++
+     private fun isRetryableJsError(e: Exception): Boolean {
+         val message = e.message ?: return false
+         return message.contains("getContentDescription") ||
+-            message.contains("navigated or closed")
++            message.contains("navigated or closed") ||
++            message.contains("maestro is not defined")
+     }
+ 
+     private fun scrollToPoint(point: Point): Long {
+@@ -259,6 +333,7 @@ class CdpWebDriver(
+ 
+     override fun close() {
+         injectedArguments = emptyMap()
++        appliedArguments = emptyMap()
+ 
+         try {
+             seleniumDriver?.quit()
+@@ -684,7 +759,7 @@ class CdpWebDriver(
+                 sleep(random(20, 50).toLong())
+             }
+         }
+-        sleep(1000)
++        sleep(100)
+     }
+ 
+     override fun setProxy(host: String, port: Int) {

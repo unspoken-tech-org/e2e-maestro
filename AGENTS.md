@@ -67,6 +67,14 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # H0 opt-in (driver Web 100->50 ms por executeJS; ~26% mais rápido na suíte):
 # bash e2e-maestro/scripts/maestro-h0.sh
 # MAESTRO_BIN=e2e-maestro/.runs/maestro-h0/bin/maestro bash e2e-maestro/scripts/run-flows.sh ...
+# Fork opt-in (compila o maestro-client v2.13.0: maestro-web.js injetado uma vez por página e
+# sleep de JS configurável por system property; default 50 ms porque o sleep é load-bearing):
+# bash e2e-maestro/scripts/maestro-fork.sh
+# MAESTRO_BIN=e2e-maestro/.runs/maestro-fork/bin/maestro bash e2e-maestro/scripts/run-flows.sh ...
+# Overrides em runtime: MAESTRO_WEB_JS_SLEEP_MS (default 50; 0 é ~30% mais rápido, mas quebra 1 flow)
+# e MAESTRO_WEB_JS_INJECT_SLEEP_MS (default 50). No default o fork empata com a H0: o custo real era
+# o sleep por leitura, não a reavaliação dos 15.7 KB (o V8 cacheia a compilação do mesmo fonte).
+# A H0 continua disponível como fallback.
 
 # Se falhar, faça triagem enxuta em 1 comando (Maestro FAILED + HTTP >=400 + api.log por rid=):
 # bash e2e-maestro/scripts/triage.sh
