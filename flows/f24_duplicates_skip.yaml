@@ -47,3 +47,31 @@ url: http://localhost:3000
     visible:
       id: "duplicates.group.${WILLIAM_GROUP}.skip"
     timeout: 15000
+# M8/C4: na Ficha do Cliente, "Pular por agora" dispensa o aviso só na sessão e volta após reload
+- runFlow:
+    file: subflows/nav_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: William Lote E
+      CUSTOMER_ID: ${WILLIAM_CUSTOMER}
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.duplicatesChip"
+    timeout: 15000
+- tapOn:
+    id: "customerDetail.duplicatesChip"
+- extendedWaitUntil:
+    visible: "Possíveis duplicados"
+    timeout: 10000
+- tapOn:
+    id: "customerDetail\\.dismissDuplicatesButton\\..*"
+- assertNotVisible:
+    id: "customerDetail.duplicatesChip"
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: William Lote E
+      CUSTOMER_ID: ${WILLIAM_CUSTOMER}
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.duplicatesChip"
+    timeout: 15000
