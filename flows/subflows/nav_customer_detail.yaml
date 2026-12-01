@@ -1,0 +1,25 @@
+url: http://localhost:3000
+---
+# Subflow: abre a Ficha do Cliente pela lista SEM relançar o app (navegação intra-flow).
+# Limpa a busca anterior porque a lista de clientes preserva o filtro entre navegações
+# (com launchApp a busca sempre começava vazia).
+# Use para navegação intermediária; para provar persistência pós-reload continue
+# usando `open_customer_detail.yaml` (boot_home + launchApp).
+# Env: CUSTOMER_NAME (texto da busca), CUSTOMER_ID (id usado em customer.card.<id>)
+- runFlow: open_customers.yaml
+- tapOn:
+    id: "customersList.searchField"
+- eraseText: 40
+- inputText: ${CUSTOMER_NAME}
+- extendedWaitUntil:
+    visible:
+      id: "customersList.card.${CUSTOMER_ID}"
+    timeout: 15000
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "customersList.card.${CUSTOMER_ID}"
+      - extendedWaitUntil:
+          visible: "Aparelhos do Cliente"
+          timeout: 6000

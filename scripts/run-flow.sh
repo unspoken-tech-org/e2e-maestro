@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Executa flows Maestro em modo headless + --no-ansi (reduz stdout em ~99%)
 # com viewport base configurável (E2E_VIEWPORT) e override on-the-fly (--viewport / --screen-size).
+# Também isola a URL/porta do Flutter Web por worker (E2E_WEB_URL / E2E_WEB_PORT): os flows
+# declaram http://localhost:3000, então fora do default eles rodam a partir de um espelho.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -16,6 +18,9 @@ Opções do wrapper:
   -h, --help                  Mostra esta ajuda.
 
 Precedência do viewport: --viewport/--screen-size > E2E_VIEWPORT (env) > .env > 1920x1400.
+
+URL do Flutter Web: E2E_WEB_URL (vence) > http://localhost:${E2E_WEB_PORT} > http://localhost:3000.
+Fora do default, os flows rodam espelhados em $E2E_RUNS_DIR/flows-mirror com a URL trocada.
 EOF
 }
 
@@ -27,6 +32,67 @@ resolve_viewport() {
     tablet)  echo "768x1024" ;;
     mobile)  echo "390x844" ;;
     *)       echo "$1" ;;
+  esac
+}
+
+# ---------------------------------------------------------------------------
+# URL/porta do Flutter Web por worker.
+# Os ~80 YAML de flows/ (incl. subflows/, faults/, auth/) fixam
+# `http://localhost:3000` no cabeçalho `url:` e em `openLink:`. Quando o alvo é
+# outro (worker isolado), eles rodam a partir de um ESPELHO LEVE em
+# $RUNS_DIR/flows-mirror com a URL trocada — 1 chamada python3 por execução em
+# vez de 80 seds. No default (3000) nada é copiado e $E2E_ROOT/flows/ é usado
+# direto, sem overhead.
+DEFAULT_WEB_URL="http://localhost:3000"
+TARGET_WEB_URL="${E2E_WEB_URL:-http://localhost:${E2E_WEB_PORT:-3000}}"
+TARGET_WEB_URL="${TARGET_WEB_URL%/}"  # `url:` do Maestro não aceita barra final
+FLOWS_SRC_DIR="$E2E_ROOT/flows"
+FLOWS_MIRROR_DIR=""
+
+# Sincroniza só os .yaml (preservando subflows/, faults/, auth/, config.yaml).
+sync_flows_mirror() {
+  local src="$FLOWS_SRC_DIR" dst="$FLOWS_MIRROR_DIR"
+  mkdir -p "$dst"
+  python3 - "$src" "$dst" "$DEFAULT_WEB_URL" "$TARGET_WEB_URL" <<'PY'
+import os
+import sys
+
+src, dst, old, new = sys.argv[1:5]
+for root, _dirs, files in os.walk(src):
+    rel = os.path.relpath(root, src)
+    out_dir = dst if rel == "." else os.path.join(dst, rel)
+    yamls = [name for name in files if name.endswith(".yaml")]
+    if not yamls:
+        continue
+    os.makedirs(out_dir, exist_ok=True)
+    for name in yamls:
+        with open(os.path.join(root, name), encoding="utf-8") as fh:
+            content = fh.read()
+        with open(os.path.join(out_dir, name), "w", encoding="utf-8") as fh:
+            fh.write(content.replace(old, new))
+PY
+}
+
+# Mapeia um argumento de flow (arquivo ou diretório, absoluto ou relativo) que
+# esteja sob $E2E_ROOT/flows/ para o caminho equivalente no espelho. Qualquer
+# outro argumento (flags extras do maestro, valores de `-e`) passa intacto.
+map_flow_path() {
+  local arg="$1" abs
+  if [[ -z "$FLOWS_MIRROR_DIR" ]]; then
+    printf '%s' "$arg"
+    return 0
+  fi
+  case "$arg" in
+    /*) abs="$arg" ;;
+    *)  abs="$PWD/$arg" ;;
+  esac
+  if [[ -e "$abs" ]]; then
+    abs="$(cd "$(dirname "$abs")" && pwd)/$(basename "$abs")"
+  fi
+  case "$abs" in
+    "$FLOWS_SRC_DIR")   printf '%s' "$FLOWS_MIRROR_DIR" ;;
+    "$FLOWS_SRC_DIR"/*) printf '%s' "$FLOWS_MIRROR_DIR/${abs#"$FLOWS_SRC_DIR"/}" ;;
+    *)                  printf '%s' "$arg" ;;
   esac
 }
 
@@ -80,8 +146,39 @@ if [[ ! "$VIEWPORT" =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]]; then
 fi
 
 export PATH="$HOME/.maestro/bin:$PATH"
-# H0 opt-in: MAESTRO_BIN aponta para uma cópia patchada (scripts/maestro-h0.sh).
-MAESTRO_BIN="${MAESTRO_BIN:-$HOME/.maestro/bin/maestro}"
+# Binário do Maestro, em ordem de precedência:
+#   1. MAESTRO_BIN do ambiente (ex.: cópia H0/h0 em scripts/maestro-h0.sh) — sempre respeitado.
+#   2. Fork já compilado em .runs/maestro-fork (scripts/maestro-fork.sh), desde que
+#      E2E_USE_STOCK_MAESTRO não seja "1". O fork é CACHE COMPARTILHADO entre workers:
+#      fica sempre em $E2E_ROOT/.runs/maestro-fork (ou E2E_FORK_DIR), nunca em $RUNS_DIR.
+#   3. Maestro stock em ~/.maestro — fallback padrão (e opt-out do fork).
+FORK_MAESTRO="${E2E_FORK_DIR:-$E2E_ROOT/.runs/maestro-fork}/bin/maestro"
+STOCK_MAESTRO="$HOME/.maestro/bin/maestro"
+if [[ -n "${MAESTRO_BIN:-}" ]]; then
+  MAESTRO_KIND="env"
+elif [[ "${E2E_USE_STOCK_MAESTRO:-0}" != "1" && -x "$FORK_MAESTRO" ]]; then
+  MAESTRO_BIN="$FORK_MAESTRO"
+  MAESTRO_KIND="fork"
+else
+  MAESTRO_BIN="$STOCK_MAESTRO"
+  MAESTRO_KIND="stock"
+fi
+echo "[run-flow] maestro=$MAESTRO_KIND ($MAESTRO_BIN)" >&2
+
+# Flutter Web fora da porta default: espelha os flows com a URL alvo e remapeia
+# os argumentos de flow antes de entregá-los ao Maestro.
+if [[ "$TARGET_WEB_URL" != "$DEFAULT_WEB_URL" ]]; then
+  FLOWS_MIRROR_DIR="$RUNS_DIR/flows-mirror"
+  sync_flows_mirror
+  echo "[run-flow] web=$TARGET_WEB_URL -> flows espelhados em $FLOWS_MIRROR_DIR" >&2
+  MAPPED_ARGS=()
+  for _arg in "${MAESTRO_ARGS[@]}"; do
+    MAPPED_ARGS+=("$(map_flow_path "$_arg")")
+  done
+  MAESTRO_ARGS=("${MAPPED_ARGS[@]}")
+  unset _arg MAPPED_ARGS
+fi
+
 MAESTRO_OUT="$RUNS_DIR/maestro-out"
 mkdir -p "$MAESTRO_OUT"
 date -u +"%Y-%m-%dT%H:%M:%SZ" > "$RUNS_DIR/last-run.ts"

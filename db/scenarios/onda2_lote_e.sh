@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Massa do lote E (Ficha do cliente, aparelho e duplicados) da Etapa 5c — §5.1 do PLANO_E2E_MAESTRO.md.
 # Rodar depois de `db-reset.sh && db-seed.sh` com a API da onda no ar.
-# Ids vão para .runs/scenario-lote_e.env:
+# Ids vão para $RUNS_DIR/scenario-lote_e.env:
 #   Renata Lote E  -> aparelho com OS aberta (R42: "+ Nova OS" bloqueado, link "Ver OS")
 #                     + aparelho DESCARTADO (R42: selo "Descartado", sem "+ Nova OS")
 #   Sofia Lote E   -> aparelho sem OS (R43: "Novo aparelho igual" encadeia para "+ Nova OS")
@@ -13,11 +13,12 @@
 #   Xavier Lote E  -> 1 aparelho com 2 OS (R44: aviso no "Editar aparelho")
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
 api() { bash "$S/api.sh" "$@"; }
 sql() { bash "$S/sql.sh" "$@" >/dev/null; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 
-out="$S/../.runs/scenario-lote_e.env"
+out="$RUNS_DIR/scenario-lote_e.env"
 : >"$out"
 
 customer() { # nome telefone
@@ -139,12 +140,12 @@ printf 'XAVIER_CUSTOMER=%s\nXAVIER_DEVICE=%s\nXAVIER_OLD_ORDER=%s\nXAVIER_CURREN
   "$XAVIER_CUSTOMER" "$XAVIER_DEVICE" "$XAVIER_OLD_ORDER" "$XAVIER_CURRENT_ORDER" "$XAVIER_CURRENT_ORDER" >>"$out"
 
 # R46 (API) — merge de passagens sobrepostas deve responder 409 merge-overlapping-orders
-TOKEN_FILE="$S/../.runs/scenario-api-token"
-code=$(curl -s -o "$S/../.runs/scenario-api-body" -w '%{http_code}' -X POST \
-  "http://127.0.0.1:8085/v1/customer-devices/$URSULA_DEVICE_A/merge" \
+TOKEN_FILE="$RUNS_DIR/scenario-api-token"
+code=$(curl -s -o "$RUNS_DIR/scenario-api-body" -w '%{http_code}' -X POST \
+  "http://127.0.0.1:${E2E_API_PORT}/v1/customer-devices/$URSULA_DEVICE_A/merge" \
   -H "Authorization: Bearer $(cat "$TOKEN_FILE")" -H 'Content-Type: application/json' \
   -d "{\"sourceIds\":[$URSULA_DEVICE_B]}")
-error=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("code",""))' "$S/../.runs/scenario-api-body")
+error=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("code",""))' "$RUNS_DIR/scenario-api-body")
 if [[ "$code" != "409" || "$error" != *"merge-overlapping-orders"* ]]; then
   echo "[lote E] R46: esperado 409 merge-overlapping-orders, recebido HTTP $code ($error)" >&2
   exit 1

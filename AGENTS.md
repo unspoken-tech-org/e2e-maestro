@@ -67,22 +67,31 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # Suíte completa por lotes (base + A..G + cnpj) ou grupos escolhidos:
 # bash e2e-maestro/scripts/run-suite.sh            # todos os grupos
 # bash e2e-maestro/scripts/run-suite.sh base A F G # grupos específicos
+# Sanidade rápida (5 flows de alta cobertura, fora da suíte completa):
+# bash e2e-maestro/scripts/run-suite.sh smoke
+# Suíte em paralelo (2–3 stacks isoladas no mesmo host; ver §5):
+# bash e2e-maestro/scripts/run-suite.sh --jobs 2           # w1=(A B cnpj) w2=(F D E C base), G no fim
+# bash e2e-maestro/scripts/run-suite.sh --jobs 3 A D F     # grupos escolhidos, round-robin por peso
 # H0 opt-in (driver Web 100->50 ms por executeJS; ~26% mais rápido na suíte):
 # bash e2e-maestro/scripts/maestro-h0.sh
 # MAESTRO_BIN=e2e-maestro/.runs/maestro-h0/bin/maestro bash e2e-maestro/scripts/run-flows.sh ...
-# Fork opt-in (compila o maestro-client v2.13.0: maestro-web.js injetado uma vez por página e
-# sleep de JS configurável por system property; default 50 ms porque o sleep é load-bearing):
-# bash e2e-maestro/scripts/maestro-fork.sh
-# MAESTRO_BIN=e2e-maestro/.runs/maestro-fork/bin/maestro bash e2e-maestro/scripts/run-flows.sh ...
-# Overrides em runtime: MAESTRO_WEB_JS_SLEEP_MS (default 50; 0 é ~30% mais rápido, mas quebra 1 flow)
-# e MAESTRO_WEB_JS_INJECT_SLEEP_MS (default 50). No default o fork empata com a H0: o custo real era
-# o sleep por leitura, não a reavaliação dos 15.7 KB (o V8 cacheia a compilação do mesmo fonte).
-# A H0 continua disponível como fallback.
+# maestro-fork v2.2 (DEFAULT): `run-flow.sh` usa `.runs/maestro-fork/bin/maestro` automaticamente se
+# existir (compile/atualize com: bash e2e-maestro/scripts/maestro-fork.sh). É cache compartilhado
+# entre workers. Defaults do wrapper (todos sobrescrevíveis por variável de ambiente):
+#   MAESTRO_WEB_JS_SLEEP_MS=0          sleep após cada executeJS
+#   MAESTRO_WEB_JS_INJECT_SLEEP_MS=50  sleep após injetar maestro-web.js (1x por página)
+#   MAESTRO_WEB_INPUT_MODE=bulk        inputText em lote ("char" = loop antigo; MAESTRO_WEB_INPUT_DELAY_MS=0 só no "char")
+#   MAESTRO_WEB_ERASE_SELECTALL=true   eraseText via select-all (false = só backspaces)
+#   MAESTRO_WEB_POINTER_MOVE_MS=300    movimento do ponteiro no tap (upstream 400)
+#   MAESTRO_WEB_SETTLE_POLL_MS=50      polling da espera por tela estável (upstream 200)
+# Opt-out para o maestro do PATH: E2E_USE_STOCK_MAESTRO=1 bash e2e-maestro/scripts/run-flow.sh <flow>
+# Override explícito (vence os dois): MAESTRO_BIN=/caminho/maestro bash e2e-maestro/scripts/run-flow.sh <flow>
 
 # Se falhar, faça triagem enxuta em 1 comando (Maestro FAILED + HTTP >=400 + api.log por rid=):
 # bash e2e-maestro/scripts/triage.sh
 
 # 6. Teardown completo ao terminar
+bash e2e-maestro/scripts/workers-down.sh   # workers extras (w2/w3), se houver
 bash e2e-maestro/scripts/web-stop.sh
 bash e2e-maestro/scripts/proxy-stop.sh
 bash e2e-maestro/scripts/api-stop.sh
@@ -93,7 +102,7 @@ bash e2e-maestro/scripts/db-down.sh
 
 ## 3. Regras Obrigatórias para Agentes
 
-1. **Execução SEQUENCIAL com a chave padrão:** `AuthService.authenticate` incrementa `token_version` mesmo para chaves `ADMIN`. Não rode dois flows em paralelo usando `E2E_ADMIN_API_KEY`. Se precisar de sessões paralelas, gere chaves dedicadas com `scripts/keygen.sh`.
+1. **Execução SEQUENCIAL por stack com a chave padrão:** `AuthService.authenticate` incrementa `token_version` mesmo para chaves `ADMIN`. Não rode dois flows em paralelo **na mesma stack/database** usando `E2E_ADMIN_API_KEY`. Paralelismo só via workers isolados (`run-suite.sh --jobs N`, §5): cada worker tem database própria, então `api_keys`/`token_version` não se cruzam. Para sessões paralelas na mesma stack, gere chaves dedicadas com `scripts/keygen.sh`.
 2. **Ordem de subida:** Sempre suba a **API antes** de rodar `db-seed.sh`. O Flyway cria o schema durante o boot da API.
 3. **Reset rápido vs recriação:**
    - Entre testes no **mesmo schema**: `bash e2e-maestro/scripts/db-seed.sh --reset` (usa `TRUNCATE ... RESTART IDENTITY CASCADE`, preserva `flyway_schema_history`).
@@ -114,3 +123,59 @@ bash e2e-maestro/scripts/db-down.sh
      3. `bash e2e-maestro/scripts/api-log.sh --rid <prefixo>` (ou `--errors`; use `--raw` só se precisar do stacktrace de framework).
      4. **Console do app Flutter Web:** só abra `http://localhost:3000` numa sessão separada via browser/CDP quando precisar de `AppLogger`, `FlutterError` ou erros nativos do browser (veja `docs/maestro-guide.md` §4).
 10. **Falha durante execução da suíte (continuar até o fim e não corrigir automaticamente):** quando um passo/item de um flow falhar, **não interrompa a bateria nem tente corrigir o erro**. Continue executando os demais flows até concluir toda a execução solicitada e, ao final, faça a triagem enxuta (`triage.sh` / `trace.sh` / `api-log.sh`) e apresente ao usuário o resumo das falhas com a **possível causa** de cada erro, aguardando decisão antes de alterar código ou flows.
+
+---
+
+## 4. Seleção de grupos por impacto
+
+Rode só o necessário: escolha os grupos pela área que mudou (`.runs/` guarda o resultado por grupo).
+
+| Área alterada | Grupos do `run-suite.sh` |
+| --- | --- |
+| Nova OS / Acessórios / Telefones secundários | `A` |
+| Detalhes da OS / Datas / Pagamentos / Contatos / Revisão / Garantia | `B C D` |
+| Clientes / Notas / Duplicados / Merge | `base E` |
+| CNPJ / Gênero | `cnpj` |
+| Listagem de OS / Filtros / Busca / Dashboard | `F` |
+| Proxy / Faults 502 | `G` |
+| Checagem rápida de sanidade | `smoke` |
+
+- **`smoke`** (`bash e2e-maestro/scripts/run-suite.sh smoke`): 5 flows rápidos de alta cobertura — `smoke_customers`, `f24_new_order_atomic`, `f24_deliver_confirm_warranty`, `f24_orders_search_ap_os` e `f25_customer_cnpj`. Cada um roda em lote próprio, com o mesmo cenário do seu grupo de origem (`none`, `onda2_lote_a.sh`, `onda2_lote_c.sh`, `onda2_lote_f.sh`, `w2f2_cnpj.sh`).
+- **`smoke` não entra no default**: os mesmos flows já estão em `base`/`A`/`C`/`F`/`cnpj`; incluí-lo na suíte completa duplicaria a execução.
+- **`G` sem reset de banco no `boot_502`:** o fault `faults/sad_proxy_502_boot.yaml` só força 502 no boot via proxy e não altera dados, então `run_fault` aceita `skip_reset` como 5º argumento e pula `db-seed.sh --reset` nesse caso (os faults seguintes do grupo continuam resetando normalmente).
+
+---
+
+## 5. Suíte em paralelo (workers isolados)
+
+`run-suite.sh --jobs N` (N = 1..3; default 1 = sequencial, comportamento original) roda os grupos em até 3 stacks completas no mesmo host. O Worker 1 é a stack do quickstart; os demais compartilham só o container Postgres (`:5545`), cada um com database própria.
+
+| Worker | `E2E_RUNS_DIR` | `E2E_DB_NAME` | API | Proxy | Web | `E2E_STORAGE_NAMESPACE` |
+| --- | --- | --- | --- | --- | --- | --- |
+| w1 | `.runs` | `workshop_db` | 8085 | 8086 | 3000 | `e2e_maestro` |
+| w2 | `.runs/w2` | `workshop_db_w2` | 8095 | 8096 | 3002 | `e2e_maestro_w2` |
+| w3 | `.runs/w3` | `workshop_db_w3` | 8105 | 8106 | 3004 | `e2e_maestro_w3` |
+
+Fórmula para k ≥ 2: API `8085+(k-1)*10`, proxy `8086+(k-1)*10`, web `3000+(k-1)*2`. A tabela vive em um lugar só: `bash e2e-maestro/scripts/workers-up.sh --env <k>` imprime os `export` do worker.
+
+```bash
+bash e2e-maestro/scripts/workers-up.sh 2          # checa w1 e sobe w2 (idempotente: reaproveita o que já está saudável)
+bash e2e-maestro/scripts/workers-up.sh --check 2  # exit 0 se o w2 está saudável
+bash e2e-maestro/scripts/run-suite.sh --jobs 2    # sobe o que faltar, roda, derruba o que subiu
+E2E_KEEP_WORKERS=1 bash e2e-maestro/scripts/run-suite.sh --jobs 2   # (ou --keep-workers) mantém os workers no fim
+bash e2e-maestro/scripts/workers-down.sh          # derruba todos os w<k> (k>=2) achados em .runs/w*
+bash e2e-maestro/scripts/workers-down.sh --only 3 # só o w3
+bash e2e-maestro/scripts/workers-down.sh --all    # w<k> + Worker 1 + Postgres (db-down.sh, apaga volume)
+
+# Rodar qualquer script avulso contra um worker: exporte as variáveis dele.
+eval "$(bash e2e-maestro/scripts/workers-up.sh --env 2)"; bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
+```
+
+- **`E2E_RUNS_DIR`**: estado por execução (pids, logs, `proxy-trace.jsonl`, `maestro-out`, `grupos-*.tsv`, `scenario-*.env`). Vindo do ambiente, vence o `.env` (vale também para `E2E_DB_NAME`, portas e `E2E_STORAGE_NAMESPACE`). Triagem de um worker: `E2E_RUNS_DIR=.runs/w2 bash e2e-maestro/scripts/triage.sh`.
+- **`db-create-worker.sh <db_name>`**: cria a database extra (idempotente, nunca faz DROP). O schema nasce no boot da API do worker (Flyway), antes do primeiro `db-seed.sh --reset`.
+- **Flutter Web**: cada worker roda o próprio `flutter run -d web-server` no mesmo `flutter-workshop-front`. `workers-up.sh` sobe os workers **em série** (o `flutter run` pega o startup lock do SDK e roda `pub get`); depois do boot cada instância compila em `.dart_tool/flutter_build/<hash>` próprio (o hash muda com os `--dart-define`, que diferem por worker). Flows apontam para `localhost:3000`; fora do w1 o `run-flow.sh` roda um espelho em `$E2E_RUNS_DIR/flows-mirror` com a porta trocada.
+- **Distribuição**: `G` (faults do proxy) roda sempre por último, isolado, no w1. `--jobs 2` na suíte completa usa a divisão medida w1=`A B cnpj` / w2=`F D E C base`; nos demais casos é round-robin por peso decrescente (`A F D B E cnpj C base`).
+- **Resultado**: log por worker em `.runs/suite-w<k>.log`; cada worker grava `suite-result-<ts>.tsv` (grupo + falhas) no seu `E2E_RUNS_DIR`, e o resumo consolidado soma as falhas de todos (+ `G`), lista os flows não-VERDE lidos dos `grupos-*.tsv` desta execução e grava `.runs/suite-jobs-<ts>.tsv` (`worker grupo flow status duração`). Exit = total de falhas, como no modo sequencial.
+- **Cenários que chamam a API** devem usar `http://127.0.0.1:${E2E_API_PORT}` (nunca a porta fixa), senão o worker k bate na API do w1.
+- **CORS por worker**: `api-start.sh` exporta `CORS_ALLOWED_ORIGINS` com `http://localhost:${E2E_WEB_PORT}` e `http://127.0.0.1:${E2E_WEB_PORT}` automaticamente.
+- **Navegação intra-flow e plano de desempenho**: prefira `flows/subflows/nav_{order,new_order_lookup,customer_detail}.yaml` (sem `launchApp`) em navegações intermediárias, mantendo `boot_home`/`open_*` apenas para provas de persistência pós-reload (§5.1). Histórico completo e medições em [docs/performance-plan.md](docs/performance-plan.md).

@@ -1,0 +1,22 @@
+url: http://localhost:3000
+---
+# Subflow: abre Nova OS a partir da Home SEM relançar o app (navegação intra-flow).
+# Volta à Home por hash (`#/` não recarrega o bundle Dart/Flutter) e digita ${QUERY}
+# na busca única (Passo 1).
+# Use para navegação intermediária; para provar persistência pós-reload continue
+# usando `new_order_lookup.yaml` (boot_home + launchApp).
+# Env: QUERY (texto da busca única do Passo 1)
+- openLink: "http://localhost:3000/#/home"
+- extendedWaitUntil:
+    visible:
+      id: "home.newOrder"
+    timeout: 15000
+- tapOn:
+    id: "home.newOrder"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.customerSearch"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.customerSearch"
+- inputText: ${QUERY}

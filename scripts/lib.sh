@@ -2,10 +2,25 @@
 set -euo pipefail
 
 E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-RUNS_DIR="$E2E_ROOT/.runs"
-mkdir -p "$RUNS_DIR"
 
-_CALLER_E2E_VIEWPORT="${E2E_VIEWPORT-}"
+# Variáveis de configuração *por execução*: o valor vindo do ambiente do chamador
+# vence o `.env`. O `.env` é carregado com `set -a`, então sem isso ele sobrescreveria
+# tudo e uma stack isolada (worker) não conseguiria trocar banco/portas/estado:
+#   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_API_PORT=8095 \
+#     bash e2e-maestro/scripts/api-start.sh
+_E2E_OVERRIDE_VARS=(
+  E2E_VIEWPORT
+  E2E_RUNS_DIR
+  E2E_DB_HOST E2E_DB_PORT E2E_DB_NAME E2E_DB_USER E2E_DB_PASSWORD
+  E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT
+  E2E_STORAGE_NAMESPACE
+)
+declare -A _CALLER_ENV=()
+for _var in "${_E2E_OVERRIDE_VARS[@]}"; do
+  if [[ -n "${!_var-}" ]]; then
+    _CALLER_ENV["$_var"]="${!_var}"
+  fi
+done
 
 if [[ -f "$E2E_ROOT/.env" ]]; then
   set -a
@@ -19,10 +34,21 @@ elif [[ -f "$E2E_ROOT/.env.example" ]]; then
   set +a
 fi
 
-if [[ -n "$_CALLER_E2E_VIEWPORT" ]]; then
-  E2E_VIEWPORT="$_CALLER_E2E_VIEWPORT"
+for _var in "${!_CALLER_ENV[@]}"; do
+  # printf -v preserva o atributo de export (herdado do ambiente do chamador).
+  printf -v "$_var" '%s' "${_CALLER_ENV[$_var]}"
+done
+unset _var _CALLER_ENV _E2E_OVERRIDE_VARS
+
+# Diretório de estado por execução (pids, logs, trace do proxy, saída do Maestro).
+# `E2E_RUNS_DIR` permite isolar workers (ex.: E2E_RUNS_DIR=.runs/w2); caminhos
+# relativos são resolvidos a partir de $E2E_ROOT para não depender do CWD.
+E2E_RUNS_DIR="${E2E_RUNS_DIR:-$E2E_ROOT/.runs}"
+if [[ "$E2E_RUNS_DIR" != /* ]]; then
+  E2E_RUNS_DIR="$E2E_ROOT/${E2E_RUNS_DIR#./}"
 fi
-unset _CALLER_E2E_VIEWPORT
+RUNS_DIR="$E2E_RUNS_DIR"
+mkdir -p "$RUNS_DIR"
 
 E2E_DB_HOST="${E2E_DB_HOST:-127.0.0.1}"
 E2E_DB_PORT="${E2E_DB_PORT:-5545}"
@@ -32,6 +58,8 @@ E2E_DB_PASSWORD="${E2E_DB_PASSWORD:-pass}"
 E2E_API_PORT="${E2E_API_PORT:-8085}"
 E2E_PROXY_PORT="${E2E_PROXY_PORT:-8086}"
 E2E_WEB_PORT="${E2E_WEB_PORT:-3000}"
+# Namespace do storage local do Flutter Web (por worker: e2e_maestro_w2, ...).
+E2E_STORAGE_NAMESPACE="${E2E_STORAGE_NAMESPACE:-e2e_maestro}"
 E2E_VIEWPORT="${E2E_VIEWPORT:-1920x1400}"
 
 e2e_psql() {

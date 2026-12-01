@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Massa do lote C (Status, encerramento e garantia) da Etapa 5c — §5.1 do PLANO_E2E_MAESTRO.md.
 # Rodar depois de `db-reset.sh && db-seed.sh` com a API da onda no ar.
-# Ids vão para .runs/scenario-lote_c.env:
+# Ids vão para $RUNS_DIR/scenario-lote_c.env:
 #   Lucas Lote C    -> OS PRONTO com garantia 90d (R22: entrega confirma prazo/data)
 #   Maria Lote C    -> OS PRONTO sem garantia (R24: modal "Esta OS está sem garantia")
 #   Nando Lote C    -> OS PRONTO com garantia 90d (R23: cancelar modal não altera nada)
@@ -11,10 +11,11 @@
 #   Rafael Lote C   -> 1ª OS ENTREGUE há 200d (90d vencida) + 2ª OS PRONTO 60d (R29: garantia do aparelho = última ENTREGUE)
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
 api() { bash "$S/api.sh" "$@"; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 
-out="$S/../.runs/scenario-lote_c.env"
+out="$RUNS_DIR/scenario-lote_c.env"
 : >"$out"
 
 add_simple() { # prefixo nome telefone modelo status warranty_json(90|null)

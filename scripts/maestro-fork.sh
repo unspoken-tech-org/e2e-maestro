@@ -1,29 +1,55 @@
 #!/usr/bin/env bash
-# Fork do Maestro 2.13.0 para o driver Web: injeta o maestro-web.js uma vez por página e
-# torna o sleep de JS configurável.
+# Fork do Maestro 2.13.0 para o driver Web: injeta o maestro-web.js uma vez por página, torna o
+# sleep de JS configurável e troca digitação/apagamento caractere-a-caractere por chamadas em bloco.
 #
 # O driver original reavalia os 15.7 KB do maestro-web.js antes de CADA executeJS e dorme
 # 100 ms fixos. A cópia H0 (scripts/maestro-h0.sh) só reduziu o sleep para 50 ms por patch
 # de constante. Este fork vai além, compilando o maestro-client a partir do fonte v2.13.0
-# com um patch pequeno e revisável (scripts/maestro-fork/*.patch):
+# com patches pequenos e revisáveis (scripts/maestro-fork/*.patch), aplicados na ordem
+# alfabética do nome do arquivo:
 #
 #   1. O script é injetado uma vez por página. O teste de presença viaja na MESMA avaliação
 #      da expressão (`typeof window.maestro`), então não custa round-trip extra e não pode
 #      divergir da página que executa o comando: navegação/reload/launchApp/clearState
 #      derrubam o window.maestro, o probe responde "faltando" e o script é reinjetado.
 #   2. Sleep configurável por system property:
-#        -Dmaestro.web.js.sleep.ms         (default 50) — antes de cada leitura
+#        -Dmaestro.web.js.sleep.ms         (default do shim 0) — antes de cada leitura
 #        -Dmaestro.web.js.inject.sleep.ms  (default 50) — logo após (re)injetar
-#      O default NÃO é 0: o sleep é load-bearing. A leitura da hierarquia alimenta as
-#      coordenadas do tap; sem ele, uma lista que ainda está filtrando é lida com posições
-#      antigas e o clique cai no lugar errado. Medido: 0 ms é ~30-35% mais rápido, mas quebra
-#      f24_new_order_from_customer_detail de forma determinística (4/4 vermelho com 0 ms,
-#      4/4 verde com 50 ms, mesma massa). O launcher do fork traduz MAESTRO_WEB_JS_SLEEP_MS /
-#      MAESTRO_WEB_JS_INJECT_SLEEP_MS para essas properties, e respeita MAESTRO_OPTS do chamador.
+#      Histórico: na primeira medição 0 ms quebrava f24_new_order_from_customer_detail (4/4
+#      vermelho), por isso o default compilado no jar continua 50. Depois do T1.2 (dados e
+#      seletores estabilizados) 0 ms ficou 5/5 verde nos flows críticos, e o shim passou a
+#      gravar 0. Volte para 50 com MAESTRO_WEB_JS_SLEEP_MS=50 se um tap cair em linha velha.
+#      O launcher do fork traduz MAESTRO_WEB_JS_SLEEP_MS / MAESTRO_WEB_JS_INJECT_SLEEP_MS para
+#      essas properties, e respeita MAESTRO_OPTS do chamador.
 #   3. eraseText: sleep final 1000 -> 100 ms (mesmo ajuste já validado na H0).
 #
-# Intocado de propósito (load-bearing): pointer move de 400 ms, scrollToPoint de 3000 ms,
-# waitToSettleTimeoutMs.
+# Os itens 4 e 5 vêm do patch 02-fast-input-erase.patch:
+#
+#   4. inputText em bloco: o texto inteiro vai em UM sendKeys, sem loop char-a-char nem o
+#      sleep aleatório de 20-100 ms por caractere. Configurável por system property:
+#        -Dmaestro.web.input.mode       (default "bulk"; "char" restaura o loop antigo)
+#        -Dmaestro.web.input.delay.ms   (default 0; no modo "char", 0 = random 20-100 ms)
+#   5. eraseText com Ctrl+A: a partir de 10 caracteres, Ctrl+A + Backspace numa só chamada,
+#      pelo mesmo element.sendKeys que o backspace usa (funciona no <input> escondido do
+#      Flutter Web). Abaixo disso continuam os backspaces, com delay configurável.
+#        -Dmaestro.web.erase.selectall  (default "true")
+#
+# Os itens 6 a 8 vêm do patch 03-fast-tap-settle-cache.patch:
+#
+#   6. tap: o pointer move antes do clique (400 ms no upstream) vira property:
+#        -Dmaestro.web.pointer.move.ms  (default 300; 0 = movimento instantâneo)
+#   7. waitForAppToSettle: o upstream descarta o timeoutMs do comando e lê a hierarquia 10x com
+#      200 ms entre leituras. O fork respeita o timeoutMs (ou o orçamento implícito de 2 s do
+#      upstream quando não vem nenhum) e faz polling a cada:
+#        -Dmaestro.web.settle.poll.ms   (default 50; 0 = leituras seguidas)
+#      A pausa fica em ScreenshotUtils (mesmo :maestro-client) como parâmetro opcional; os
+#      drivers Android/iOS não passam o parâmetro e mantêm o comportamento upstream.
+#   8. Caches CDP: um único ObjectMapper; o target CDP de executeJS (evita /json + windowHandle
+#      por leitura) e o window.innerHeight do scrollToPoint. Ambos caem em launchApp, openLink,
+#      troca de janela (detectWindowChange), close e em qualquer erro de avaliação — que então
+#      tenta de novo uma vez contra um target recém-listado.
+#
+# Intocado de propósito (load-bearing): scrollToPoint de 3000 ms, waitUntilScreenIsStatic.
 #
 # A cópia fica em .runs/maestro-fork (bin com um shim + lib com symlinks e só o
 # maestro-client.jar do fork). Nada em ~/.maestro é alterado. O fonte é clonado em
@@ -44,8 +70,13 @@
 # Variáveis: MAESTRO_HOME (default ~/.maestro), E2E_FORK_DIR (default .runs/maestro-fork),
 #            MAESTRO_FORK_SRC (default .runs/maestro-src),
 #            MAESTRO_FORK_JDK17 (JDK 17 para o build; senão detecta/baixa),
-#            MAESTRO_WEB_JS_SLEEP_MS (default 50; 0 é mais rápido, mas quebra 1 flow),
-#            MAESTRO_WEB_JS_INJECT_SLEEP_MS (default 50).
+#            MAESTRO_WEB_JS_SLEEP_MS (default 0; 50 = valor conservador anterior),
+#            MAESTRO_WEB_JS_INJECT_SLEEP_MS (default 50),
+#            MAESTRO_WEB_INPUT_MODE (default bulk; "char" = loop antigo),
+#            MAESTRO_WEB_INPUT_DELAY_MS (default 0; só no modo "char"),
+#            MAESTRO_WEB_ERASE_SELECTALL (default true; false = só backspaces),
+#            MAESTRO_WEB_POINTER_MOVE_MS (default 300; upstream 400),
+#            MAESTRO_WEB_SETTLE_POLL_MS (default 50; upstream 200).
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -56,11 +87,37 @@ SRC_DIR="${MAESTRO_FORK_SRC:-$E2E_ROOT/.runs/maestro-src}"
 TOOLCHAIN_DIR="$E2E_ROOT/.runs/toolchains"
 JDK_CACHE="$TOOLCHAIN_DIR/jdk-17"
 BUILD_LOG="$E2E_ROOT/.runs/maestro-fork-build.log"
-PATCH="$SCRIPT_DIR/maestro-fork/maestro-2.13.0-inject-web-script-once.patch"
+PATCH_DIR="$SCRIPT_DIR/maestro-fork"
+# Patches aplicados nesta ordem. Ao adicionar um novo *.patch, basta incluí-lo aqui (depois do
+# anterior): ensure_source reverte na ordem inversa e aplica na ordem declarada.
+PATCHES=(
+  "$PATCH_DIR/maestro-2.13.0-inject-web-script-once.patch"
+  "$PATCH_DIR/02-fast-input-erase.patch"
+  "$PATCH_DIR/03-fast-tap-settle-cache.patch"
+)
 SRC_JAR="$MAESTRO_HOME/lib/maestro-client.jar"
 EXPECTED_VERSION="2.13.0"
 MAESTRO_REPO="https://github.com/mobile-dev-inc/maestro"
 MARKER="__maestroWebScriptMissing"
+# Assinatura do patch 02 no jar (string de property usada em CdpWebDriver).
+INPUT_MODE_PROP="maestro.web.input.mode"
+# Assinatura do patch 03 no jar.
+POINTER_MOVE_PROP="maestro.web.pointer.move.ms"
+
+# Properties do driver Web que o shim liga: sistema:variável de ambiente:default. Os defaults
+# ficam gravados no shim e no .fork-meta; trocá-los não exige recompilar o jar.
+FORK_PROPS=(
+  "maestro.web.js.sleep.ms:MAESTRO_WEB_JS_SLEEP_MS:0"
+  "maestro.web.js.inject.sleep.ms:MAESTRO_WEB_JS_INJECT_SLEEP_MS:50"
+  "maestro.web.input.mode:MAESTRO_WEB_INPUT_MODE:bulk"
+  "maestro.web.input.delay.ms:MAESTRO_WEB_INPUT_DELAY_MS:0"
+  "maestro.web.erase.selectall:MAESTRO_WEB_ERASE_SELECTALL:true"
+  "maestro.web.pointer.move.ms:MAESTRO_WEB_POINTER_MOVE_MS:300"
+  "maestro.web.settle.poll.ms:MAESTRO_WEB_SETTLE_POLL_MS:50"
+)
+PROP_NAMES=()
+ENV_NAMES=()
+PROP_DEFAULTS=()
 
 usage() {
   cat >&2 <<'EOF'
@@ -74,8 +131,13 @@ Uso: bash e2e-maestro/scripts/maestro-fork.sh [--status|--clean [--all]|--force]
 
 Variáveis: MAESTRO_HOME (default ~/.maestro), E2E_FORK_DIR (default .runs/maestro-fork),
            MAESTRO_FORK_SRC (default .runs/maestro-src), MAESTRO_FORK_JDK17,
-           MAESTRO_WEB_JS_SLEEP_MS (default 50; 0 é mais rápido, mas quebra 1 flow),
-           MAESTRO_WEB_JS_INJECT_SLEEP_MS (default 50).
+           MAESTRO_WEB_JS_SLEEP_MS (default 0; 50 = valor conservador anterior),
+           MAESTRO_WEB_JS_INJECT_SLEEP_MS (default 50),
+           MAESTRO_WEB_INPUT_MODE (default bulk; "char" = loop antigo),
+           MAESTRO_WEB_INPUT_DELAY_MS (default 0; só no modo "char"),
+           MAESTRO_WEB_ERASE_SELECTALL (default true; false = só backspaces),
+           MAESTRO_WEB_POINTER_MOVE_MS (default 300; upstream 400),
+           MAESTRO_WEB_SETTLE_POLL_MS (default 50; upstream 200).
 EOF
 }
 
@@ -87,14 +149,92 @@ version_of() {
 
 is_number() { [[ "$1" =~ ^[0-9]+$ ]]; }
 
-# O jar do fork carrega o marcador do probe no CdpWebDriver — é a assinatura do patch.
+# O jar do fork carrega o marcador do probe no CdpWebDriver — é a assinatura do patch 01 —, a
+# property de input (patch 02) e a property do pointer move (patch 03).
 jar_is_fork() {
-  [[ -f "${1:-$OUT/lib/maestro-client.jar}" ]] || return 1
-  unzip -p "${1:-$OUT/lib/maestro-client.jar}" maestro/drivers/CdpWebDriver.class 2>/dev/null \
-    | grep -qa "$MARKER"
+  local jar="${1:-$OUT/lib/maestro-client.jar}"
+  [[ -f "$jar" ]] || return 1
+  unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$MARKER" || return 1
+  unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$INPUT_MODE_PROP" || return 1
+  unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$POINTER_MOVE_PROP"
 }
 
-patch_hash() { sha256sum "$PATCH" | awk '{print $1}'; }
+# Hash do conjunto de patches: qualquer mudança em qualquer um deles força recompilação.
+patch_hash() {
+  local p
+  for p in "${PATCHES[@]}"; do
+    [[ -f "$p" ]] || die "patch não encontrado: $p"
+    sha256sum "$p"
+  done | sha256sum | awk '{print $1}'
+}
+
+patches_label() {
+  local p names=()
+  for p in "${PATCHES[@]}"; do names+=("$(basename "$p")"); done
+  (IFS=,; echo "${names[*]}")
+}
+
+# Lê FORK_PROPS, aplica overrides do ambiente (MAESTRO_*), valida e guarda em PROP_*/ENV_*/DEFAULTS.
+resolve_defaults() {
+  PROP_NAMES=(); ENV_NAMES=(); PROP_DEFAULTS=()
+  local spec prop env def value
+  for spec in "${FORK_PROPS[@]}"; do
+    IFS=: read -r prop env def <<<"$spec"
+    value="${!env:-$def}"
+    case "$prop" in
+      *".ms")
+        is_number "$value" || die "$env deve ser inteiro >= 0 (recebido '$value')"
+        ;;
+      "maestro.web.input.mode")
+        [[ "$value" == "bulk" || "$value" == "char" ]] \
+          || die "$env deve ser 'bulk' ou 'char' (recebido '$value')"
+        ;;
+      "maestro.web.erase.selectall")
+        [[ "$value" == "true" || "$value" == "false" ]] \
+          || die "$env deve ser 'true' ou 'false' (recebido '$value')"
+        ;;
+    esac
+    PROP_NAMES+=("$prop")
+    ENV_NAMES+=("$env")
+    PROP_DEFAULTS+=("$value")
+  done
+}
+
+# Defaults do .fork-meta que ainda valem? (jar não precisa recompilar para trocá-los)
+meta_defaults_match() {
+  local i key current
+  [[ -f "$OUT/.fork-meta" ]] || return 1
+  for i in "${!PROP_NAMES[@]}"; do
+    key="${PROP_NAMES[$i]}"
+    current="$(sed -n "s/^${key//./\\.}=//p" "$OUT/.fork-meta")"
+    [[ "$current" == "${PROP_DEFAULTS[$i]}" ]] || return 1
+  done
+  return 0
+}
+
+# Lista "prop=valor" dos defaults que divergem do .fork-meta, para a mensagem de atualização.
+changed_defaults_label() {
+  local i key current out=""
+  for i in "${!PROP_NAMES[@]}"; do
+    key="${PROP_NAMES[$i]}"
+    current="$(sed -n "s/^${key//./\\.}=//p" "$OUT/.fork-meta" 2>/dev/null)"
+    if [[ "$current" != "${PROP_DEFAULTS[$i]}" ]]; then
+      out+="${out:+, }${ENV_NAMES[$i]}=${PROP_DEFAULTS[$i]}"
+    fi
+  done
+  echo "${out:-defaults}"
+}
+
+# Defaults efetivos gravados no shim, para o resumo final do build.
+effective_defaults_label() {
+  local i out=""
+  for i in "${!PROP_NAMES[@]}"; do
+    out+="${out:+, }${ENV_NAMES[$i]}=${PROP_DEFAULTS[$i]}"
+  done
+  echo "$out"
+}
+
+meta_field() { sed -n "s/^$1=//p" "$OUT/.fork-meta" 2>/dev/null; }
 
 find_jdk17() {
   local candidates=() d v
@@ -139,7 +279,7 @@ download_jdk17() {
 }
 
 ensure_source() {
-  local force="${1:-0}"
+  local force="${1:-0}" i p
   if [[ -d "$SRC_DIR/.git" ]]; then
     local head
     head="$(git -C "$SRC_DIR" describe --tags --exact-match 2>/dev/null || true)"
@@ -155,12 +295,18 @@ ensure_source() {
     git clone --quiet --depth 1 --branch "v$EXPECTED_VERSION" "$MAESTRO_REPO" "$SRC_DIR" \
       || die "git clone do Maestro falhou"
   fi
-  # Aplica o patch de forma idempotente: reverte se já estiver aplicado, depois aplica.
-  if git -C "$SRC_DIR" apply --reverse --check "$PATCH" >/dev/null 2>&1; then
-    git -C "$SRC_DIR" apply --reverse "$PATCH" || die "não foi possível reverter o patch antigo"
-  fi
+  # Aplica os patches de forma idempotente: reverte o que estiver aplicado (da última para a
+  # primeira), limpa a árvore e aplica todos na ordem declarada em PATCHES.
+  for ((i = ${#PATCHES[@]} - 1; i >= 0; i--)); do
+    p="${PATCHES[$i]}"
+    if git -C "$SRC_DIR" apply --reverse --check "$p" >/dev/null 2>&1; then
+      git -C "$SRC_DIR" apply --reverse "$p" || die "não foi possível reverter $(basename "$p")"
+    fi
+  done
   git -C "$SRC_DIR" checkout -- . || die "não foi possível limpar a árvore do fonte"
-  git -C "$SRC_DIR" apply "$PATCH" || die "não foi possível aplicar $PATCH"
+  for p in "${PATCHES[@]}"; do
+    git -C "$SRC_DIR" apply "$p" || die "não foi possível aplicar $p"
+  done
 }
 
 build_jar() {
@@ -183,30 +329,35 @@ build_jar() {
 }
 
 write_launcher_shim() {
-  local sleep_ms="$1" inject_ms="$2"
+  local i flags=""
+  for i in "${!PROP_NAMES[@]}"; do
+    flags+=" -D${PROP_NAMES[$i]}=\${${ENV_NAMES[$i]}:-${PROP_DEFAULTS[$i]}}"
+  done
   cat >"$OUT/bin/maestro" <<EOF
 #!/usr/bin/env bash
 # Shim do fork: liga as properties do driver Web e delega para o launcher original do Gradle.
 # Os valores entre chaves são os defaults gravados no build; variáveis de ambiente vencem.
-export MAESTRO_OPTS="\${MAESTRO_OPTS:-} -Dmaestro.web.js.sleep.ms=\${MAESTRO_WEB_JS_SLEEP_MS:-$sleep_ms} -Dmaestro.web.js.inject.sleep.ms=\${MAESTRO_WEB_JS_INJECT_SLEEP_MS:-$inject_ms}"
+export MAESTRO_OPTS="\${MAESTRO_OPTS:-}$flags"
 exec "\$(cd "\$(dirname "\${BASH_SOURCE[0]}")" && pwd)/maestro-launcher" "\$@"
 EOF
   chmod +x "$OUT/bin/maestro"
 }
 
 write_meta() {
-  local sleep_ms="$1" inject_ms="$2" built_at="$3"
-  cat >"$OUT/.fork-meta" <<EOF
-maestro_version=$EXPECTED_VERSION
-patch_sha256=$(patch_hash)
-sleep_ms=$sleep_ms
-inject_sleep_ms=$inject_ms
-built_at=$built_at
-EOF
+  local built_at="$1" i
+  {
+    echo "maestro_version=$EXPECTED_VERSION"
+    echo "patch_sha256=$(patch_hash)"
+    echo "patches=$(patches_label)"
+    for i in "${!PROP_NAMES[@]}"; do
+      echo "${PROP_NAMES[$i]}=${PROP_DEFAULTS[$i]}"
+    done
+    echo "built_at=$built_at"
+  } >"$OUT/.fork-meta"
 }
 
 assemble() {
-  local built_jar="$1" sleep_ms="$2" inject_ms="$3"
+  local built_jar="$1"
   rm -rf "$OUT"
   mkdir -p "$OUT/bin" "$OUT/lib"
 
@@ -223,16 +374,18 @@ assemble() {
   done
   cp "$built_jar" "$OUT/lib/maestro-client.jar" || die "não foi possível copiar o jar do fork"
 
-  write_launcher_shim "$sleep_ms" "$inject_ms"
-  write_meta "$sleep_ms" "$inject_ms" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  write_launcher_shim
+  write_meta "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 }
 
 build() {
-  local force="${1:-0}"
+  local force="${1:-0}" p
   command -v unzip >/dev/null 2>&1 || die "unzip é necessário para montar e validar o jar"
   [[ -x "$MAESTRO_HOME/bin/maestro" ]] || die "Maestro não encontrado em $MAESTRO_HOME/bin/maestro"
   [[ -f "$SRC_JAR" ]] || die "$SRC_JAR não existe"
-  [[ -f "$PATCH" ]] || die "patch não encontrado: $PATCH"
+  for p in "${PATCHES[@]}"; do
+    [[ -f "$p" ]] || die "patch não encontrado: $p"
+  done
 
   local src_version
   src_version="$(version_of "$MAESTRO_HOME/bin/maestro")"
@@ -240,25 +393,22 @@ build() {
     die "o fork foi validado na $EXPECTED_VERSION; versão encontrada: '$src_version'."
   fi
 
-  local sleep_ms="${MAESTRO_WEB_JS_SLEEP_MS:-50}"
-  local inject_ms="${MAESTRO_WEB_JS_INJECT_SLEEP_MS:-50}"
-  is_number "$sleep_ms" || die "MAESTRO_WEB_JS_SLEEP_MS deve ser inteiro >= 0 (recebido '$sleep_ms')"
-  is_number "$inject_ms" || die "MAESTRO_WEB_JS_INJECT_SLEEP_MS deve ser inteiro >= 0 (recebido '$inject_ms')"
+  resolve_defaults
 
   if [[ "$force" != "1" && -x "$OUT/bin/maestro" && -f "$OUT/.fork-meta" ]] && jar_is_fork; then
-    local meta_patch meta_sleep meta_inject meta_built
-    meta_patch="$(sed -n 's/^patch_sha256=//p' "$OUT/.fork-meta")"
-    meta_sleep="$(sed -n 's/^sleep_ms=//p' "$OUT/.fork-meta")"
-    meta_inject="$(sed -n 's/^inject_sleep_ms=//p' "$OUT/.fork-meta")"
-    meta_built="$(sed -n 's/^built_at=//p' "$OUT/.fork-meta")"
+    local meta_patch meta_built
+    meta_patch="$(meta_field patch_sha256)"
+    meta_built="$(meta_field built_at)"
     if [[ "$meta_patch" == "$(patch_hash)" ]]; then
-      if [[ "$meta_sleep" != "$sleep_ms" || "$meta_inject" != "$inject_ms" ]]; then
-        # Os sleeps são só defaults do shim; trocá-los não exige recompilar o jar.
-        write_launcher_shim "$sleep_ms" "$inject_ms"
-        write_meta "$sleep_ms" "$inject_ms" "$meta_built"
-        echo "Defaults de sleep atualizados (sleep ${sleep_ms} ms, inject ${inject_ms} ms); jar mantido."
-      else
+      if meta_defaults_match; then
         echo "Cópia fork já existe e está atualizada: $OUT"
+      else
+        # As properties são só defaults do shim; trocá-las não exige recompilar o jar.
+        local refreshed
+        refreshed="$(changed_defaults_label)"
+        write_launcher_shim
+        write_meta "$meta_built"
+        echo "Defaults atualizados ($refreshed); jar mantido."
       fi
       echo "MAESTRO_BIN=$OUT/bin/maestro"
       return 0
@@ -282,15 +432,15 @@ build() {
   local built_jar
   built_jar="$(build_jar "$jdk")" || exit 1
 
-  assemble "$built_jar" "$sleep_ms" "$inject_ms"
+  assemble "$built_jar"
 
   local v
   v="$(version_of "$OUT/bin/maestro")"
   [[ "$v" == "$EXPECTED_VERSION" ]] || die "a cópia do fork não respondeu $EXPECTED_VERSION (retornou '$v')"
-  jar_is_fork || die "o jar montado não contém o patch de injeção única"
+  jar_is_fork || die "o jar montado não contém os patches do fork"
 
   echo "$SRC_DIR" >"$OUT/.source"
-  echo "OK: $OUT (patch $(patch_hash | cut -c1-12), sleep ${sleep_ms} ms, inject ${inject_ms} ms)"
+  echo "OK: $OUT (patches $(patch_hash | cut -c1-12); $(effective_defaults_label))"
   echo "MAESTRO_BIN=$OUT/bin/maestro"
 }
 
@@ -302,16 +452,19 @@ status() {
       sed 's/^/  /' "$OUT/.fork-meta"
     fi
     if jar_is_fork; then
-      echo "Patch:            aplicado (injeção única + sleeps configuráveis + eraseText 100 ms)"
+      echo "Patches:          aplicados (injeção única + sleeps configuráveis + input em bloco + eraseText com Ctrl+A + tap/settle rápidos + caches CDP)"
     else
-      echo "Patch:            NÃO aplicado"
+      echo "Patches:          NÃO aplicados (jar sem o marcador, sem o patch de input ou sem o patch 03)"
       return 1
     fi
     if [[ -d "$SRC_DIR/.git" ]]; then
       echo "Fonte cacheado:   $SRC_DIR"
     fi
     echo "Usar com:         MAESTRO_BIN=$OUT/bin/maestro"
-    echo "Sleeps em runtime: MAESTRO_WEB_JS_SLEEP_MS / MAESTRO_WEB_JS_INJECT_SLEEP_MS"
+    echo "Runtime:          MAESTRO_WEB_JS_SLEEP_MS / MAESTRO_WEB_JS_INJECT_SLEEP_MS /"
+    echo "                  MAESTRO_WEB_INPUT_MODE / MAESTRO_WEB_INPUT_DELAY_MS /"
+    echo "                  MAESTRO_WEB_ERASE_SELECTALL / MAESTRO_WEB_POINTER_MOVE_MS /"
+    echo "                  MAESTRO_WEB_SETTLE_POLL_MS"
   else
     echo "Cópia fork:       não criada"
     return 1

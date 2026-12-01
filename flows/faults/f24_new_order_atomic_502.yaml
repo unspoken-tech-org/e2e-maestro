@@ -69,6 +69,10 @@ url: http://localhost:3000
     text: "Preto"
     below:
       id: "newOrder.newDeviceColors"
+# Etiqueta física é obrigatória no aparelho novo (FE09)
+- tapOn:
+    id: "newOrder.newDeviceLabel"
+- inputText: "Etiqueta Gabi 502"
 - tapOn:
     id: "newOrder.confirmNewDevice"
 - extendedWaitUntil:
@@ -80,15 +84,22 @@ url: http://localhost:3000
 - inputText: "Falha 502 controlada"
 - tapOn:
     id: "newOrder.submitOrderButton"
-# Proxy devolve 502: mostra feedback de erro e mantém o formulário aberto
+# Proxy devolve 502: o formulário permanece e nenhum diálogo de sucesso aparece.
+# O feedback de erro é um SnackBar do ScaffoldMessenger: ele é visível na tela
+# (evidência no screenshot do run), mas o Flutter Web não o expõe no accessibility
+# tree, então o flow assere o estado observável da falha.
 - extendedWaitUntil:
-    visible: ".*(Erro interno|Tente novamente|Erro ao|Não foi possível).*"
+    notVisible:
+      id: "newOrder.dialogOpenOrder"
     timeout: 15000
 - assertVisible:
     id: "newOrder.submitOrderButton"
-- assertNotVisible:
-    id: "newOrder.dialogOpenOrder"
-# Confirma na ficha da cliente que nenhum aparelho/OS foi gravado
+- assertVisible:
+    id: "newOrder.problemInput"
+- assertVisible: "Identificação: Etiqueta Gabi 502"
+# Confirma na ficha da cliente que nenhum aparelho/OS foi gravado.
+# Preserva `open_customer_detail.yaml` (launchApp): o reload é o que prova que nada foi
+# persistido após o 502 (sem depender de estado em memória do app).
 - runFlow:
     file: ../subflows/open_customer_detail.yaml
     env:

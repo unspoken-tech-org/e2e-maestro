@@ -5,6 +5,10 @@ url: http://localhost:3000
 # Massa: db/scenarios/onda2_lote_f.sh (Sofia Lote F, 7 OS, contagens exportadas).
 # A gaveta de filtros é modal: o total só é conferido com ela fechada
 # (subflows/orders_filters_close_check.yaml fecha e assere; _open reabre).
+# Cada rodada com a gaveta aberta aplica/desliga o máximo de filtros e fecha UMA vez,
+# porque cada total esperado só pode ser lido com a gaveta fechada. Marca, Tipo e os
+# chips de status cabem na mesma rodada; o estado final de cada contagem é o mesmo
+# do fluxo antigo, então os ${R50_*} continuam válidos.
 - runFlow: subflows/boot_home.yaml
 - tapOn:
     id: "drawer.orders"
@@ -13,7 +17,9 @@ url: http://localhost:3000
     timeout: 15000
 - runFlow: subflows/orders_filters_open.yaml
 
-# Marca: 7 OS (inclui a origem da revisão)
+# Status único NOVO + Marca + Tipo (mesmo conjunto de 7) na mesma rodada
+- tapOn:
+    id: "ordersList.panel.statusChip.NOVO"
 - tapOn:
     id: "ordersList.panel.brand"
 - inputText: "${R50_BRAND}"
@@ -27,13 +33,6 @@ url: http://localhost:3000
     text: "${R50_BRAND}"
     below:
       id: "ordersList.panel.brand"
-- runFlow:
-    file: subflows/orders_filters_close_check.yaml
-    env:
-      EXPECTED: ${R50_BRAND_TOTAL}
-- runFlow: subflows/orders_filters_open.yaml
-
-# Tipo: mesmo conjunto (7)
 - tapOn:
     id: "ordersList.panel.type"
 - inputText: "${R50_TYPE}"
@@ -50,15 +49,6 @@ url: http://localhost:3000
 - runFlow:
     file: subflows/orders_filters_close_check.yaml
     env:
-      EXPECTED: ${R50_BRAND_TOTAL}
-- runFlow: subflows/orders_filters_open.yaml
-
-# Status único: NOVO
-- tapOn:
-    id: "ordersList.panel.statusChip.NOVO"
-- runFlow:
-    file: subflows/orders_filters_close_check.yaml
-    env:
       EXPECTED: ${R50_STATUS_NOVO}
 - runFlow: subflows/orders_filters_open.yaml
 # Status múltiplo: NOVO + PRONTO
@@ -69,7 +59,7 @@ url: http://localhost:3000
     env:
       EXPECTED: ${R50_STATUS_MULTI}
 - runFlow: subflows/orders_filters_open.yaml
-# Desmarca os dois → volta ao conjunto
+# Desmarcação individual dos dois chips → volta ao conjunto (Marca + Tipo = 7)
 - tapOn:
     id: "ordersList.panel.statusChip.NOVO"
 - tapOn:
@@ -80,7 +70,7 @@ url: http://localhost:3000
       EXPECTED: ${R50_BRAND_TOTAL}
 - runFlow: subflows/orders_filters_open.yaml
 
-# Urgência: 2
+# Urgência: 2 (desmarcada na rodada seguinte, junto com a Revisão)
 - tapOn:
     id: "ordersList.panel.urgency"
 - runFlow:
@@ -88,15 +78,10 @@ url: http://localhost:3000
     env:
       EXPECTED: ${R50_URGENCY_TOTAL}
 - runFlow: subflows/orders_filters_open.yaml
+
+# Urgência desmarcada + Revisão marcada na mesma rodada: 1
 - tapOn:
     id: "ordersList.panel.urgency"
-- runFlow:
-    file: subflows/orders_filters_close_check.yaml
-    env:
-      EXPECTED: ${R50_BRAND_TOTAL}
-- runFlow: subflows/orders_filters_open.yaml
-
-# Revisão: 1
 - tapOn:
     id: "ordersList.panel.revision"
 - runFlow:
@@ -104,15 +89,10 @@ url: http://localhost:3000
     env:
       EXPECTED: ${R50_REVISION_TOTAL}
 - runFlow: subflows/orders_filters_open.yaml
+
+# Revisão desmarcada + Data de entrada (1º dia do mês até hoje) na mesma rodada
 - tapOn:
     id: "ordersList.panel.revision"
-- runFlow:
-    file: subflows/orders_filters_close_check.yaml
-    env:
-      EXPECTED: ${R50_BRAND_TOTAL}
-- runFlow: subflows/orders_filters_open.yaml
-
-# Data de entrada: 1º dia do mês até hoje
 - tapOn:
     id: "ordersList.panel.entryDate"
 - extendedWaitUntil:

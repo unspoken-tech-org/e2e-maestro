@@ -1,0 +1,102 @@
+diff --git a/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt b/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
+index 4fc8b83..fe4dfc3 100644
+--- a/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
++++ b/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
+@@ -67,6 +67,15 @@
+ // uses its coordinates lands on a stale row (measured: 0 ms breaks f24_new_order_from_customer_detail).
+ private const val WEB_SCRIPT_SLEEP_MS_DEFAULT = 50L
+ 
++// Text entry: "bulk" hands the whole string to the focused field in one sendKeys call; "char"
++// keeps the historical per-character loop for pages that depend on incremental keystrokes.
++private const val WEB_INPUT_MODE_BULK = "bulk"
++private const val WEB_INPUT_MODE_CHAR = "char"
++
++// A long erase becomes one Ctrl+A + Backspace instead of N backspaces. Below this many characters
++// the per-character path wins, because the shortcut also clears whatever the field already held.
++private const val WEB_ERASE_SELECT_ALL_MIN_CHARS = 10
++
+ class CdpWebDriver(
+     val isStudio: Boolean,
+     private val isHeadless: Boolean = false,
+@@ -94,6 +103,17 @@
+             ?.coerceAtLeast(0L)
+             ?: WEB_SCRIPT_SLEEP_MS_DEFAULT
+ 
++    /** How [inputText] types: [WEB_INPUT_MODE_BULK] (one call) or [WEB_INPUT_MODE_CHAR]. */
++    private val webInputMode: String =
++        System.getProperty("maestro.web.input.mode")?.trim()?.lowercase() ?: WEB_INPUT_MODE_BULK
++
++    /** Fixed pause between keystrokes in "char" mode; 0 keeps the original random 20-100 ms. */
++    private val webInputDelayMs: Long =
++        System.getProperty("maestro.web.input.delay.ms")?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
++
++    /** Whether a long [eraseText] uses Ctrl+A + Backspace; see [WEB_ERASE_SELECT_ALL_MIN_CHARS]. */
++    private val webEraseSelectAll: Boolean = booleanProperty("maestro.web.erase.selectall", true)
++
+     private var webScreenRecorder: WebScreenRecorder? = null
+ 
+     init {
+@@ -331,6 +351,14 @@
+         return Random().nextInt((end + 1) - start) + start
+     }
+ 
++    /** Reads a boolean system property, falling back to [default] for absent/unknown values. */
++    private fun booleanProperty(name: String, default: Boolean): Boolean =
++        when (System.getProperty(name)?.trim()?.lowercase()) {
++            "true", "1", "yes", "on" -> true
++            "false", "0", "no", "off" -> false
++            else -> default
++        }
++
+     override fun close() {
+         injectedArguments = emptyMap()
+         appliedArguments = emptyMap()
+@@ -679,9 +707,22 @@
+                 return@withActiveElement
+             }
+ 
++            // Bulk mode sends the whole string in a single sendKeys call. The old loop paid a
++            // WebDriver round-trip plus a random 20-100 ms pause per character, which dominated
++            // the cost of every text field. "char" mode keeps that path for fields whose behaviour
++            // depends on incremental keystrokes (autocomplete, masks, live validation).
++            if (webInputMode != WEB_INPUT_MODE_CHAR) {
++                element.sendKeys(text)
++                return@withActiveElement
++            }
++
+             for (c in text.toCharArray()) {
+                 element.sendKeys("$c")
+-                sleep(random(20, 100).toLong())
++                if (webInputDelayMs > 0) {
++                    sleep(webInputDelayMs)
++                } else {
++                    sleep(random(20, 100).toLong())
++                }
+             }
+         }
+     }
+@@ -754,9 +795,23 @@
+ 
+     override fun eraseText(charactersToErase: Int) {
+         withActiveElement { element ->
++            if (webEraseSelectAll && charactersToErase >= WEB_ERASE_SELECT_ALL_MIN_CHARS) {
++                // One Ctrl+A + Backspace replaces N backspaces, each with its own 20-50 ms pause.
++                // It rides element.sendKeys — the same channel the backspace loop below uses — so
++                // it keeps hitting Flutter Web's focused text-editing input. Trade-off: the
++                // shortcut clears the whole field, hence the minimum length; below it the loop is
++                // both correct and cheap.
++                element.sendKeys(Keys.chord(Keys.CONTROL, "a"), Keys.BACK_SPACE)
++                return@withActiveElement
++            }
++
+             for (i in 0 until charactersToErase) {
+                 element.sendKeys(Keys.BACK_SPACE)
+-                sleep(random(20, 50).toLong())
++                if (webInputDelayMs > 0) {
++                    sleep(webInputDelayMs)
++                } else {
++                    sleep(random(20, 50).toLong())
++                }
+             }
+         }
+         sleep(100)

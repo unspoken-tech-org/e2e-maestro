@@ -9,37 +9,60 @@ url: http://localhost:3000
     env:
       CUSTOMER_NAME: Rita Lote F
       CUSTOMER_ID: ${RITA_CUSTOMER}
-- assertVisible:
-    id: "customerDetail.newOrderButton"
-- tapOn:
-    id: "customerDetail.newOrderButton"
-# Passo 2 direto, com o cliente da rota carregado (sem passar pela busca do Passo 1)
+# A Ficha carrega a lista de aparelhos em paralelo com o cabeçalho. Com
+# MAESTRO_WEB_JS_SLEEP_MS=0 não existe mais o sleep de 50 ms entre a leitura da hierarquia
+# e o tap: a leitura que alimenta as coordenadas do clique pode pegar o layout antes do
+# reflow da lista (e antes de a transição da rota assentar), o clique cai fora do botão e
+# o Passo 2 nunca aparece. Sincroniza o alvo, espera a animação e repete o par tap+espera.
 - extendedWaitUntil:
     visible:
-      id: "newOrder.deviceStep"
+      id: "customerDetail.newOrderButton"
     timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "customerDetail.newOrderButton"
+      # Passo 2 direto, com o cliente da rota carregado (sem passar pela busca do Passo 1)
+      - extendedWaitUntil:
+          visible:
+            id: "newOrder.deviceStep"
+          timeout: 15000
 - assertVisible:
     text: "Passo 2 — Aparelho de Rita Lote F"
 - assertVisible:
     id: "newOrder.selectedCustomer"
-- assertNotVisible:
-    id: "newOrder.customerSearch"
-# Aparelhos do cliente já listados, sem nova busca
+- extendedWaitUntil:
+    notVisible:
+      id: "newOrder.customerSearch"
+    timeout: 5000
+# Aparelhos do cliente já listados, sem nova busca. A lista do Passo 2 também renderiza
+# progressivamente: espera cada card (não só o primeiro) para não ler estado parcial.
 - extendedWaitUntil:
     visible:
       id: "newOrder.deviceCard.AP-${RITA_DEVICE_A}"
     timeout: 15000
-- assertVisible:
-    id: "newOrder.deviceCard.AP-${RITA_DEVICE_B}"
-- assertVisible:
-    id: "newOrder.deviceCard.AP-${RITA_CLOSED_DEVICE}"
-# Voltar ao Passo 1 é possível e volta para a busca de cliente
-- tapOn:
-    id: "newOrder.backToStep1"
 - extendedWaitUntil:
     visible:
-      id: "newOrder.customerSearch"
-    timeout: 10000
+      id: "newOrder.deviceCard.AP-${RITA_DEVICE_B}"
+    timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.deviceCard.AP-${RITA_CLOSED_DEVICE}"
+    timeout: 15000
+# Voltar ao Passo 1 é possível e volta para a busca de cliente (mesmo par tap+espera com
+# retry: este tap também é calculado a partir de uma leitura da hierarquia).
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "newOrder.backToStep1"
+      - extendedWaitUntil:
+          visible:
+            id: "newOrder.customerSearch"
+          timeout: 10000
 - assertVisible: "Passo 1 — Selecionar ou Cadastrar Cliente"
 - extendedWaitUntil:
     notVisible:

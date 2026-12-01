@@ -19,8 +19,9 @@ url: http://localhost:3000
     timeout: 10000
 - tapOn:
     id: "orderDetails.paymentDialog.cancel"
+# Navegação intermediária para a OS DESCARTADO (sem reload): não há persistência a provar aqui.
 - runFlow:
-    file: subflows/open_order.yaml
+    file: subflows/nav_order.yaml
     env:
       ORDER: "${CARLA_ORDER}"
       ORDER_CODE: "${CARLA_ORDER_CODE}"

@@ -93,6 +93,7 @@ echo "[api] iniciando bootRun em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HO
     DB_DATABASE="$E2E_DB_NAME" \
     DB_USERNAME="$E2E_DB_USER" \
     DB_PASSWORD="$E2E_DB_PASSWORD" \
+    CORS_ALLOWED_ORIGINS="http://localhost:${E2E_WEB_PORT},http://127.0.0.1:${E2E_WEB_PORT},http://localhost:3000,http://127.0.0.1:3000" \
     ./gradlew :apps:api:bootRun --no-daemon --console=plain
 ) >>"$LOG_FILE" 2>&1 &
 

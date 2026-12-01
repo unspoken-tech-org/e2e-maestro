@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Massa do lote F (Home, listagens e busca) da Etapa 5c — §5.1 do PLANO_E2E_MAESTRO.md.
 # Rodar depois de `db-reset.sh && db-seed.sh` com a API da onda no ar.
-# Ids vão para .runs/scenario-lote_f.env:
+# Ids vão para $RUNS_DIR/scenario-lote_f.env:
 #   Rita Lote F    -> 2 revisões abertas + 1 revisão encerrada (R49). A base (03_devices.sql)
 #                     também tem 1 revisão aberta, então R49_OPEN_REVISIONS é contado no fim.
 #   Sofia Lote F   -> 7 OS com tipo/marca exclusivos ("Lote F Tipo"/"Lote F Marca") cobrindo
@@ -10,16 +10,18 @@
 #                     filtros da listagem (R50 / D-2). Os 7 incluem a OS de origem da revisão.
 #   Tiago Lote F   -> 2 OS com AP-, OS-, etiqueta e S/N conhecidos (R51); a segunda tem
 #                     etiqueta/S/N sem similaridade com a primeira para a busca ser única.
+#   Ursula Lote F  -> cliente sem aparelho (D-15: selo "Sem aparelhos").
 #   Vanessa Lote F -> 15 OS (entrada de 1 a 15 dias atrás) para o scroll infinito de 12 e o
 #                     rodapé "Fim da lista · 15 OS"; a mais antiga fica ENTREGUE (R52/A32).
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
 api() { bash "$S/api.sh" "$@"; }
 sql() { bash "$S/sql.sh" "$@" >/dev/null; }
 sqlq() { bash "$S/sql.sh" "$1" | grep -Eo '^ *[0-9]+' | tr -d ' ' | head -1; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 
-out="$S/../.runs/scenario-lote_f.env"
+out="$RUNS_DIR/scenario-lote_f.env"
 : >"$out"
 
 customer() { # nome telefone [cpf]
@@ -94,6 +96,12 @@ close_dates "$RITA_CLOSED_ORDER" 70 65
 printf 'RITA_CUSTOMER=%s\nRITA_DEVICE_A=%s\nRITA_ORDER_A=%s\nRITA_DEVICE_B=%s\nRITA_ORDER_B=%s\nRITA_CLOSED_DEVICE=%s\nRITA_CLOSED_ORDER=%s\n' \
   "$RITA_CUSTOMER" "$RITA_DEVICE_A" "$RITA_ORDER_A" "$RITA_DEVICE_B" "$RITA_ORDER_B" \
   "$RITA_CLOSED_DEVICE" "$RITA_CLOSED_ORDER" >>"$out"
+
+# D-15 — selos do card de clientes: Rita tem 3 aparelhos, 2 OS abertas e última
+# visita na entrada da revisão A (há 10 dias); Ursula não tem aparelho.
+URSULA_CUSTOMER=$(customer "Ursula Lote F" 11955550009)
+printf 'URSULA_CUSTOMER=%s\nRITA_LAST_VISIT=%s\n' "$URSULA_CUSTOMER" \
+  "$(python3 -c 'import datetime as d;print((d.date.today()-d.timedelta(days=10)).strftime("%d/%m/%Y"))')" >>"$out"
 
 # ---------------------------------------------------------------------------
 # R50 — Paridade de filtros (D-2) com tipo/marca exclusivos do lote.

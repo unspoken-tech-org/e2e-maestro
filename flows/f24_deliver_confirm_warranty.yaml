@@ -24,8 +24,9 @@ url: http://localhost:3000
 - assertVisible: ".*Garantia: 90 dias · válida até.*"
 
 # R24: OS sem garantia mostra mensagem específica no modal
+# Navegação intermediária para outra OS (sem reload): não há verificação de persistência aqui.
 - runFlow:
-    file: subflows/open_order.yaml
+    file: subflows/nav_order.yaml
     env:
       ORDER: "${MARIA_ORDER}"
       ORDER_CODE: "${MARIA_ORDER_CODE}"

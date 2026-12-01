@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Massa do lote D (OS encerrada) da Etapa 5c — §5.1 do PLANO_E2E_MAESTRO.md.
 # Rodar depois de `db-reset.sh && db-seed.sh` com a API da onda no ar.
-# Ids vão para .runs/scenario-lote_d.env:
+# Ids vão para $RUNS_DIR/scenario-lote_d.env:
 #   Ana Lote D     -> OS ENTREGUE agora, garantia 90d (R30 só leitura, R31 sugere revisão, R33 pagamento, R34 contatos)
 #   Bruno Lote D   -> OS ENTREGUE há 200d, garantia 90d vencida (R31: nova OS cobrável)
 #   Carla Lote D   -> OS DESCARTADO (R32 sem "Abrir nova OS", R33 pagamento bloqueado)
@@ -10,13 +10,16 @@
 #   Flavia Lote D  -> OS EM_ANDAMENTO 30d, encerrada ENTREGUE agora (R37/R38)
 #   Gabriel Lote D -> OS PRONTO, encerrada DESCARTADO agora (R39)
 #   Helena Lote D  -> OS ENTREGUE agora + OS posterior aberta no mesmo aparelho (R40)
+#   Iara Lote D    -> OS ENTREGUE agora com valor do serviço R$ 150,00 (R33: lançar pagamento)
+#   Joana Lote D   -> OS EM_ANDAMENTO, garantia 90d (R22: contato com status ENTREGUE)
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
 api() { bash "$S/api.sh" "$@"; }
 sql() { bash "$S/sql.sh" "$@" >/dev/null; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 
-out="$S/../.runs/scenario-lote_d.env"
+out="$RUNS_DIR/scenario-lote_d.env"
 : >"$out"
 
 add() { # prefixo nome telefone modelo status_intermediario status_final warranty
@@ -52,16 +55,22 @@ add HELENA  "Helena Lote D"  11977770008 "Moto G80" EM_ANDAMENTO ENTREGUE    90
 next=$(api POST /v1/service-orders "{\"customerDeviceId\":$LAST_DEVICE,\"problem\":\"Voltou\",\"warrantyDays\":90,\"technicianId\":1}" | jget 'd["id"]')
 printf 'HELENA_NEXT_ORDER=%s\n' "$next" >>"$out"
 
+# R33 (lado permitido): pagamento real em OS ENTREGUE exige valor do serviço definido.
+add IARA    "Iara Lote D"    11977770012 "Moto E20" EM_ANDAMENTO ENTREGUE    90
+sql "update devices set service_value = 150.00 where id = $LAST_ORDER"
+# R22 via contato: registrar contato com status ENTREGUE abre o modal de garantia.
+add JOANA   "Joana Lote D"   11977770013 "Moto E30" EM_ANDAMENTO -           90
+
 # R41 (API) — desfazer encerramento após a janela de 4h deve responder
-# 409 service-order.undo-close.expired.
+# 409 service-order.undo-window-expired (literal da API desde 6117339).
 add RONALDO "Ronaldo Lote D" 11977770009 "Moto G90" EM_ANDAMENTO ENTREGUE 90
 sql "update devices set departure_date = now() - interval '5 hours', closed_at = now() - interval '5 hours' where id = $LAST_ORDER"
-code=$(curl -s -o "$S/../.runs/scenario-api-body" -w '%{http_code}' -X POST \
-  "http://127.0.0.1:8085/v1/service-orders/$LAST_ORDER/undo-close" \
-  -H "Authorization: Bearer $(cat "$S/../.runs/scenario-api-token")" -H 'Content-Type: application/json')
-error=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("code",""))' "$S/../.runs/scenario-api-body")
-if [[ "$code" != "409" || "$error" != *"undo-close.expired"* ]]; then
-  echo "[lote D] R41: esperado 409 service-order.undo-close.expired, recebido HTTP $code ($error)" >&2
+code=$(curl -s -o "$RUNS_DIR/scenario-api-body" -w '%{http_code}' -X POST \
+  "http://127.0.0.1:${E2E_API_PORT}/v1/service-orders/$LAST_ORDER/undo-close" \
+  -H "Authorization: Bearer $(cat "$RUNS_DIR/scenario-api-token")" -H 'Content-Type: application/json')
+error=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("code",""))' "$RUNS_DIR/scenario-api-body")
+if [[ "$code" != "409" || "$error" != *"undo-window-expired"* ]]; then
+  echo "[lote D] R41: esperado 409 service-order.undo-window-expired, recebido HTTP $code ($error)" >&2
   exit 1
 fi
 printf 'R41_API_409=OK\n' >>"$out"

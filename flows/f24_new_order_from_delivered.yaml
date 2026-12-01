@@ -12,18 +12,28 @@ url: http://localhost:3000
 - assertVisible: ".*Garantia ativa até.*"
 - tapOn:
     id: "orderDetails.openNewOrder"
+# A13: a Nova OS abre no Passo 2 com o aparelho da OS de origem já sugerido;
+# "Continuar com aparelho" avança para o Passo 3 com a revisão pré-marcada.
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.selectDevice.AP-${ANA_DEVICE}"
+    timeout: 15000
+- assertVisible: "Passo 2 — Aparelho de Ana Lote D"
+- assertVisible: "Continuar com aparelho"
+- tapOn:
+    id: "newOrder.selectDevice.AP-${ANA_DEVICE}"
 - extendedWaitUntil:
     visible:
       id: "newOrder.problemInput"
     timeout: 15000
 - assertVisible: "Nova Ordem de Serviço"
-- assertVisible: ".*AP-${ANA_DEVICE}.*"
 - assertVisible:
     id: "newOrder.revisionSwitch"
 - assertVisible:
     id: "newOrder.inspectionFeeBlockedInput"
+# Navegação intermediária para a 2ª OS (sem reload): não há verificação de persistência aqui.
 - runFlow:
-    file: subflows/open_order.yaml
+    file: subflows/nav_order.yaml
     env:
       ORDER: "${BRUNO_ORDER}"
       ORDER_CODE: "${BRUNO_ORDER_CODE}"
@@ -33,9 +43,14 @@ url: http://localhost:3000
     id: "orderDetails.openNewOrder"
 - extendedWaitUntil:
     visible:
+      id: "newOrder.selectDevice.AP-${BRUNO_DEVICE}"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.selectDevice.AP-${BRUNO_DEVICE}"
+- extendedWaitUntil:
+    visible:
       id: "newOrder.problemInput"
     timeout: 15000
-- assertVisible: ".*AP-${BRUNO_DEVICE}.*"
 - assertVisible:
     id: "newOrder.revisionSwitch"
 - assertVisible:

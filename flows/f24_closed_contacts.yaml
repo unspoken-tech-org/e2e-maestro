@@ -18,8 +18,9 @@ url: http://localhost:3000
     direction: DOWN
 - assertNotVisible:
     id: "orderDetails.addContact"
+# Navegação intermediária para a OS de controle (sem reload): não há persistência a provar aqui.
 - runFlow:
-    file: subflows/open_order.yaml
+    file: subflows/nav_order.yaml
     env:
       ORDER: "${EDU_ORDER}"
       ORDER_CODE: "${EDU_ORDER_CODE}"

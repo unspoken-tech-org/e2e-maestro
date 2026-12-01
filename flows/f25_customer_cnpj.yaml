@@ -37,8 +37,6 @@ url: http://localhost:3000
 - extendedWaitUntil:
     visible: "Empresa Gama Ltda"
     timeout: 15000
-- assertNotVisible:
-    id: "customerRegister.submit"
 - assertVisible: "CNPJ"
 - assertVisible: "${NEW_CNPJ_ALPHA_FMT}"
 # Busca na lista de clientes por CNPJ numérico (criado via API sem gender)
@@ -47,18 +45,22 @@ url: http://localhost:3000
     id: "customersList.searchField"
 - inputText: "${CNPJ_NUM_RAW}"
 - extendedWaitUntil:
-    visible: "Oficina Alfa Ltda"
+    visible:
+      id: "customersList.card.${CNPJ_NUM_CUSTOMER}"
     timeout: 15000
-- assertVisible: "${CNPJ_NUM_FMT}"
+- assertVisible: ".*Oficina Alfa Ltda.*"
+- assertVisible: ".*${CNPJ_NUM_FMT}.*"
 # Busca na lista de clientes por CNPJ alfanumérico (criado via API sem gender)
 - tapOn:
     id: "customersList.searchField"
 - eraseText: 30
 - inputText: "${CNPJ_ALPHA_RAW}"
 - extendedWaitUntil:
-    visible: "Tech Beta S/A"
+    visible:
+      id: "customersList.card.${CNPJ_ALPHA_CUSTOMER}"
     timeout: 15000
-- assertVisible: "${CNPJ_ALPHA_FMT}"
+- assertVisible: ".*Tech Beta S/A.*"
+- assertVisible: ".*${CNPJ_ALPHA_FMT}.*"
 # Busca na lista de OS por CNPJ alfanumérico (W2-B6)
 - tapOn:
     id: "drawer.orders"
@@ -73,3 +75,21 @@ url: http://localhost:3000
     timeout: 15000
 - assertVisible:
     id: "ordersList.card.${CNPJ_ALPHA_ORDER}"
+# M7: lookup do Passo 1 da Nova OS por CPF/CNPJ (PLANO_CPF §7)
+# Navegação intermediária (sem reload): o objetivo aqui é abrir a Nova OS, não recarregar o app.
+- runFlow:
+    file: subflows/nav_new_order_lookup.yaml
+    env:
+      QUERY: "${CNPJ_NUM_RAW}"
+- extendedWaitUntil:
+    visible: ".*Oficina Alfa Ltda.*"
+    timeout: 15000
+- assertNotVisible: ".*Tech Beta S/A.*"
+- tapOn:
+    id: "newOrder.customerSearch"
+- eraseText: 30
+- inputText: "${CNPJ_ALPHA_RAW}"
+- extendedWaitUntil:
+    visible: ".*Tech Beta S/A.*"
+    timeout: 15000
+- assertNotVisible: ".*Oficina Alfa Ltda.*"

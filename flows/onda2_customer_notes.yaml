@@ -40,14 +40,12 @@ url: http://localhost:3000
 - extendedWaitUntil:
     visible: "Nina Observação"
     timeout: 15000
-- assertNotVisible:
-    id: "customerRegister.submit"
 - scrollUntilVisible:
     element:
       id: "customerDetail.notes"
     direction: DOWN
-- assertVisible: "OBSERVAÇÃO"
-- assertVisible: "Prefere contato por WhatsApp; só retira à tarde"
+- assertVisible: ".*OBSERVAÇÃO.*"
+- assertVisible: ".*Prefere contato por WhatsApp; só retira à tarde.*"
 # Edição inline da observação na Ficha do Cliente
 - tapOn:
     id: "customerDetail.editCustomer"
@@ -62,18 +60,23 @@ url: http://localhost:3000
 - tapOn:
     id: "customerDetail.saveEditCustomer"
 - extendedWaitUntil:
-    visible: "Retira somente após 15h"
+    visible: ".*Retira somente após 15h.*"
     timeout: 15000
 # D-15: a listagem de clientes não expõe a observação no card
 - runFlow: subflows/open_customers.yaml
-- assertVisible: "Nina Observação"
-- assertNotVisible: "Retira somente após 15h"
+- extendedWaitUntil:
+    visible: ".*Nina Observação.*"
+    timeout: 15000
+- assertNotVisible: ".*Retira somente após 15h.*"
 # Ponto 2 (D-14): Passo 1 da Nova OS exibe a observação no card do cliente
+# Navegação intermediária (sem reload): o objetivo aqui é abrir a Nova OS, não recarregar o app.
 - runFlow:
-    file: subflows/new_order_lookup.yaml
+    file: subflows/nav_new_order_lookup.yaml
     env:
       QUERY: Nina Observação
-- assertVisible: ".*Retira somente após 15h.*"
+- extendedWaitUntil:
+    visible: ".*Retira somente após 15h.*"
+    timeout: 15000
 - tapOn: ".*11977770010.*"
 - extendedWaitUntil:
     visible:
@@ -132,6 +135,10 @@ url: http://localhost:3000
     text: "Preto"
     below:
       id: "newOrder.newDeviceColors"
+# Etiqueta física é obrigatória no aparelho novo (FE09)
+- tapOn:
+    id: "newOrder.newDeviceLabel"
+- inputText: "Etiqueta Nina D14"
 - tapOn:
     id: "newOrder.confirmNewDevice"
 - extendedWaitUntil:

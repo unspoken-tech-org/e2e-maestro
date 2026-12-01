@@ -1,0 +1,225 @@
+diff --git a/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt b/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
+--- a/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
++++ b/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
+@@ -76,6 +76,19 @@ private const val WEB_INPUT_MODE_CHAR = "char"
+ // the per-character path wins, because the shortcut also clears whatever the field already held.
+ private const val WEB_ERASE_SELECT_ALL_MIN_CHARS = 10
+ 
++// Duration of the synthetic pointer move that precedes every tap. Upstream uses 400 ms; nothing
++// in the click depends on the cursor travelling slowly, so 50 ms keeps hover/enter events firing
++// while cutting the fixed cost of each tap. 0 is accepted (instant move).
++private const val WEB_POINTER_MOVE_MS_DEFAULT = 50L
++
++// Pause between two hierarchy reads while waiting for the page to settle. Upstream sleeps 200 ms
++// between reads; polling faster returns as soon as two consecutive reads agree.
++private const val WEB_SETTLE_POLL_MS_DEFAULT = 50L
++
++// Total settle budget when the command does not give one. It matches upstream's implicit
++// budget (10 reads x 200 ms), so a faster poll returns sooner but never gives up earlier.
++private const val WEB_SETTLE_DEFAULT_TIMEOUT_MS = 2000
++
+ class CdpWebDriver(
+     val isStudio: Boolean,
+     private val isHeadless: Boolean = false,
+@@ -114,6 +127,32 @@ class CdpWebDriver(
+     /** Whether a long [eraseText] uses Ctrl+A + Backspace; see [WEB_ERASE_SELECT_ALL_MIN_CHARS]. */
+     private val webEraseSelectAll: Boolean = booleanProperty("maestro.web.erase.selectall", true)
+ 
++    /** Duration of the pointer move before a tap; see [WEB_POINTER_MOVE_MS_DEFAULT]. */
++    private val webPointerMoveMs: Long =
++        System.getProperty("maestro.web.pointer.move.ms")?.trim()?.toLongOrNull()
++            ?.coerceAtLeast(0L)
++            ?: WEB_POINTER_MOVE_MS_DEFAULT
++
++    /** Pause between hierarchy reads in [waitForAppToSettle]; see [WEB_SETTLE_POLL_MS_DEFAULT]. */
++    private val webSettlePollMs: Long =
++        System.getProperty("maestro.web.settle.poll.ms")?.trim()?.toLongOrNull()
++            ?.coerceAtLeast(0L)
++            ?: WEB_SETTLE_POLL_MS_DEFAULT
++
++    /**
++     * CDP target that [executeJS] last resolved. Resolving it costs an HTTP `/json` listing plus a
++     * Selenium `windowHandle` round-trip, and the answer only changes when the tab Selenium drives
++     * changes. It is dropped wherever that can happen ([launchApp], [openLink], a window switch in
++     * [detectWindowChange], [close]) and on any failed evaluation, which then retries once against
++     * a freshly listed target — so a stale entry costs one extra round-trip, never a wrong answer.
++     */
++    @Volatile
++    private var cachedTarget: CdpTarget? = null
++
++    /** `window.innerHeight` as read by [scrollToPoint]; dropped together with [cachedTarget]. */
++    @Volatile
++    private var cachedWindowHeight: Int? = null
++
+     private var webScreenRecorder: WebScreenRecorder? = null
+ 
+     init {
+@@ -233,11 +272,26 @@ class CdpWebDriver(
+         )
+     }
+ 
++    /** Forgets [cachedTarget] and [cachedWindowHeight]; the next read resolves both again. */
++    private fun invalidateCdpCaches() {
++        cachedTarget = null
++        cachedWindowHeight = null
++    }
++
+     private fun executeJS(js: String): Any? {
+         return runBlocking {
+-            repeat(JS_EXECUTION_MAX_ATTEMPTS) { attempt ->
++            var attempt = 0
++            var staleTargetRetried = false
++            while (attempt < JS_EXECUTION_MAX_ATTEMPTS) {
++                var usedCachedTarget = false
+                 try {
+-                    val target = currentTarget()
++                    val cached = cachedTarget
++                    val target = if (cached != null) {
++                        usedCachedTarget = true
++                        cached
++                    } else {
++                        currentTarget().also { cachedTarget = it }
++                    }
+ 
+                     applyInjectedArgumentsIfChanged(target)
+ 
+@@ -275,14 +329,27 @@ class CdpWebDriver(
+                     if (resultStr.isBlank()) return@runBlocking null
+ 
+                     // Convert from string to Map<String, Any> if needed
+-                    return@runBlocking jacksonObjectMapper().readValue(resultStr, Any::class.java)
++                    return@runBlocking OBJECT_MAPPER.readValue(resultStr, Any::class.java)
+                 } catch (e: Exception) {
++                    // Whatever failed, the cached target may be the reason: drop it so every
++                    // further attempt starts from a freshly listed one.
++                    invalidateCdpCaches()
++
++                    // A failure on a cached target gets one immediate retry that does not count
++                    // as an attempt: the tab may simply have gone away since it was cached.
++                    if (usedCachedTarget && !staleTargetRetried) {
++                        staleTargetRetried = true
++                        LOGGER.warn("JS failed on the cached CDP target, retrying once with a fresh target", e)
++                        continue
++                    }
++
+                     // The page can navigate or reload out from under us (e.g. right after
+                     // launchApp/clearState), invalidating the CDP target mid-evaluation. Wait
+                     // briefly for it to settle and retry against a freshly listed target.
+                     if (isRetryableJsError(e) && attempt < JS_EXECUTION_MAX_ATTEMPTS - 1) {
+                         LOGGER.warn("Transient error executing JS, retrying (attempt ${attempt + 1})", e)
+                         Thread.sleep(JS_EXECUTION_RETRY_DELAY_MS)
++                        attempt++
+                     } else {
+                         LOGGER.error("Failed to execute JS", e)
+                         return@runBlocking null
+@@ -329,7 +396,9 @@ class CdpWebDriver(
+ 
+     private fun scrollToPoint(point: Point): Long {
+         ensureOpen()
+-        val windowHeight = executeJS("window.innerHeight") as Int
++        // The viewport height only changes with the tab or window, where the cache is dropped.
++        val windowHeight = cachedWindowHeight
++            ?: (executeJS("window.innerHeight") as Int).also { cachedWindowHeight = it }
+ 
+         if (point.y >= 0 && point.y.toLong() <= windowHeight) return 0L
+ 
+@@ -362,6 +431,7 @@ class CdpWebDriver(
+     override fun close() {
+         injectedArguments = emptyMap()
+         appliedArguments = emptyMap()
++        invalidateCdpCaches()
+ 
+         try {
+             seleniumDriver?.quit()
+@@ -393,6 +463,7 @@ class CdpWebDriver(
+         launchArguments: Map<String, Any>,
+     ) {
+         injectedArguments = injectedArguments + launchArguments
++        invalidateCdpCaches()
+ 
+         val driver = ensureOpen()
+         val timeouts = driver.manage().timeouts()
+@@ -511,6 +582,9 @@ class CdpWebDriver(
+             val newHandles = driver.windowHandles - lastSeenWindowHandles
+             lastSeenWindowHandles = driver.windowHandles
+ 
++            // A window opened or closed: the tab Selenium drives may no longer be the cached one.
++            invalidateCdpCaches()
++
+             if (newHandles.isNotEmpty()) {
+                 val newHandle = newHandles.first()
+                 LOGGER.info("Detected a window change, switching to new window handle $newHandle")
+@@ -577,7 +651,7 @@ class CdpWebDriver(
+         val actions = Sequence(mouse, 1)
+             .addAction(
+                 mouse.createPointerMove(
+-                    Duration.ofMillis(400),
++                    Duration.ofMillis(webPointerMoveMs),
+                     PointerInput.Origin.viewport(),
+                     point.x,
+                     point.y - pixelsScrolled.toInt()
+@@ -729,6 +803,7 @@ class CdpWebDriver(
+ 
+     override fun openLink(link: String, appId: String?, autoVerify: Boolean, browser: Boolean) {
+         val driver = ensureOpen()
++        invalidateCdpCaches()
+ 
+         driver.get(if (link.startsWith("http")) link else "https://$link")
+     }
+@@ -831,7 +906,15 @@ class CdpWebDriver(
+     }
+ 
+     override fun waitForAppToSettle(initialHierarchy: ViewHierarchy?, appId: String?, timeoutMs: Int?): ViewHierarchy {
+-        return ScreenshotUtils.waitForAppToSettle(initialHierarchy, this)
++        // Upstream drops timeoutMs here and always reads 10 times, 200 ms apart. The command's own
++        // budget is honoured instead (or upstream's implicit 2 s when it gives none), polled every
++        // maestro.web.settle.poll.ms, so a page that is already still returns after two reads.
++        return ScreenshotUtils.waitForAppToSettle(
++            initialHierarchy,
++            this,
++            timeoutMs ?: WEB_SETTLE_DEFAULT_TIMEOUT_MS,
++            pollMs = webSettlePollMs,
++        )
+     }
+ 
+     override fun waitUntilScreenIsStatic(timeoutMs: Long): Boolean {
+@@ -1035,6 +1118,9 @@ class CdpWebDriver(
+             listOf("chrome://", "chrome-untrusted://", "chrome-extension://", "devtools://")
+ 
+         private val LOGGER = LoggerFactory.getLogger(CdpWebDriver::class.java)
++
++        // ObjectMapper is thread-safe once configured; building one per executeJS was pure waste.
++        private val OBJECT_MAPPER = jacksonObjectMapper()
+     }
+ }
+ 
+diff --git a/maestro-client/src/main/java/maestro/utils/ScreenshotUtils.kt b/maestro-client/src/main/java/maestro/utils/ScreenshotUtils.kt
+--- a/maestro-client/src/main/java/maestro/utils/ScreenshotUtils.kt
++++ b/maestro-client/src/main/java/maestro/utils/ScreenshotUtils.kt
+@@ -38,7 +38,11 @@ class ScreenshotUtils {
+         fun waitForAppToSettle(
+             initialHierarchy: ViewHierarchy?,
+             driver: Driver,
+-            timeoutMs: Int? = null
++            timeoutMs: Int? = null,
++            // Pause between reads in the timeoutMs branch. null keeps upstream behaviour (reads
++            // back to back) for every driver that does not opt in; the web driver passes
++            // maestro.web.settle.poll.ms. The pause never runs past the deadline.
++            pollMs: Long? = null,
+         ): ViewHierarchy {
+             var latestHierarchy: ViewHierarchy
+             if (timeoutMs != null) {
+@@ -53,6 +57,13 @@ class ScreenshotUtils {
+                         }
+                     }
+                     latestHierarchy = hierarchyAfter
++
++                    if (pollMs != null && pollMs > 0) {
++                        val remaining = endTime - System.currentTimeMillis()
++                        if (remaining > 0) {
++                            MaestroTimer.sleep(MaestroTimer.Reason.WAIT_TO_SETTLE, minOf(pollMs, remaining))
++                        }
++                    }
+                 } while (System.currentTimeMillis() < endTime)
+             } else {
+                 latestHierarchy = initialHierarchy ?: viewHierarchy(driver)

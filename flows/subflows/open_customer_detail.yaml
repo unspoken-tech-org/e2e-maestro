@@ -11,8 +11,11 @@ url: http://localhost:3000
     visible:
       id: "customersList.card.${CUSTOMER_ID}"
     timeout: 15000
-- tapOn:
-    id: "customersList.card.${CUSTOMER_ID}"
-- extendedWaitUntil:
-    visible: "Aparelhos do Cliente"
-    timeout: 15000
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "customersList.card.${CUSTOMER_ID}"
+      - extendedWaitUntil:
+          visible: "Aparelhos do Cliente"
+          timeout: 6000

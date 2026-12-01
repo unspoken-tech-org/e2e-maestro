@@ -1,0 +1,18 @@
+url: http://localhost:3000
+---
+# Subflow: abre os Detalhes de OUTRA OS dentro do mesmo flow, SEM relançar o app.
+# Volta à Home por hash (`#/` não recarrega o bundle Dart/Flutter) e entra pela rota da OS,
+# o que garante uma navegação real mesmo quando outra OS já estava aberta.
+# Use para navegação intermediária entre telas/cenários; para provar persistência
+# pós-reload continue usando `open_order.yaml` (boot_home + launchApp).
+# Env: ORDER (id numérico da OS)
+- openLink: "http://localhost:3000/#/home"
+- extendedWaitUntil:
+    visible:
+      id: "home.newOrder"
+    timeout: 15000
+- openLink: "http://localhost:3000/#/service-orders/${ORDER}"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status(Locked)?"
+    timeout: 15000

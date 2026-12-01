@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Massa do lote B (Detalhes da OS: revisão e cobrança) da Etapa 5c — §5.1 do PLANO_E2E_MAESTRO.md.
 # Rodar depois de `db-seed.sh --reset` com a API da onda no ar. Cada caso tem um aparelho com uma
-# OS de origem ENTREGUE e uma 2ª OS aberta; ids vão para .runs/scenario-lote_b.env.
+# OS de origem ENTREGUE e uma 2ª OS aberta; ids vão para $RUNS_DIR/scenario-lote_b.env.
 #   Helena Lote B -> 2ª OS cobrável com pagamento (R17: marcar revisão -> 409 has-payments)
 #   Igor Lote B   -> 2ª OS aberta como revisão (R18: saldo R$ 0,00 e pagamento desabilitado)
 #   Julia Lote B  -> 2ª OS aberta como revisão (R19: desmarcar com confirmação, mantém origem)
 #   Kaio Lote B   -> origem ENTREGUE há 200 dias, 2ª OS cobrável (R20: marcar depois, garantia vencida)
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
 api() { bash "$S/api.sh" "$@"; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 
-out="$S/../.runs/scenario-lote_b.env"
+out="$RUNS_DIR/scenario-lote_b.env"
 : >"$out"
 
 add_case() { # prefixo nome telefone modelo revisao(true|false) [dias_atras] [pagamento]

@@ -3,13 +3,23 @@
 #
 # Amortiza JVM + inicialização do browser entre os flows do grupo, mantendo:
 #   - a mesma interface do runner por grupo (grupo, cenário, flows);
-#   - o mesmo TSV de resultados (.runs/grupos-<grupo>.tsv);
+#   - o mesmo TSV de resultados ($RUNS_DIR/grupos-<grupo>.tsv, com RUNS_DIR vindo do lib.sh
+#     — respeita E2E_RUNS_DIR para isolar workers);
 #   - status e duração por flow (commands.json é a métrica canônica).
 #
 # Uso: bash e2e-maestro/scripts/run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>
 # Ex.: bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml happy_device_details.yaml
 set -uo pipefail
 E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Estado/logs por execução vêm de lib.sh (respeita E2E_RUNS_DIR, inclusive do .env)
+# sem ligar `set -e` aqui: este runner precisa continuar após um lote que falha
+# para ainda gravar o TSV de resultados.
+RUNS_DIR="$(bash -c 'source "$1" >/dev/null; printf "%s" "$RUNS_DIR"' _ "$E2E_ROOT/scripts/lib.sh")"
+if [[ -z "$RUNS_DIR" ]]; then
+  echo "[run-flows] ERRO: não foi possível resolver RUNS_DIR via $E2E_ROOT/scripts/lib.sh." >&2
+  exit 1
+fi
 
 if [[ $# -lt 3 ]]; then
   echo "Uso: bash e2e-maestro/scripts/run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>" >&2
@@ -19,7 +29,7 @@ fi
 GROUP=$1; shift
 SCEN=$1; shift
 
-RESULTS="$E2E_ROOT/.runs/grupos-${GROUP}.tsv"
+RESULTS="$RUNS_DIR/grupos-${GROUP}.tsv"
 : >"$RESULTS"
 
 echo "### GRUPO $GROUP — cenário: $SCEN (batch)"
@@ -47,9 +57,9 @@ for flow in "$@"; do
 done
 
 TS=$(date +%Y%m%d-%H%M%S)
-MAESTRO_OUT="$E2E_ROOT/.runs/maestro-out"
+MAESTRO_OUT="$RUNS_DIR/maestro-out"
 mkdir -p "$MAESTRO_OUT"
-LOG="$E2E_ROOT/.runs/batch-${GROUP}-${TS}.log"
+LOG="$RUNS_DIR/batch-${GROUP}-${TS}.log"
 BEFORE=$(mktemp)
 AFTER=$(mktemp)
 find "$MAESTRO_OUT" -mindepth 1 -maxdepth 1 -type d -printf '%p\n' 2>/dev/null | sort >"$BEFORE"
@@ -69,15 +79,15 @@ fi
 RUN_DIR="${RUN_DIR%/}"
 
 # Status vem do stdout do Maestro; duração canônica vem do commands.json de cada flow.
-python3 - "$RUN_DIR" "$LOG" "${NAMES[@]}" <<'PY' | tee -a "$RESULTS"
+python3 - "$RUN_DIR" "$LOG" "$rc" "${NAMES[@]}" <<'PY' | tee -a "$RESULTS"
 import glob
 import json
 import os
 import re
 import sys
 
-outdir, log_path = sys.argv[1], sys.argv[2]
-names = sys.argv[3:]
+outdir, log_path, maestro_rc = sys.argv[1], sys.argv[2], int(sys.argv[3])
+names = sys.argv[4:]
 # [Passed] flow (12s)  |  [Failed] flow (21s) (mensagem do erro)
 status_re = re.compile(r'^\[(Passed|Failed)\]\s+(.+?)\s+\(([\d.]+s)\)')
 
@@ -121,7 +131,7 @@ for name in names:
     total_ms, failed = commands_ms(name)
     status = log_status.get(name)
     if status is None and total_ms is not None:
-        status = "VERMELHO" if failed else "VERDE"
+        status = "VERDE" if maestro_rc == 0 else ("VERMELHO" if failed else "VERDE")
     if status is None:
         status = "SEM_RESULTADO"
     if total_ms is not None:
