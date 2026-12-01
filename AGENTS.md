@@ -64,6 +64,9 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # Lote numa única invocação do Maestro (amortiza JVM/browser; grava .runs/grupos-<grupo>.tsv):
 # bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml happy_device_details.yaml
 # Uso: run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>
+# H0 opt-in (driver Web 100->50 ms por executeJS; ~26% mais rápido na suíte):
+# bash e2e-maestro/scripts/maestro-h0.sh
+# MAESTRO_BIN=e2e-maestro/.runs/maestro-h0/bin/maestro bash e2e-maestro/scripts/run-flows.sh ...
 
 # Se falhar, faça triagem enxuta em 1 comando (Maestro FAILED + HTTP >=400 + api.log por rid=):
 # bash e2e-maestro/scripts/triage.sh

@@ -80,11 +80,13 @@ if [[ ! "$VIEWPORT" =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]]; then
 fi
 
 export PATH="$HOME/.maestro/bin:$PATH"
+# H0 opt-in: MAESTRO_BIN aponta para uma cópia patchada (scripts/maestro-h0.sh).
+MAESTRO_BIN="${MAESTRO_BIN:-$HOME/.maestro/bin/maestro}"
 MAESTRO_OUT="$RUNS_DIR/maestro-out"
 mkdir -p "$MAESTRO_OUT"
 date -u +"%Y-%m-%dT%H:%M:%SZ" > "$RUNS_DIR/last-run.ts"
 
-CMD=(maestro test --no-ansi --test-output-dir "$MAESTRO_OUT")
+CMD=("$MAESTRO_BIN" test --no-ansi --test-output-dir "$MAESTRO_OUT")
 if [[ $HEADED -eq 0 ]]; then
   CMD+=(--headless --screen-size "$VIEWPORT")
 fi
