@@ -69,7 +69,14 @@ url: http://localhost:3000
     text: "Preto"
     below:
       id: "newOrder.newDeviceColors"
-# Etiqueta física é obrigatória no aparelho novo (FE09)
+# Identificação é opcional no aparelho novo: fica escondida atrás de
+# "Adicionar identificação" (só obrigatória em clone ou aparelho igual).
+- tapOn:
+    id: "newOrder.addDeviceLabel"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceLabel"
+    timeout: 5000
 - tapOn:
     id: "newOrder.newDeviceLabel"
 - inputText: "Etiqueta Gabi 502"
