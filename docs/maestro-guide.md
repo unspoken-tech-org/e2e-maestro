@@ -80,6 +80,15 @@ A primeira carga do `flutter run -d web-server` (DDC) + auto-login leva alguns s
   ```
 - Subflows em `e2e-maestro/flows/subflows/` também precisam do cabeçalho `url: http://localhost:3000` seguido de `---`, e são invocados com `- runFlow: subflows/<arquivo>.yaml`.
 
+### 3.6. Atalhos `wa.me` no Flutter Web
+O `url_launcher_web` abre `LaunchMode.externalApplication` com
+`window.open(url, '')`, ou seja, na **mesma aba** do Chromium headless. Um flow
+que toque no atalho de WhatsApp (`customerDetail.whatsapp.*` /
+`orderDetails.whatsapp.*`) troca a página que o Maestro está inspecionando pelo
+WhatsApp e perde o app. Valide a existência do atalho por `id:` e, para o modal
+de contato, use "Adicionar Contato" (o registro assistido usa os mesmos padrões:
+Mensagem, telefone principal e data atual). Exemplo: `f26_whatsapp_registro_assistido.yaml`.
+
 ---
 
 ## 4. Depuração de Falhas (Triagem Enxuta: UI, Rede, Backend e Console)

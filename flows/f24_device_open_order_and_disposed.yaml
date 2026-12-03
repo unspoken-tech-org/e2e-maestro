@@ -18,13 +18,16 @@ url: http://localhost:3000
 - assertVisible: "Ver OS #${RENATA_OPEN_ORDER}"
 - assertVisible:
     id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.newOrder"
-# Tocar no "+ Nova OS" bloqueado não abre o modal de nova OS
+# Tocar no "+ Nova OS" bloqueado não abre o formulário da Nova OS
 - tapOn:
     id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.newOrder"
 - extendedWaitUntil:
     notVisible:
-      id: "customerDetail.newOrderModal.problem"
+      id: "newOrder.problemInput"
     timeout: 2000
+- assertVisible: "Aparelhos do Cliente"
+- assertVisible:
+    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.openOrderBadge"
 # Aparelho descartado: selo, sem "+ Nova OS", mas "Novo aparelho igual" disponível
 - assertVisible:
     id: "customerDetail.device.AP-${RENATA_DISPOSED_DEVICE}.disposedBadge"

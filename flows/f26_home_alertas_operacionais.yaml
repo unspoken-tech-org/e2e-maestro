@@ -1,0 +1,63 @@
+url: http://localhost:3000
+---
+# Feature 26 — Operação comercial da OS (8.5): Alertas operacionais na Home.
+# Verifica a seção "Alertas operacionais" (cards "Prontos para retirada" e
+# "Sem retorno ao cliente") e a navegação de cada card para a listagem de OS
+# já filtrada pelo alerta (`alert=READY_AWAITING_PICKUP` / `WITHOUT_CONTACT`).
+# Massa: db/scenarios/works17_operacao_comercial.sh (Lia Comercial: 3 OS PRONTO
+# antigas + 1 OS AGUARDANDO sem contato; aparelho 6 da base vira ENTREGUE).
+- runFlow: subflows/boot_home.yaml
+# Os cards vêm do GET /v1/service-orders/statistics (operationalAlerts).
+- extendedWaitUntil:
+    visible: "Alertas operacionais"
+    timeout: 15000
+- assertVisible:
+    id: "home.alert.readyAwaitingPickup"
+- assertVisible: ".*Prontos para retirada.*"
+- assertVisible: ".*Sem retirada há mais de 7 dias.*"
+- assertVisible:
+    id: "home.alert.withoutContact"
+- assertVisible: ".*Sem retorno ao cliente.*"
+- assertVisible: ".*1 aguardando · 0 não aprovados \\(\\+5d\\).*"
+# Card "Prontos para retirada" -> listagem filtrada (3 OS: C1, C2 e C3).
+- tapOn:
+    id: "home.alert.readyAwaitingPickup"
+- extendedWaitUntil:
+    visible:
+      id: "ordersList.alertFilterChip"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*OS encontradas: 3.*"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${LIA_READY_ORDER_1}"
+- assertVisible:
+    id: "ordersList.card.${LIA_READY_ORDER_2}"
+- assertVisible:
+    id: "ordersList.card.${LIA_READY_ORDER_3}"
+- extendedWaitUntil:
+    notVisible:
+      id: "ordersList.card.${LIA_WAITING_ORDER}"
+    timeout: 5000
+# Card "Sem retorno ao cliente" -> listagem filtrada (só a OS AGUARDANDO sem contato).
+- tapOn:
+    id: "drawer.home"
+- extendedWaitUntil:
+    visible:
+      id: "home.alert.withoutContact"
+    timeout: 15000
+- tapOn:
+    id: "home.alert.withoutContact"
+- extendedWaitUntil:
+    visible:
+      id: "ordersList.alertFilterChip"
+    timeout: 15000
+- extendedWaitUntil:
+    visible: ".*OS encontradas: 1.*"
+    timeout: 15000
+- assertVisible:
+    id: "ordersList.card.${LIA_WAITING_ORDER}"
+- extendedWaitUntil:
+    notVisible:
+      id: "ordersList.card.${LIA_READY_ORDER_1}"
+    timeout: 5000

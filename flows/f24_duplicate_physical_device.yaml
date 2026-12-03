@@ -31,18 +31,34 @@ url: http://localhost:3000
 - tapOn: ".*Criar nova cor.*Azul.*"
 - tapOn:
     id: "customerDetail.duplicateModal.confirm"
-# Encadeia para o modal de Nova OS do aparelho recém-criado
+# O aparelho novo é criado e o app encadeia direto para o Passo 3 da Nova OS,
+# com cliente e aparelho pré-preenchidos (o modal `customerDetail.newOrderModal`
+# foi removido pela Feature 26).
 - extendedWaitUntil:
     visible:
-      id: "customerDetail.newOrderModal.problem"
+      id: "newOrder.problemInput"
     timeout: 15000
-- assertVisible: ".*Segunda unidade.*"
+- assertVisible: "Passo 3 — Dados da Ordem de Serviço"
+- assertVisible: ".*Cliente: Sofia Lote E.*"
+- assertVisible: ".*Identificação: Segunda unidade.*"
 - tapOn:
-    id: "customerDetail.newOrderModal.problem"
+    id: "newOrder.problemInput"
 - inputText: "Não liga"
 - tapOn:
-    id: "customerDetail.newOrderModal.confirm"
-# O novo aparelho aparece na ficha, com etiqueta, S/N, cores e a OS criada
+    id: "newOrder.submitOrderButton"
+- extendedWaitUntil:
+    visible: "OS aberta com sucesso!"
+    timeout: 20000
+- assertVisible:
+    id: "newOrder.dialogSummary"
+- tapOn:
+    id: "newOrder.dialogOpenOrder"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 15000
+# Volta pela rota da Ficha do Cliente (sem reload) e confere o aparelho + a OS criada.
+- openLink: "http://localhost:3000/#/customer/${SOFIA_CUSTOMER}"
 - extendedWaitUntil:
     visible: "Identificação: Segunda unidade"
     timeout: 15000

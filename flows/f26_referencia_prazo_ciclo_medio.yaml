@@ -1,0 +1,51 @@
+url: http://localhost:3000
+---
+# Feature 26 — Operação comercial da OS (8.16): referência de prazo / ciclo médio.
+# Nova OS (Passo 3): chips "Geral" e do tipo do aparelho com a média dos últimos
+# 90 dias, sem contagem de OSs. Detalhe da OS: nota "Ciclo médio para <tipo>: X dias".
+# Massa: db/scenarios/works17_operacao_comercial.sh (Lia Comercial). Com o aparelho
+# 6 da base fora do PRONTO, os ciclos são: geral 4,7 dias; Celular 3,0; Notebook 8,0.
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Lia Comercial
+      CUSTOMER_ID: ${LIA_CUSTOMER}
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.device.AP-${LIA_DEVICE}.newOrder"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+# O card do aparelho sem OS abre a Nova OS direto no Passo 3 (cliente + aparelho).
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "customerDetail.device.AP-${LIA_DEVICE}.newOrder"
+      - extendedWaitUntil:
+          visible:
+            id: "newOrder.problemInput"
+          timeout: 15000
+- assertVisible: "Passo 3 — Dados da Ordem de Serviço"
+- assertVisible: "Referência de prazo · Últimos 90 dias"
+- assertVisible:
+    id: "newOrder.repairCycle.general"
+- assertVisible: ".*Geral · 4,7 dias.*"
+- assertVisible:
+    id: "newOrder.repairCycle.deviceType"
+- assertVisible: ".*Celular · 3,0 dias.*"
+# Requisito da feature: os chips não exibem a contagem de OSs da amostra.
+- assertNotVisible: ".*Geral · .*OS.*"
+- assertNotVisible: ".*Celular · [0-9]+ OS.*"
+# Detalhe da OS Celular (C1): a nota usa o ciclo médio do tipo, também sem contagem.
+- runFlow:
+    file: subflows/nav_order.yaml
+    env:
+      ORDER: "${LIA_READY_ORDER_1}"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.repairCycle.deviceType"
+    direction: DOWN
+    timeout: 20000
+- assertVisible: ".*Ciclo médio para Celular: 3,0 dias.*"
+- assertNotVisible: ".*Ciclo médio para Celular: .*OS.*"

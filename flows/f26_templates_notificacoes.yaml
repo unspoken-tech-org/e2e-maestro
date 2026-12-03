@@ -1,0 +1,259 @@
+url: http://localhost:3000
+---
+# Feature 26 — Operação comercial da OS (8.19): templates de mensagem e notificações.
+# 1) Configurações -> Mensagens: template editável, badges de variável removíveis (×),
+#    inserção de variável, prévia e salvar; ao final restaura o texto padrão.
+# 2) Nova OS: checkbox "Enviar confirmação por WhatsApp" + seletor de telefone.
+# 3) Detalhe da OS -> PRONTO: modal com badges/variáveis, confirmação, e a aba
+#    Contatos atualizada com o badge "Falha no envio" (provider no-op do E2E) e o
+#    fallback manual "Marcar como enviado"; contato automático SENT mostra "Automático".
+# Massa: db/scenarios/works17_operacao_comercial.sh (Mila Comercial/aparelho Notebook
+# sem OS; OS de Lia com contato automático SENT).
+- runFlow: subflows/boot_home.yaml
+# ---------------------------------------------------------------------------
+# Configurações -> Mensagens
+# ---------------------------------------------------------------------------
+# A tela de Configurações é acessível pelo menu "Sistema e Conta" do shell novo;
+# o deep link evita depender do popup no fluxo E2E.
+- openLink: "http://localhost:3000/#/settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings.messages.SERVICE_ORDER_CREATED.card"
+    timeout: 15000
+- assertVisible: "Mensagens"
+- assertVisible:
+    id: "settings.messages.SERVICE_ORDER_CREATED.body"
+- assertVisible:
+    id: "settings.messages.SERVICE_ORDER_CREATED.preview"
+- assertVisible:
+    id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+# Remove o badge "cliente" (×) e o insere de novo pela lista de variáveis.
+- tapOn:
+    id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+- extendedWaitUntil:
+    notVisible:
+      id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+    timeout: 5000
+- tapOn:
+    id: "settings.messages.SERVICE_ORDER_CREATED.placeholder.cliente"
+- extendedWaitUntil:
+    visible:
+      id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+    timeout: 5000
+# Edita o texto e salva; a prévia ao vivo acompanha.
+- tapOn:
+    id: "settings.messages.SERVICE_ORDER_CREATED.body"
+- inputText: " Teste E2E"
+- extendedWaitUntil:
+    visible: ".*Teste E2E.*"
+    timeout: 5000
+- scrollUntilVisible:
+    element:
+      id: "settings.messages.SERVICE_ORDER_CREATED.save"
+    direction: DOWN
+- tapOn:
+    id: "settings.messages.SERVICE_ORDER_CREATED.save"
+# Prova de persistência sem depender do snackbar: reabrir a tela recarrega o
+# template da API e a prévia mantém o texto salvo.
+- openLink: "http://localhost:3000/#/home"
+- extendedWaitUntil:
+    visible:
+      id: "home.newOrder"
+    timeout: 15000
+- openLink: "http://localhost:3000/#/settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings.messages.SERVICE_ORDER_CREATED.preview"
+    timeout: 15000
+- assertVisible: ".*Teste E2E.*"
+# Restaura o padrão para não vazar o texto editado para os próximos flows.
+- scrollUntilVisible:
+    element:
+      id: "settings.messages.SERVICE_ORDER_CREATED.restore"
+    direction: DOWN
+- tapOn:
+    id: "settings.messages.SERVICE_ORDER_CREATED.restore"
+- extendedWaitUntil:
+    visible:
+      id: "settings.messages.SERVICE_ORDER_CREATED.restoreDialog.confirm"
+    timeout: 10000
+- tapOn:
+    id: "settings.messages.SERVICE_ORDER_CREATED.restoreDialog.confirm"
+- openLink: "http://localhost:3000/#/home"
+- extendedWaitUntil:
+    visible:
+      id: "home.newOrder"
+    timeout: 15000
+- openLink: "http://localhost:3000/#/settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings.messages.SERVICE_ORDER_CREATED.preview"
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible: ".*Teste E2E.*"
+    timeout: 10000
+# ---------------------------------------------------------------------------
+# Nova OS: checkbox de confirmação por WhatsApp
+# ---------------------------------------------------------------------------
+- runFlow:
+    file: subflows/nav_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Mila Comercial
+      CUSTOMER_ID: ${MILA_CUSTOMER}
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.device.AP-${MILA_DEVICE}.newOrder"
+    timeout: 15000
+- waitForAnimationToEnd:
+    timeout: 5000
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "customerDetail.device.AP-${MILA_DEVICE}.newOrder"
+      - extendedWaitUntil:
+          visible:
+            id: "newOrder.problemInput"
+          timeout: 15000
+- assertVisible: "Passo 3 — Dados da Ordem de Serviço"
+- assertVisible:
+    id: "newOrder.notifyCustomer"
+- assertVisible:
+    id: "newOrder.notifyPhone"
+# Desmarcar esconde o seletor de telefone; remarcar o traz de volta.
+- tapOn:
+    id: "newOrder.notifyCustomer"
+- extendedWaitUntil:
+    notVisible:
+      id: "newOrder.notifyPhone"
+    timeout: 5000
+- tapOn:
+    id: "newOrder.notifyCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.notifyPhone"
+    timeout: 5000
+- tapOn:
+    id: "newOrder.problemInput"
+- inputText: "Não liga ao apertar o botão"
+- tapOn:
+    id: "newOrder.submitOrderButton"
+- extendedWaitUntil:
+    visible: "OS aberta com sucesso!"
+    timeout: 20000
+- assertVisible:
+    id: "newOrder.dialogSummary"
+- tapOn:
+    id: "newOrder.dialogOpenOrder"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status"
+    timeout: 15000
+# ---------------------------------------------------------------------------
+# Detalhe da OS -> PRONTO: modal com variáveis e confirmação
+# ---------------------------------------------------------------------------
+- tapOn:
+    id: "orderDetails.status"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.status.ready"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.status.ready"
+- extendedWaitUntil:
+    visible: "Marcar OS como Pronto"
+    timeout: 15000
+- assertVisible:
+    id: "orderDetails.readyNotification.notifyCustomer"
+- assertVisible:
+    id: "orderDetails.readyNotification.notifyPhone"
+- assertVisible:
+    id: "orderDetails.readyNotification.preview"
+- assertVisible: ".*Mila Comercial.*"
+- assertVisible: ".*pronto para retirada.*"
+# Edição pontual: badges removíveis e inserção de variável (só para este envio).
+- tapOn:
+    id: "orderDetails.readyNotification.editMessage"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.readyNotification.messageInput"
+    timeout: 10000
+- assertVisible:
+    id: "orderDetails.readyNotification.messageInput.badge.0.cliente"
+- tapOn:
+    id: "orderDetails.readyNotification.placeholder.saldo"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.readyNotification.messageInput.badge.4.saldo"
+    timeout: 5000
+- tapOn:
+    id: "orderDetails.readyNotification.messageInput.badge.4.saldo"
+- extendedWaitUntil:
+    notVisible:
+      id: "orderDetails.readyNotification.messageInput.badge.4.saldo"
+    timeout: 5000
+- tapOn:
+    id: "orderDetails.readyNotification.confirm"
+- extendedWaitUntil:
+    notVisible:
+      id: "orderDetails.readyNotification.confirm"
+    timeout: 20000
+# Aba Contatos: o envio automático falhou (provider no-op do E2E) e pede fallback manual.
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.tab.contacts"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "orderDetails.tab.contacts"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.contact.failedBadge.*"
+    timeout: 20000
+- assertVisible: ".*Falha no envio.*"
+- assertVisible:
+    id: "orderDetails.contact.sendWhatsApp.*"
+- assertVisible:
+    id: "orderDetails.contact.markSent.*"
+# A criação com o checkbox marcado também gera um envio automático que falha;
+# cada toque confirma um dos cards (o primeiro em ordem de leitura).
+- tapOn:
+    id: "orderDetails.contact.markSent.*"
+- extendedWaitUntil:
+    visible: "Marcar como enviado"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.contact.markSentDialog.*.confirm"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.contact.markSent.*"
+    timeout: 20000
+- tapOn:
+    id: "orderDetails.contact.markSent.*"
+- extendedWaitUntil:
+    visible: "Marcar como enviado"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.contact.markSentDialog.*.confirm"
+# Todos os alertas de falha somem dos cards (viram envio manual).
+- extendedWaitUntil:
+    notVisible:
+      id: "orderDetails.contact.failedBadge.*"
+    timeout: 20000
+# Contato automático enviado (SENT) mostra o badge "Automático".
+- runFlow:
+    file: subflows/nav_order.yaml
+    env:
+      ORDER: "${LIA_AUTO_ORDER}"
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.tab.contacts"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "orderDetails.tab.contacts"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.contact.automatedBadge.${LIA_AUTO_CONTACT}"
+    timeout: 20000
+- assertVisible: ".*Automático.*"

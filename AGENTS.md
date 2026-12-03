@@ -64,9 +64,10 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # Lote numa única invocação do Maestro (amortiza JVM/browser; grava .runs/grupos-<grupo>.tsv):
 # bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml happy_device_details.yaml
 # Uso: run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>
-# Suíte completa por lotes (base + A..G + cnpj) ou grupos escolhidos:
+# Suíte completa por lotes (base + A..G + cnpj + ocom) ou grupos escolhidos:
 # bash e2e-maestro/scripts/run-suite.sh            # todos os grupos
 # bash e2e-maestro/scripts/run-suite.sh base A F G # grupos específicos
+# bash e2e-maestro/scripts/run-suite.sh ocom        # operação comercial da OS (WORKS-17)
 # Sanidade rápida (5 flows de alta cobertura, fora da suíte completa):
 # bash e2e-maestro/scripts/run-suite.sh smoke
 # Suíte em paralelo (2–3 stacks isoladas no mesmo host; ver §5):
@@ -137,6 +138,7 @@ Rode só o necessário: escolha os grupos pela área que mudou (`.runs/` guarda 
 | Clientes / Notas / Duplicados / Merge | `base E` |
 | CNPJ / Gênero | `cnpj` |
 | Listagem de OS / Filtros / Busca / Dashboard | `F` |
+| Operação comercial da OS (alertas, ciclo médio, WhatsApp, templates) | `ocom` |
 | Proxy / Faults 502 | `G` |
 | Checagem rápida de sanidade | `smoke` |
 

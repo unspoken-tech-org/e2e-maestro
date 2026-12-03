@@ -3,11 +3,12 @@
 #
 # Pré-requisito: db-up, api-start, proxy-start e web-start já no ar.
 # Uso:
-#   bash e2e-maestro/scripts/run-suite.sh                    # roda base + A..G + cnpj (linha 4)
+#   bash e2e-maestro/scripts/run-suite.sh                    # roda base + A..G + cnpj + ocom (linha 4)
 #   bash e2e-maestro/scripts/run-suite.sh legacy             # telas legadas: só com front `main` (linhas 1–3/5)
 #   bash e2e-maestro/scripts/run-suite.sh base A F           # roda apenas os grupos escolhidos
 #   bash e2e-maestro/scripts/run-suite.sh smoke              # sanidade rápida (5 flows); fora do default
 #   bash e2e-maestro/scripts/run-suite.sh --list             # lista grupos disponíveis
+#   bash e2e-maestro/scripts/run-suite.sh ocom               # operação comercial da OS (WORKS-17)
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 2           # suíte completa em 2 workers paralelos
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 3 A D F     # grupos escolhidos em até 3 workers
 #
@@ -21,7 +22,7 @@
 #   - log por worker em .runs/suite-w<k>.log; resumo consolidado lê os grupos-*.tsv de
 #     cada worker e o total de falhas (exit) soma as falhas de todos.
 #
-# Grupos disponíveis: base, legacy, A, B, C, D, E, F, G, cnpj, smoke
+# Grupos disponíveis: base, legacy, A, B, C, D, E, F, G, cnpj, ocom, smoke
 # `smoke` fica fora do default (SELECTED abaixo) de propósito: são flows já cobertos
 # pelos lotes A/C/F/cnpj e rodá-lo junto duplicaria cada um deles.
 # Os smokes onda2_* ficam fora do `base`: os lotes A–F cobrem o mesmo (U1–U5 do
@@ -116,6 +117,15 @@ CNPJ_FLOWS=(
   f25_customer_gender_sheet.yaml
 )
 
+# Módulo operação comercial da OS (WORKS-17): alertas da Home, ciclo médio,
+# atalhos wa.me/registro assistido e templates/notificações automáticas.
+OCOM_FLOWS=(
+  f26_home_alertas_operacionais.yaml
+  f26_referencia_prazo_ciclo_medio.yaml
+  f26_whatsapp_registro_assistido.yaml
+  f26_templates_notificacoes.yaml
+)
+
 # Smoke de sanidade (T5.1): poucos flows de alta cobertura, agrupados por lote em
 # `<cenario.sh>:<flow>` — cada flow exige o cenário do grupo onde ele já vive.
 SMOKE_BATCHES=(
@@ -127,7 +137,7 @@ SMOKE_BATCHES=(
 )
 
 if [[ "${1:-}" == "--list" ]]; then
-  echo "Grupos: base legacy A B C D E F G cnpj smoke"
+  echo "Grupos: base legacy A B C D E F G cnpj ocom smoke"
   echo "smoke: ${SMOKE_BATCHES[*]}"
   exit 0
 fi
@@ -138,7 +148,7 @@ ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --list)
-      echo "Grupos: base legacy A B C D E F G cnpj smoke"
+      echo "Grupos: base legacy A B C D E F G cnpj ocom smoke"
       echo "smoke: ${SMOKE_BATCHES[*]}"
       exit 0
       ;;
@@ -157,7 +167,7 @@ fi
 
 # Não usar GROUPS: é variável especial do bash (grupos do usuário) e ignora atribuição.
 if [[ ${#ARGS[@]} -eq 0 ]]; then
-  SELECTED=(base A B C D E F G cnpj)
+  SELECTED=(base A B C D E F cnpj ocom G)
 else
   SELECTED=("${ARGS[@]}")
 fi
@@ -196,6 +206,7 @@ run_group() {
     E|e)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_e onda2_lote_e.sh "${LOTE_E_FLOWS[@]}" ;;
     F|f)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_f onda2_lote_f.sh "${LOTE_F_FLOWS[@]}" ;;
     cnpj|CNPJ) bash "$E2E_ROOT/scripts/run-flows.sh" cnpj w2f2_cnpj.sh "${CNPJ_FLOWS[@]}" ;;
+    ocom|OCOM) bash "$E2E_ROOT/scripts/run-flows.sh" ocom works17_operacao_comercial.sh "${OCOM_FLOWS[@]}" ;;
     smoke)
       local s_fails=0 batch scen flow
       for batch in "${SMOKE_BATCHES[@]}"; do
@@ -258,6 +269,7 @@ group_tsv_names() {
     E|e) echo lote_e ;;
     F|f) echo lote_f ;;
     cnpj|CNPJ) echo cnpj ;;
+    ocom|OCOM) echo ocom ;;
     smoke)
       for g in "${SMOKE_BATCHES[@]}"; do g="${g#*:}"; echo "smoke_${g%.yaml}"; done ;;
   esac
@@ -273,6 +285,7 @@ group_weight() {
     B|b) echo 50 ;;
     E|e) echo 40 ;;
     cnpj|CNPJ) echo 30 ;;
+    ocom|OCOM) echo 45 ;;
     C|c) echo 20 ;;
     base) echo 10 ;;
     *) echo 5 ;;

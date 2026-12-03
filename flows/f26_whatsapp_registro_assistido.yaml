@@ -1,0 +1,76 @@
+url: http://localhost:3000
+---
+# Feature 26 — Operação comercial da OS (8.18): atalhos `wa.me` + registro assistido.
+# Ficha do Cliente: atalho de WhatsApp por telefone (principal e secundário).
+# Detalhe da OS: atalho no telefone principal, expansão dos secundários e o modal
+# de contato com os mesmos padrões do registro assistido (Mensagem, telefone
+# principal e data atual); salvar registra o contato na timeline da aba Contatos.
+#
+# Nota: no Flutter Web o `wa.me` abre na MESMA aba (url_launcher usa
+# `window.open(url, '')`), então o flow NÃO toca no atalho — fazer isso trocaria
+# a página do Maestro pelo WhatsApp. No app desktop o toque abre o navegador
+# externo e o modal assistido permanece no app.
+# Massa: base (Ana Beatriz, cliente 1; OS 2 EM_ANDAMENTO com 1 contato).
+- runFlow:
+    file: subflows/open_customer_detail.yaml
+    env:
+      CUSTOMER_NAME: Ana Beatriz
+      CUSTOMER_ID: 1
+- extendedWaitUntil:
+    visible:
+      id: "customerDetail.whatsapp.1"
+    timeout: 15000
+- assertVisible:
+    id: "customerDetail.whatsapp.2"
+# Detalhe da OS: telefone principal com atalho; secundário só depois de expandir.
+- runFlow:
+    file: subflows/nav_order.yaml
+    env:
+      ORDER: "2"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.whatsapp.1"
+    timeout: 15000
+- extendedWaitUntil:
+    notVisible:
+      id: "orderDetails.whatsapp.2"
+    timeout: 5000
+- tapOn:
+    id: "orderDetails.phones.toggle"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.whatsapp.2"
+    timeout: 10000
+# Aba Contatos: mesmo modal do registro assistido, com os padrões já preenchidos.
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.tab.contacts"
+    direction: DOWN
+    timeout: 20000
+- tapOn:
+    id: "orderDetails.tab.contacts"
+- tapOn:
+    id: "orderDetails.addContact"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.contactDialog.type"
+    timeout: 15000
+- assertVisible: "Registrar contato"
+- assertVisible: ".*Celular Principal.*"
+- tapOn:
+    id: "orderDetails.contactDialog.conversation"
+- inputText: "Registro assistido E2E"
+- tapOn:
+    id: "orderDetails.contactDialog.save"
+# O contato novo entra na timeline da aba Contatos (o modal fecha e a OS recarrega):
+# o contador da aba vai para 2 e o card novo aparece com o telefone principal.
+- extendedWaitUntil:
+    visible: "Contatos2"
+    timeout: 20000
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.contact.phoneLabel.*"
+    direction: DOWN
+    timeout: 10000
+- assertVisible:
+    id: "orderDetails.contact.edit.*"
