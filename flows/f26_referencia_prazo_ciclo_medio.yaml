@@ -5,6 +5,7 @@ url: http://localhost:3000
 # 90 dias, sem contagem de OSs. Detalhe da OS: nota "Ciclo médio para <tipo>: X dias".
 # Massa: db/scenarios/works17_operacao_comercial.sh (Lia Comercial). Com o aparelho
 # 6 da base fora do PRONTO, os ciclos são: geral 4,7 dias; Celular 3,0; Notebook 8,0.
+# WORKS-29: a UI arredonda os dias para inteiro ("5 dias", "3 dias", "8 dias").
 - runFlow:
     file: subflows/open_customer_detail.yaml
     env:
@@ -30,10 +31,10 @@ url: http://localhost:3000
 - assertVisible: "Referência de prazo · Últimos 90 dias"
 - assertVisible:
     id: "newOrder.repairCycle.general"
-- assertVisible: ".*Geral · 4,7 dias.*"
+- assertVisible: ".*Geral · 5 dias.*"
 - assertVisible:
     id: "newOrder.repairCycle.deviceType"
-- assertVisible: ".*Celular · 3,0 dias.*"
+- assertVisible: ".*Celular · 3 dias.*"
 # Requisito da feature: os chips não exibem a contagem de OSs da amostra.
 - assertNotVisible: ".*Geral · .*OS.*"
 - assertNotVisible: ".*Celular · [0-9]+ OS.*"
@@ -47,5 +48,5 @@ url: http://localhost:3000
       id: "orderDetails.repairCycle.deviceType"
     direction: DOWN
     timeout: 20000
-- assertVisible: ".*Ciclo médio para Celular: 3,0 dias.*"
+- assertVisible: ".*Ciclo médio para Celular: 3 dias.*"
 - assertNotVisible: ".*Ciclo médio para Celular: .*OS.*"
