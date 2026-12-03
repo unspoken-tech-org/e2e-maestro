@@ -14,7 +14,7 @@
 # Alvos do kill:
 #   <pid>          encerra apenas aquele processo (não o grupo)
 #   api|proxy|web  componente em todos os workers
-#   waha           Fake WAHA local (scripts/waha-mock.py)
+#   waha           Fake WAHA local (scripts/waha-mock.py) e/ou container WAHA real
 #   db             container Postgres E2E (docker stop -t 10)
 #   w1|w2|w3       todos os componentes do worker
 #   w<k>:<comp>    combinação worker + componente
@@ -50,6 +50,7 @@ API_BASE_DIR="${API_BASE_DIR:-$API_DIR}"
 FRONT_BASE_DIR="${FRONT_BASE_DIR:-$FRONT_DIR}"
 API_WORKTREE="${API_WORKTREE:-$RUNS_ROOT/worktrees/api}"
 FRONT_WORKTREE="${FRONT_WORKTREE:-$RUNS_ROOT/worktrees/front}"
+WAHA_CONTAINER="${WAHA_CONTAINER:-$E2E_WAHA_CONTAINER}"
 
 norm() {
   realpath -m "$1" 2>/dev/null || printf '%s\n' "$1"
@@ -86,6 +87,7 @@ PORT_WORKER[$E2E_WAHA_PORT]="-"
 declare -A E_COMP=() E_WORKER=() E_PORT=() E_STATUS=() E_ORIGIN=() E_PIDS=() E_LEADER=()
 STALE_ROWS=()
 DB_CONTAINER=""
+WAHA_CTR=""
 
 pid_alive() {
   local pid="$1" state
@@ -258,6 +260,17 @@ detect_db() {
   DB_CONTAINER="${line%%|*}"
 }
 
+# O WAHA real é um container único da stack (como o Postgres), não um processo
+# com PID file. Só conta se estiver rodando; um container parado não ocupa porta.
+detect_waha_container() {
+  local line
+  WAHA_CTR=""
+  command -v docker >/dev/null 2>&1 || return 0
+  line="$(docker ps --filter "name=^${WAHA_CONTAINER}$" --format '{{.ID}}|{{.Status}}' 2>/dev/null | head -n1 || true)"
+  [[ -n "$line" ]] || return 0
+  WAHA_CTR="${line%%|*}"
+}
+
 pidfile_port() {
   local k="$1" comp="$2" port=""
   case "$comp" in
@@ -313,6 +326,7 @@ collect_processes() {
   done
 
   detect_db
+  detect_waha_container
 }
 
 worker_label() {
@@ -359,6 +373,9 @@ print_table() {
   if [[ -n "$DB_CONTAINER" ]]; then
     rows+=("$(sort_key - db 0)|db|-|${DB_CONTAINER:0:12}|$E2E_DB_PORT|vivo (container)")
   fi
+  if [[ -n "$WAHA_CTR" ]]; then
+    rows+=("$(sort_key - waha 0)|waha|-|${WAHA_CTR:0:12}|${WAHA_PORT:-$E2E_WAHA_PORT}|vivo (container)")
+  fi
 
   if (( ${#rows[@]} == 0 )); then
     echo "[procs] nenhum processo/container da stack encontrado."
@@ -393,6 +410,7 @@ declare -A SELECTED_PGIDS=()
 SELECTED_STALE=()
 EXPLICIT_PIDS=()
 SELECT_DB=0
+SELECT_WAHA=0
 ALL=0
 
 select_by_fields() {
@@ -420,6 +438,11 @@ select_target() {
   fi
   if [[ "$target" == "db" ]]; then
     SELECT_DB=1
+    return 0
+  fi
+  if [[ "$target" == "waha" ]]; then
+    SELECT_WAHA=1
+    select_by_fields "waha" "*"
     return 0
   fi
   if [[ "$target" =~ ^w[1-3]$ ]]; then
@@ -554,6 +577,22 @@ kill_selected() {
     fi
   done
 
+  if (( SELECT_WAHA == 1 )); then
+    if [[ -n "$WAHA_CTR" ]]; then
+      echo "[procs] encerrando container waha real (${WAHA_CTR:0:12})..."
+      if ! docker stop -t 30 "$WAHA_CTR" >/dev/null 2>&1; then
+        echo "[procs] AVISO: docker stop falhou no container $WAHA_CTR; removendo a forca." >&2
+      fi
+      if ! docker rm -f "$WAHA_CTR" >/dev/null 2>&1; then
+        echo "[procs] AVISO: falha ao remover o container $WAHA_CTR." >&2
+        rc=1
+      fi
+      rm -f "$RUNS_ROOT/waha-real.env"
+    else
+      echo "[procs] nenhum container WAHA real em execucao."
+    fi
+  fi
+
   if (( SELECT_DB == 1 )); then
     if [[ -n "$DB_CONTAINER" ]]; then
       echo "[procs] encerrando container db (${DB_CONTAINER:0:12})..."
@@ -620,6 +659,7 @@ if (( ALL == 1 )); then
   for key in "${!E_COMP[@]}"; do SELECTED_PGIDS[$key]=1; done
   if (( ${#STALE_ROWS[@]} > 0 )); then SELECTED_STALE=("${STALE_ROWS[@]}"); fi
   SELECT_DB=1
+  SELECT_WAHA=1
   for key in "${!SELECTED_PGIDS[@]}"; do
     echo "[procs] alvo: ${E_COMP[$key]:-?} $(worker_label "${E_WORKER[$key]:-?}")"
   done

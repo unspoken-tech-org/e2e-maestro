@@ -80,6 +80,17 @@ if [[ ! -x "$TARGET_DIR/gradlew" ]]; then
   exit 1
 fi
 
+if [[ "${WHATSAPP_PROVIDER:-noop}" == "waha" ]]; then
+  echo "[api] WhatsApp: provider=waha base=${WAHA_BASE_URL:-<vazio>} sessao=${WAHA_SESSION:-default} notificacoes=${WHATSAPP_NOTIFICATIONS_ENABLED:-false}"
+  if [[ -n "${WHATSAPP_DEV_REDIRECT_TO:-}" ]]; then
+    echo "[api] trava de dev: todo envio e redirecionado para ${WHATSAPP_DEV_REDIRECT_TO}."
+  elif [[ -n "${WHATSAPP_DEV_ALLOWLIST:-}" ]]; then
+    echo "[api] trava de dev: allowlist ativa (${WHATSAPP_DEV_ALLOWLIST})."
+  elif [[ "${E2E_WAHA_MODE:-}" == "real" ]]; then
+    echo "[api] !!! ATENCAO: WAHA real SEM trava de dev; envios podem chegar a clientes reais." >&2
+  fi
+fi
+
 echo "[api] iniciando bootRun em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HOST:$E2E_DB_PORT)..."
 : > "$LOG_FILE"
 
@@ -100,6 +111,8 @@ echo "[api] iniciando bootRun em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HO
     WAHA_BASE_URL="${WAHA_BASE_URL:-}" \
     WAHA_SESSION="${WAHA_SESSION:-$E2E_WAHA_SESSION}" \
     WAHA_API_KEY="${WAHA_API_KEY:-}" \
+    WHATSAPP_DEV_REDIRECT_TO="${WHATSAPP_DEV_REDIRECT_TO:-}" \
+    WHATSAPP_DEV_ALLOWLIST="${WHATSAPP_DEV_ALLOWLIST:-}" \
     ./gradlew :apps:api:bootRun --no-daemon --console=plain
 ) >>"$LOG_FILE" 2>&1 &
 

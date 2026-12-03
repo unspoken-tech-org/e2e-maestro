@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Derruba a stack E2E inteira (workers w2..w3 -> Worker 1 -> Fake WAHA ->
+# Derruba a stack E2E inteira (workers w2..w3 -> Worker 1 -> WAHA mock/real ->
 # Postgres), limpa processos/containers órfãos e remove as worktrees temporárias
 # criadas por stack-up.sh, além de limpar .runs/stack.env.
 #
@@ -91,6 +91,9 @@ fi
 
 echo "[stack-down] parando Fake WAHA, se ativo (waha-mock-stop.sh)..."
 bash "$SCRIPTS/waha-mock-stop.sh" || true
+
+echo "[stack-down] parando WAHA real, se ativo (waha-real-stop.sh)..."
+bash "$SCRIPTS/waha-real-stop.sh" || true
 
 echo "[stack-down] limpando processos/containers órfãos (stack-procs.sh kill --all)..."
 procs_rc=0
