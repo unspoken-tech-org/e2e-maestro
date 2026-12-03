@@ -99,6 +99,8 @@ bash e2e-maestro/scripts/api-stop.sh
 bash e2e-maestro/scripts/db-down.sh
 ```
 
+Para subir a stack inteira de uma vez a partir de branches/refs (worktrees isolados, sem tocar na branch nem nos arquivos não commitados de `API_DIR`/`FRONT_DIR`), use `stack-up.sh` (§6).
+
 ---
 
 ## 3. Regras Obrigatórias para Agentes
@@ -182,3 +184,67 @@ eval "$(bash e2e-maestro/scripts/workers-up.sh --env 2)"; bash e2e-maestro/scrip
 - **Cenários que chamam a API** devem usar `http://127.0.0.1:${E2E_API_PORT}` (nunca a porta fixa), senão o worker k bate na API do w1.
 - **CORS por worker**: `api-start.sh` exporta `CORS_ALLOWED_ORIGINS` com `http://localhost:${E2E_WEB_PORT}` e `http://127.0.0.1:${E2E_WEB_PORT}` automaticamente.
 - **Navegação intra-flow e plano de desempenho**: prefira `flows/subflows/nav_{order,new_order_lookup,customer_detail}.yaml` (sem `launchApp`) em navegações intermediárias, mantendo `boot_home`/`open_*` apenas para provas de persistência pós-reload (§5.1). Histórico completo e medições em [docs/performance-plan.md](docs/performance-plan.md).
+
+---
+
+## 6. Stack a partir de branches de feature (`stack-up.sh`)
+
+`stack-up.sh` cria worktrees git isolados do backend e do front em `.runs/worktrees/{api,front}`, sobe Postgres + API + proxy + Flutter Web e registra o estado em `.runs/stack.env`. Os checkouts principais (`API_DIR`/`FRONT_DIR`) não são alterados — nem a branch, nem arquivos não commitados. As refs aceitam branch, tag ou commit; sem flags, o default é `origin/main` (com `git fetch origin` antes).
+
+```bash
+# API e front em origin/main (fetch automático)
+bash e2e-maestro/scripts/stack-up.sh
+
+# Mesma ref nos dois repositórios
+bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature
+
+# Refs independentes
+bash e2e-maestro/scripts/stack-up.sh \
+  --api-branch feat/WORKS-1-api --front-branch feat/WORKS-2-front
+
+# Sem fetch (usa refs locais já existentes)
+bash e2e-maestro/scripts/stack-up.sh --api-branch origin/main --no-fetch
+
+# Também sobe os workers w2..wN (mesma tabela de portas/logs da §5)
+bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --jobs 2
+
+# Depois de subir: semear e rodar
+bash e2e-maestro/scripts/db-seed.sh --reset
+bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
+
+# Ao trocar de refs com migrations diferentes, recrie o banco antes de semear
+bash e2e-maestro/scripts/db-recreate.sh
+```
+
+O resumo final imprime branches/SHAs, worktrees, URLs/portas de cada worker e os logs (`.runs/api.log`, `.runs/proxy.log`, `.runs/web.log`; workers em `.runs/w<k>/`).
+
+### Inspeção e kill de processos (`stack-procs.sh`)
+
+```bash
+# Tabela com componente, worker, PID/container, porta e status.
+# Usa PID files + portas canônicas + assinatura de comando/cwd (pega órfãos).
+bash e2e-maestro/scripts/stack-procs.sh list
+
+# Encerra tudo (SIGTERM; após 10s, SIGKILL), inclusive o container Postgres
+bash e2e-maestro/scripts/stack-procs.sh kill --all
+
+# Por componente (em todos os workers), por worker ou combinação
+bash e2e-maestro/scripts/stack-procs.sh kill api web
+bash e2e-maestro/scripts/stack-procs.sh kill w2
+bash e2e-maestro/scripts/stack-procs.sh kill w2:api
+
+# PID numérico encerra apenas aquele processo (não o grupo)
+bash e2e-maestro/scripts/stack-procs.sh kill 12345
+```
+
+### Teardown (`stack-down.sh`)
+
+```bash
+bash e2e-maestro/scripts/stack-down.sh
+```
+
+Derruba `workers-down.sh --all` (workers + Worker 1 + Postgres), roda `stack-procs.sh kill --all` para limpar órfãos por porta/assinatura, remove as worktrees `.runs/worktrees/{api,front}` com `git worktree remove --force` + `git worktree prune` e apaga `.runs/stack.env`.
+
+- **Estado** (`.runs/stack.env`): `API_BASE_DIR`/`FRONT_BASE_DIR` (checkouts principais), `API_DIR`/`FRONT_DIR` (worktrees ativos), `API_BRANCH`/`API_SHA`, `FRONT_BRANCH`/`FRONT_SHA`, `API_WORKTREE`/`FRONT_WORKTREE` e `STACK_JOBS`.
+- `stack-up.sh` **recusa** subir se já existe `.runs/stack.env`; rode `stack-down.sh` antes de trocar de refs. Ele também falha cedo se as portas da stack já estiverem ocupadas.
+- Com `--jobs N`, as worktrees de API/front são compartilhadas por todos os workers (mesmo comportamento da §5); cada worker mantém database, portas e `E2E_RUNS_DIR` próprios.

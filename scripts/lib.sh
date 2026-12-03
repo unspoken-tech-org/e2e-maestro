@@ -8,7 +8,10 @@ E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # tudo e uma stack isolada (worker) não conseguiria trocar banco/portas/estado:
 #   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_API_PORT=8095 \
 #     bash e2e-maestro/scripts/api-start.sh
+# API_DIR/FRONT_DIR também são overrides: stack-up.sh aponta ambos para as
+# worktrees em .runs/worktrees (inclusive nos workers 2..N via workers-up.sh).
 _E2E_OVERRIDE_VARS=(
+  API_DIR FRONT_DIR
   E2E_VIEWPORT
   E2E_RUNS_DIR
   E2E_DB_HOST E2E_DB_PORT E2E_DB_NAME E2E_DB_USER E2E_DB_PASSWORD
