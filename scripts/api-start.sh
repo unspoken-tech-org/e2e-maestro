@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
 
 TARGET_DIR=""
@@ -94,6 +95,11 @@ echo "[api] iniciando bootRun em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HO
     DB_USERNAME="$E2E_DB_USER" \
     DB_PASSWORD="$E2E_DB_PASSWORD" \
     CORS_ALLOWED_ORIGINS="http://localhost:${E2E_WEB_PORT},http://127.0.0.1:${E2E_WEB_PORT},http://localhost:3000,http://127.0.0.1:3000" \
+    WHATSAPP_NOTIFICATIONS_ENABLED="${WHATSAPP_NOTIFICATIONS_ENABLED:-false}" \
+    WHATSAPP_PROVIDER="${WHATSAPP_PROVIDER:-noop}" \
+    WAHA_BASE_URL="${WAHA_BASE_URL:-}" \
+    WAHA_SESSION="${WAHA_SESSION:-$E2E_WAHA_SESSION}" \
+    WAHA_API_KEY="${WAHA_API_KEY:-}" \
     ./gradlew :apps:api:bootRun --no-daemon --console=plain
 ) >>"$LOG_FILE" 2>&1 &
 

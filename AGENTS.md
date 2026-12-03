@@ -25,6 +25,7 @@ Este diretório é a suíte E2E desacoplada do ecossistema `workshop-fe-be`, usa
 ```
 
 - Nenhuma porta colide com o dev local (`5445`, `8080`).
+- Fake WAHA opcional (`stack-up.sh --waha mock`, §7) em `127.0.0.1:3010` (`E2E_WAHA_PORT`).
 - Todas as configurações e chaves sintéticas vivem em `.env` (copiado de `.env.example`, nunca commitado).
 
 ---
@@ -208,6 +209,9 @@ bash e2e-maestro/scripts/stack-up.sh --api-branch origin/main --no-fetch
 # Também sobe os workers w2..wN (mesma tabela de portas/logs da §5)
 bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --jobs 2
 
+# Sobe também o Fake WAHA local e liga o WhatsApp automático na API (§7)
+bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --waha mock
+
 # Depois de subir: semear e rodar
 bash e2e-maestro/scripts/db-seed.sh --reset
 bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
@@ -216,7 +220,7 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 bash e2e-maestro/scripts/db-recreate.sh
 ```
 
-O resumo final imprime branches/SHAs, worktrees, URLs/portas de cada worker e os logs (`.runs/api.log`, `.runs/proxy.log`, `.runs/web.log`; workers em `.runs/w<k>/`).
+O resumo final imprime branches/SHAs, worktrees, URLs/portas de cada worker e os logs (`.runs/api.log`, `.runs/proxy.log`, `.runs/web.log`; workers em `.runs/w<k>/`); com `--waha mock`, imprime também a URL do Fake WAHA.
 
 ### Inspeção e kill de processos (`stack-procs.sh`)
 
@@ -230,6 +234,7 @@ bash e2e-maestro/scripts/stack-procs.sh kill --all
 
 # Por componente (em todos os workers), por worker ou combinação
 bash e2e-maestro/scripts/stack-procs.sh kill api web
+bash e2e-maestro/scripts/stack-procs.sh kill waha
 bash e2e-maestro/scripts/stack-procs.sh kill w2
 bash e2e-maestro/scripts/stack-procs.sh kill w2:api
 
@@ -243,8 +248,70 @@ bash e2e-maestro/scripts/stack-procs.sh kill 12345
 bash e2e-maestro/scripts/stack-down.sh
 ```
 
-Derruba `workers-down.sh --all` (workers + Worker 1 + Postgres), roda `stack-procs.sh kill --all` para limpar órfãos por porta/assinatura, remove as worktrees `.runs/worktrees/{api,front}` com `git worktree remove --force` + `git worktree prune` e apaga `.runs/stack.env`.
+Derruba `workers-down.sh --all` (workers + Worker 1 + Postgres), encerra o Fake WAHA (`waha-mock-stop.sh`), roda `stack-procs.sh kill --all` para limpar órfãos por porta/assinatura, remove as worktrees `.runs/worktrees/{api,front}` com `git worktree remove --force` + `git worktree prune` e apaga `.runs/stack.env`.
 
-- **Estado** (`.runs/stack.env`): `API_BASE_DIR`/`FRONT_BASE_DIR` (checkouts principais), `API_DIR`/`FRONT_DIR` (worktrees ativos), `API_BRANCH`/`API_SHA`, `FRONT_BRANCH`/`FRONT_SHA`, `API_WORKTREE`/`FRONT_WORKTREE` e `STACK_JOBS`.
-- `stack-up.sh` **recusa** subir se já existe `.runs/stack.env`; rode `stack-down.sh` antes de trocar de refs. Ele também falha cedo se as portas da stack já estiverem ocupadas.
-- Com `--jobs N`, as worktrees de API/front são compartilhadas por todos os workers (mesmo comportamento da §5); cada worker mantém database, portas e `E2E_RUNS_DIR` próprios.
+- **Estado** (`.runs/stack.env`): `API_BASE_DIR`/`FRONT_BASE_DIR` (checkouts principais), `API_DIR`/`FRONT_DIR` (worktrees ativos), `API_BRANCH`/`API_SHA`, `FRONT_BRANCH`/`FRONT_SHA`, `API_WORKTREE`/`FRONT_WORKTREE`, `STACK_JOBS` e `WAHA_MODE` (`none|mock`; com mock também `WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`).
+- `stack-up.sh` **recusa** subir se já existe `.runs/stack.env`; rode `stack-down.sh` antes de trocar de refs. Ele também falha cedo se as portas da stack (incluindo `E2E_WAHA_PORT` com `--waha mock`) já estiverem ocupadas.
+- Com `--jobs N`, as worktrees de API/front são compartilhadas por todos os workers (mesmo comportamento da §5); cada worker mantém database, portas e `E2E_RUNS_DIR` próprios. O Fake WAHA é único para a stack (como o Postgres) e é compartilhado pelos workers.
+
+---
+
+## 7. WhatsApp local com Fake WAHA (`--waha mock`)
+
+`scripts/waha-mock.py` é um WAHA falso em Python stdlib (sem Docker e sem rede externa) que responde o contrato consumido pelo `workshop_rest_api` (`WahaSessionClient` e `WahaWhatsAppNotificationProvider`): sessões, QR Code e `sendText` com `X-Api-Key`. Porta default `3010` (`E2E_WAHA_PORT`), sessão default `default` (`E2E_WAHA_SESSION`) e chave sintética `E2E_WAHA_API_KEY` (nunca use chave real).
+
+```bash
+# Stack completa com WhatsApp automático ligado no Fake WAHA
+bash e2e-maestro/scripts/stack-up.sh --waha mock
+
+# Só o mock (fora do stack-up), em qualquer E2E_RUNS_DIR/porta
+bash e2e-maestro/scripts/waha-mock-start.sh
+E2E_RUNS_DIR=.runs/w2 E2E_WAHA_PORT=3012 bash e2e-maestro/scripts/waha-mock-start.sh
+bash e2e-maestro/scripts/waha-mock-stop.sh
+```
+
+Com `--waha mock`, a API sobe com `WHATSAPP_NOTIFICATIONS_ENABLED=true`, `WHATSAPP_PROVIDER=waha`, `WAHA_BASE_URL=http://127.0.0.1:$E2E_WAHA_PORT` e `WAHA_SESSION`/`WAHA_API_KEY` do `.env`/ambiente; `stack-procs.sh list|kill` passa a enxergar o componente `waha` e `stack-down.sh` encerra o mock. Sem a flag (`--waha none`, default), o WhatsApp automático continua desligado (`noop`).
+
+### Ciclo de sessão (contrato real)
+
+O mock começa **sem sessão criada**: `GET /api/sessions/{session}` responde 404, que o backend traduz para `STOPPED`. O fluxo de conectar/desconectar é exercitado de ponta a ponta, inclusive o fallback de criação de sessão do `WahaSessionClient`:
+
+```bash
+BASE=http://127.0.0.1:3010
+KEY="${E2E_WAHA_API_KEY:-e2e-maestro-waha-key-synthetic}"
+
+curl -s -H "X-Api-Key: $KEY" "$BASE/api/sessions/default"                  # 404 -> STOPPED na API
+curl -s -H "X-Api-Key: $KEY" -X POST "$BASE/api/sessions/default/start"    # 404 -> cliente cria
+curl -s -H "X-Api-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"name":"default","start":true}' "$BASE/api/sessions"                # 201 SCAN_QR_CODE
+curl -s -H "X-Api-Key: $KEY" -H 'Accept: application/json' "$BASE/api/default/auth/qr"
+curl -s -H "X-Api-Key: $KEY" -X POST "$BASE/api/sessions/default/logout"   # STOPPED
+```
+
+Estados: `STOPPED`, `STARTING`, `SCAN_QR_CODE`, `WORKING`, `FAILED`. Em `WORKING` o `GET` inclui `me: {"id":"<telefone>@c.us","pushName":...}` — é daí que o backend deriva o telefone conectado. `POST /api/sessions/{session}/start` transita para `SCAN_QR_CODE` (ou `E2E_WAHA_START_STATUS`), `logout`/`stop` voltam para `STOPPED` e `POST /api/sendText` valida `X-Api-Key`, registra o payload e devolve `201` com `id` sintético.
+
+### Controle do mock (fora de `/api`, sem `X-Api-Key`)
+
+```bash
+# Forçar estado, erros e latência
+curl -s -X POST "$BASE/_mock/state" -H 'Content-Type: application/json' -d '{"status":"WORKING"}'
+curl -s -X POST "$BASE/_mock/state" -H 'Content-Type: application/json' -d '{"errorCode":500}'
+curl -s -X POST "$BASE/_mock/state" -H 'Content-Type: application/json' \
+  -d '{"sendErrorCode":500,"latencyMs":300}'
+
+# Mensagens registradas por sendText (session, chatId, text, timestamp)
+curl -s "$BASE/_mock/messages"
+
+# Volta ao padrão (sessão não criada, STOPPED, sem erros) e limpa mensagens
+curl -s -X POST "$BASE/_mock/reset"
+
+curl -s "$BASE/_mock/health"   # 200 ok
+```
+
+Campos aceitos em `POST /_mock/state`: `status`, `exists`, `errorCode`, `sendErrorCode`, `sendStatus`, `startStatus`, `startErrorCode`, `logoutErrorCode`, `latencyMs`, `qrSeed`, `phone`, `pushName` (campo desconhecido ou valor inválido → 400). `errorCode` vale para qualquer rota `/api/*`; `sendErrorCode`/`sendStatus` só para `POST /api/sendText`. `status` implica `exists=true`; `POST /_mock/reset` também trunca `waha-messages.jsonl`.
+
+### Arquivos e validação
+
+- Estado por execução em `$E2E_RUNS_DIR`: `waha.pid`, `waha.env`, `waha-mock.log` e `waha-messages.jsonl` (JSONL opcional; a lista em memória é servida por `/_mock/messages`).
+- `stack-procs.sh list` mostra `waha` por PID file, porta e assinatura de comando (pega órfãos); `stack-procs.sh kill waha` encerra o mock e libera a porta.
+- Testes: `python3 e2e-maestro/scripts/tests/test_waha_mock.py -v` (contrato de todas as rotas/estados) e `bash e2e-maestro/scripts/tests/test-waha-stack.sh` (start/stop idempotentes + detecção/kill pelo `stack-procs.sh`, em cópia temporária e porta livre).

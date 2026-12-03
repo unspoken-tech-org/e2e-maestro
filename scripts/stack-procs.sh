@@ -14,6 +14,7 @@
 # Alvos do kill:
 #   <pid>          encerra apenas aquele processo (não o grupo)
 #   api|proxy|web  componente em todos os workers
+#   waha           Fake WAHA local (scripts/waha-mock.py)
 #   db             container Postgres E2E (docker stop -t 10)
 #   w1|w2|w3       todos os componentes do worker
 #   w<k>:<comp>    combinação worker + componente
@@ -30,7 +31,7 @@ STACK_STATE="$RUNS_ROOT/stack.env"
 MAX_WORKERS=3
 
 usage() {
-  sed -n '2,21p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -78,6 +79,9 @@ for ((k = 1; k <= MAX_WORKERS; k++)); do
 done
 PORT_COMP[$E2E_DB_PORT]="db"
 PORT_WORKER[$E2E_DB_PORT]="-"
+# Fake WAHA é um serviço único da stack (como o Postgres), compartilhado pelos workers.
+PORT_COMP[$E2E_WAHA_PORT]="waha"
+PORT_WORKER[$E2E_WAHA_PORT]="-"
 
 declare -A E_COMP=() E_WORKER=() E_PORT=() E_STATUS=() E_ORIGIN=() E_PIDS=() E_LEADER=()
 STALE_ROWS=()
@@ -207,6 +211,8 @@ classify_pid() {
 
   if [[ "$cmd" == *"$E2E_ROOT/scripts/proxy.py"* ]]; then
     comp="proxy"
+  elif [[ "$cmd" == *"$E2E_ROOT/scripts/waha-mock.py"* ]]; then
+    comp="waha"
   elif [[ "$cmd" == *gradle* || "$cmd" == *Gradle* || "$cmd" == *bootRun* || "$cmd" == *java* ]]; then
     if (( under_temp == 1 )) || path_under "$cwd" "$API_DIR_NORM" || path_under "$cwd" "$API_BASE_NORM"; then
       comp="api"
@@ -222,11 +228,13 @@ classify_pid() {
     proxy) port="$(env_var_of_pid "$pid" E2E_PROXY_PORT)" ;;
     api) port="$(env_var_of_pid "$pid" SERVER_PORT)" ;;
     web) port="$(web_port_from_cmd "$cmd")" ;;
+    waha) port="$(env_var_of_pid "$pid" E2E_WAHA_PORT)" ;;
   esac
 
   # Processos no checkout principal (API_DIR/FRONT_DIR) só entram se estiverem
   # numa porta E2E: evita matar o dev local (API :8080 / flutter run avulso).
-  if (( under_temp == 0 )) && [[ "$comp" != "proxy" ]]; then
+  # proxy/waha rodam a partir de e2e-maestro/scripts e têm assinatura própria.
+  if (( under_temp == 0 )) && [[ "$comp" != "proxy" && "$comp" != "waha" ]]; then
     if [[ -z "$port" || -z "${PORT_WORKER[$port]:-}" ]]; then
       return 1
     fi
@@ -251,11 +259,18 @@ detect_db() {
 }
 
 pidfile_port() {
-  local k="$1" comp="$2"
+  local k="$1" comp="$2" port=""
   case "$comp" in
     api) printf '%s\n' "${W_API[$k]}" ;;
     proxy) printf '%s\n' "${W_PROXY[$k]}" ;;
     web) printf '%s\n' "${W_WEB[$k]}" ;;
+    waha)
+      # O mock pode ter sido iniciado com --port; waha.env guarda a porta real.
+      if [[ -f "${W_RUNS[$k]}/waha.env" ]]; then
+        port="$(sed -n 's/^WAHA_PORT=//p' "${W_RUNS[$k]}/waha.env" 2>/dev/null | head -n1)"
+      fi
+      printf '%s\n' "${port:-$E2E_WAHA_PORT}"
+      ;;
   esac
 }
 
@@ -263,7 +278,7 @@ collect_processes() {
   local k comp pidfile pid port d out c w p
   STALE_ROWS=()
   for ((k = 1; k <= MAX_WORKERS; k++)); do
-    for comp in api proxy web; do
+    for comp in api proxy web waha; do
       pidfile="${W_RUNS[$k]}/$comp.pid"
       [[ -f "$pidfile" ]] || continue
       pid="$(tr -dc '0-9' <"$pidfile" 2>/dev/null || true)"
@@ -279,9 +294,12 @@ collect_processes() {
   for port in "${!PORT_COMP[@]}"; do
     [[ "${PORT_COMP[$port]}" == "db" ]] && continue
     pid="$(listener_pid "$port")"
-    if [[ -n "$pid" ]]; then
-      register "$pid" "${PORT_COMP[$port]}" "${PORT_WORKER[$port]}" "$port" porta
+    [[ -n "$pid" ]] || continue
+    # A porta do WAHA é reservada da stack, mas só pertence a ela se for o mock.
+    if [[ "${PORT_COMP[$port]}" == "waha" && "$(pid_cmdline "$pid")" != *"scripts/waha-mock.py"* ]]; then
+      continue
     fi
+    register "$pid" "${PORT_COMP[$port]}" "${PORT_WORKER[$port]}" "$port" porta
   done
 
   for d in /proc/[0-9]*; do
@@ -316,8 +334,9 @@ sort_key() {
     api) cr=1 ;;
     proxy) cr=2 ;;
     web) cr=3 ;;
-    db) cr=4 ;;
-    *) cr=5 ;;
+    waha) cr=4 ;;
+    db) cr=5 ;;
+    *) cr=6 ;;
   esac
   printf '%02d%02d%02d' "$wr" "$cr" "$stale"
 }
@@ -365,9 +384,9 @@ clean_pidfile() {
 
 valid_target() {
   [[ "$1" =~ ^[0-9]+$ ]] ||
-    [[ "$1" == "api" || "$1" == "proxy" || "$1" == "web" || "$1" == "db" ]] ||
+    [[ "$1" == "api" || "$1" == "proxy" || "$1" == "web" || "$1" == "waha" || "$1" == "db" ]] ||
     [[ "$1" =~ ^w[1-3]$ ]] ||
-    [[ "$1" =~ ^w[1-3]:(api|proxy|web|db)$ ]]
+    [[ "$1" =~ ^w[1-3]:(api|proxy|web|waha|db)$ ]]
 }
 
 declare -A SELECTED_PGIDS=()
@@ -407,7 +426,7 @@ select_target() {
     select_by_fields "*" "${target#w}"
     return 0
   fi
-  if [[ "$target" =~ ^w([1-3]):(api|proxy|web|db)$ ]]; then
+  if [[ "$target" =~ ^w([1-3]):(api|proxy|web|waha|db)$ ]]; then
     worker="${BASH_REMATCH[1]}"
     comp="${BASH_REMATCH[2]}"
     if [[ "$comp" == "db" ]]; then
@@ -425,7 +444,7 @@ cleanup_selected_pidfiles() {
   for key in "${!SELECTED_PGIDS[@]}"; do
     comp="${E_COMP[$key]:-}"
     worker="${E_WORKER[$key]:-}"
-    if [[ "$comp" =~ ^(api|proxy|web)$ && "$worker" =~ ^[1-3]$ ]]; then
+    if [[ "$comp" =~ ^(api|proxy|web|waha)$ && "$worker" =~ ^[1-3]$ ]]; then
       clean_pidfile "${W_RUNS[$worker]}/$comp.pid"
     fi
   done
@@ -590,7 +609,7 @@ if [[ "$1" == "--all" ]]; then
 else
   for target in "$@"; do
     if ! valid_target "$target"; then
-      echo "[procs] alvo inválido: '$target' (use PID, api|proxy|web|db, w1..w3 ou w<k>:<comp>)." >&2
+      echo "[procs] alvo inválido: '$target' (use PID, api|proxy|web|waha|db, w1..w3 ou w<k>:<comp>)." >&2
       exit 2
     fi
   done

@@ -9,12 +9,15 @@
 #   bash e2e-maestro/scripts/stack-up.sh --api-branch feat/back --front-branch feat/front
 #   bash e2e-maestro/scripts/stack-up.sh --no-fetch --api-branch origin/main
 #   bash e2e-maestro/scripts/stack-up.sh --jobs 2
+#   bash e2e-maestro/scripts/stack-up.sh --waha mock
 #
 # Flags:
 #   --branch <ref>        ref (branch/tag/commit) usada na API e no front
 #   --api-branch <ref>    ref do workshop_rest_api (default origin/main)
 #   --front-branch <ref>  ref do flutter-workshop-front (default origin/main)
 #   --jobs <N>            sobe também os workers w2..wN (N = 1..3, default 1)
+#   --waha <modo>         none|mock (default none): com mock sobe o Fake WAHA local
+#                         em E2E_WAHA_PORT (3010) e liga WHATSAPP_PROVIDER=waha na API
 #   --no-fetch            não roda `git fetch origin` nos repositórios base
 #   -h, --help            mostra esta ajuda
 #
@@ -38,7 +41,7 @@ export E2E_RUNS_DIR="$STACK_RUNS_DIR"
 RUNS_DIR="$STACK_RUNS_DIR"
 
 usage() {
-  sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -47,6 +50,7 @@ API_REF=""
 FRONT_REF=""
 JOBS=1
 DO_FETCH=1
+WAHA_MODE="none"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -70,6 +74,11 @@ while [[ $# -gt 0 ]]; do
       JOBS="$2"
       shift 2
       ;;
+    --waha)
+      [[ $# -ge 2 ]] || { echo "[stack] --waha exige um valor (none|mock)." >&2; exit 2; }
+      WAHA_MODE="$2"
+      shift 2
+      ;;
     --no-fetch)
       DO_FETCH=0
       shift
@@ -86,6 +95,14 @@ if [[ ! "$JOBS" =~ ^[1-3]$ ]]; then
   echo "[stack] --jobs inválido: '$JOBS' (use 1, 2 ou 3)." >&2
   exit 2
 fi
+
+case "$WAHA_MODE" in
+  none|mock) ;;
+  *)
+    echo "[stack] --waha inválido: '$WAHA_MODE' (use none ou mock)." >&2
+    exit 2
+    ;;
+esac
 
 # Precedência: a flag específica vence; --branch preenche o lado que ficou vazio.
 API_REF="${API_REF:-${BRANCH_REF:-$DEFAULT_REF}}"
@@ -178,10 +195,16 @@ check_ports_free() {
       fi
     done
   done
+  if [[ "$WAHA_MODE" == "mock" ]] && port_in_use "$E2E_WAHA_PORT"; then
+    echo "[stack] ERRO: porta $E2E_WAHA_PORT (Fake WAHA) já está ocupada." >&2
+    echo "[stack]       Derrube o mock antes: bash $SCRIPTS/waha-mock-stop.sh" >&2
+    exit 1
+  fi
 }
 check_ports_free
 
 STARTED_DB=0
+STARTED_WAHA=0
 STARTED_API=0
 STARTED_PROXY=0
 STARTED_WEB=0
@@ -223,6 +246,12 @@ write_state() {
     printf 'STACK_CREATED_AT=%q\n' "$created"
     printf 'STACK_RUNS_DIR=%q\n' "$STACK_RUNS_DIR"
     printf 'STACK_JOBS=%q\n' "$JOBS"
+    printf 'WAHA_MODE=%q\n' "$WAHA_MODE"
+    if [[ "$WAHA_MODE" == "mock" ]]; then
+      printf 'WAHA_PORT=%q\n' "$E2E_WAHA_PORT"
+      printf 'WAHA_BASE_URL=%q\n' "http://127.0.0.1:$E2E_WAHA_PORT"
+      printf 'WAHA_SESSION=%q\n' "$E2E_WAHA_SESSION"
+    fi
     printf 'API_BASE_DIR=%q\n' "$API_BASE"
     printf 'API_BRANCH=%q\n' "$API_REF"
     printf 'API_SHA=%q\n' "$API_SHA"
@@ -254,6 +283,9 @@ rollback() {
   if (( STARTED_API == 1 )); then
     bash "$SCRIPTS/api-stop.sh" >/dev/null 2>&1
   fi
+  if (( STARTED_WAHA == 1 )); then
+    bash "$SCRIPTS/waha-mock-stop.sh" >/dev/null 2>&1
+  fi
   if (( STARTED_DB == 1 && DB_PREEXISTING == 0 )); then
     bash "$SCRIPTS/db-down.sh" >/dev/null 2>&1
   fi
@@ -281,6 +313,19 @@ export FRONT_DIR="$FRONT_WT"
 echo "[stack] subindo Postgres (tmpfs, porta $E2E_DB_PORT)..."
 STARTED_DB=1
 bash "$SCRIPTS/db-up.sh"
+
+if [[ "$WAHA_MODE" == "mock" ]]; then
+  echo "[stack] subindo Fake WAHA (porta $E2E_WAHA_PORT, sessão $E2E_WAHA_SESSION)..."
+  STARTED_WAHA=1
+  bash "$SCRIPTS/waha-mock-start.sh"
+  # api-start.sh repassa estas variáveis ao bootRun; workers 2..N herdam o mesmo
+  # mock (um número de WhatsApp só pode estar conectado em uma sessão por vez).
+  export WHATSAPP_NOTIFICATIONS_ENABLED=true
+  export WHATSAPP_PROVIDER=waha
+  export WAHA_BASE_URL="http://127.0.0.1:$E2E_WAHA_PORT"
+  export WAHA_SESSION="$E2E_WAHA_SESSION"
+  export WAHA_API_KEY="$E2E_WAHA_API_KEY"
+fi
 
 echo "[stack] subindo API ($API_REF @ ${API_SHA:0:12})..."
 STARTED_API=1
@@ -324,6 +369,10 @@ print_summary() {
   printf '  %-10s %s\n' "worktree" "${API_WT#"$E2E_ROOT"/} (API)"
   printf '  %-10s %s\n' "" "${FRONT_WT#"$E2E_ROOT"/} (front)"
   printf '  %-10s %s:%s (%s, tmpfs)\n' "Postgres" "$E2E_DB_HOST" "$E2E_DB_PORT" "$E2E_DB_NAME"
+  if [[ "$WAHA_MODE" == "mock" ]]; then
+    printf '  %-10s %s (sessão %s, mock; controle em /_mock/*)\n' \
+      "Fake WAHA" "http://127.0.0.1:$E2E_WAHA_PORT" "$E2E_WAHA_SESSION"
+  fi
   printf '  %-10s %s\n' "estado" "${STACK_STATE#"$E2E_ROOT"/}"
   echo
   printf '  %-6s %-22s %-22s %-22s %s\n' "worker" "API" "proxy" "Flutter Web" "logs"
@@ -344,6 +393,11 @@ print_summary() {
   echo "Próximos passos:"
   echo "  bash $SCRIPTS/db-seed.sh --reset"
   echo "  bash $SCRIPTS/run-flow.sh $E2E_ROOT/flows/smoke_customers.yaml"
+  if [[ "$WAHA_MODE" == "mock" ]]; then
+    echo "  curl -s http://127.0.0.1:$E2E_WAHA_PORT/_mock/messages  # envios registrados"
+    echo "  curl -s -X POST -H 'Content-Type: application/json' \\"
+    echo "       -d '{\"status\":\"WORKING\"}' http://127.0.0.1:$E2E_WAHA_PORT/_mock/state"
+  fi
   echo "  bash $SCRIPTS/stack-procs.sh list"
   echo "  bash $SCRIPTS/stack-down.sh"
 }

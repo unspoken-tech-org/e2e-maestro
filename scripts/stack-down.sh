@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Derruba a stack E2E inteira (workers w2..w3 -> Worker 1 -> Postgres), limpa
-# processos/containers órfãos e remove as worktrees temporárias criadas por
-# stack-up.sh, além de limpar .runs/stack.env.
+# Derruba a stack E2E inteira (workers w2..w3 -> Worker 1 -> Fake WAHA ->
+# Postgres), limpa processos/containers órfãos e remove as worktrees temporárias
+# criadas por stack-up.sh, além de limpar .runs/stack.env.
 #
 # Uso:
 #   bash e2e-maestro/scripts/stack-down.sh
@@ -88,6 +88,9 @@ bash "$SCRIPTS/workers-down.sh" --all || workers_rc=$?
 if (( workers_rc != 0 )); then
   echo "[stack-down] workers-down.sh retornou $workers_rc; a limpeza de órfãos abaixo deve resolver as portas." >&2
 fi
+
+echo "[stack-down] parando Fake WAHA, se ativo (waha-mock-stop.sh)..."
+bash "$SCRIPTS/waha-mock-stop.sh" || true
 
 echo "[stack-down] limpando processos/containers órfãos (stack-procs.sh kill --all)..."
 procs_rc=0
