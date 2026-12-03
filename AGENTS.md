@@ -26,6 +26,7 @@ Este diretório é a suíte E2E desacoplada do ecossistema `workshop-fe-be`, usa
 
 - Nenhuma porta colide com o dev local (`5445`, `8080`).
 - Fake WAHA opcional (`stack-up.sh --waha mock`, §7) em `127.0.0.1:3010` (`E2E_WAHA_PORT`).
+- WAHA real opcional em Docker (`stack-up.sh --waha real`, §8) na mesma porta, também restrito a `127.0.0.1`.
 - Todas as configurações e chaves sintéticas vivem em `.env` (copiado de `.env.example`, nunca commitado).
 
 ---
@@ -212,6 +213,17 @@ bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --jobs 2
 # Sobe também o Fake WAHA local e liga o WhatsApp automático na API (§7)
 bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --waha mock
 
+# Sobe o WAHA real em Docker para o smoke manual, com trava de dev (§8).
+# O redirect vence a allowlist e manda TODO envio para o número de teste.
+bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --waha real \
+  --whatsapp-redirect-to 5511987654321
+# Alternativa: só entrega para os números da allowlist (CSV)
+bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --waha real \
+  --whatsapp-allowlist 5511987654321,5521999998888
+
+# Conferir o parsing/estado das flags sem subir nada
+bash e2e-maestro/scripts/stack-up.sh --dry-run --waha real --whatsapp-redirect-to 11987654321
+
 # Depois de subir: semear e rodar
 bash e2e-maestro/scripts/db-seed.sh --reset
 bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
@@ -220,7 +232,7 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 bash e2e-maestro/scripts/db-recreate.sh
 ```
 
-O resumo final imprime branches/SHAs, worktrees, URLs/portas de cada worker e os logs (`.runs/api.log`, `.runs/proxy.log`, `.runs/web.log`; workers em `.runs/w<k>/`); com `--waha mock`, imprime também a URL do Fake WAHA.
+O resumo final imprime branches/SHAs, worktrees, URLs/portas de cada worker e os logs (`.runs/api.log`, `.runs/proxy.log`, `.runs/web.log`; workers em `.runs/w<k>/`); com `--waha mock|real`, imprime também a URL do WAHA e o estado da trava de dev (`WHATSAPP_DEV_REDIRECT_TO`/`WHATSAPP_DEV_ALLOWLIST`). Com `--waha real` sem nenhuma trava, o resumo traz um **ALERTA**: o número conectado é real e a API pode notificar clientes.
 
 ### Inspeção e kill de processos (`stack-procs.sh`)
 
@@ -248,11 +260,11 @@ bash e2e-maestro/scripts/stack-procs.sh kill 12345
 bash e2e-maestro/scripts/stack-down.sh
 ```
 
-Derruba `workers-down.sh --all` (workers + Worker 1 + Postgres), encerra o Fake WAHA (`waha-mock-stop.sh`), roda `stack-procs.sh kill --all` para limpar órfãos por porta/assinatura, remove as worktrees `.runs/worktrees/{api,front}` com `git worktree remove --force` + `git worktree prune` e apaga `.runs/stack.env`.
+Derruba `workers-down.sh --all` (workers + Worker 1 + Postgres), encerra o Fake WAHA (`waha-mock-stop.sh`) e o container WAHA real (`waha-real-stop.sh`), roda `stack-procs.sh kill --all` para limpar órfãos por porta/assinatura, remove as worktrees `.runs/worktrees/{api,front}` com `git worktree remove --force` + `git worktree prune` e apaga `.runs/stack.env`.
 
-- **Estado** (`.runs/stack.env`): `API_BASE_DIR`/`FRONT_BASE_DIR` (checkouts principais), `API_DIR`/`FRONT_DIR` (worktrees ativos), `API_BRANCH`/`API_SHA`, `FRONT_BRANCH`/`FRONT_SHA`, `API_WORKTREE`/`FRONT_WORKTREE`, `STACK_JOBS` e `WAHA_MODE` (`none|mock`; com mock também `WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`).
-- `stack-up.sh` **recusa** subir se já existe `.runs/stack.env`; rode `stack-down.sh` antes de trocar de refs. Ele também falha cedo se as portas da stack (incluindo `E2E_WAHA_PORT` com `--waha mock`) já estiverem ocupadas.
-- Com `--jobs N`, as worktrees de API/front são compartilhadas por todos os workers (mesmo comportamento da §5); cada worker mantém database, portas e `E2E_RUNS_DIR` próprios. O Fake WAHA é único para a stack (como o Postgres) e é compartilhado pelos workers.
+- **Estado** (`.runs/stack.env`): `API_BASE_DIR`/`FRONT_BASE_DIR` (checkouts principais), `API_DIR`/`FRONT_DIR` (worktrees ativos), `API_BRANCH`/`API_SHA`, `FRONT_BRANCH`/`FRONT_SHA`, `API_WORKTREE`/`FRONT_WORKTREE`, `STACK_JOBS`, `WAHA_MODE` (`none|mock|real`) e as travas `WHATSAPP_DEV_REDIRECT_TO`/`WHATSAPP_DEV_ALLOWLIST`; com mock, `WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`; com real, também `WAHA_CONTAINER`/`WAHA_IMAGE`/`WAHA_VOLUME`/`WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`.
+- `stack-up.sh` **recusa** subir se já existe `.runs/stack.env`; rode `stack-down.sh` antes de trocar de refs. Ele também falha cedo se as portas da stack (incluindo `E2E_WAHA_PORT` com `--waha mock|real`) já estiverem ocupadas — com `--waha real`, um container `e2e-maestro-waha` já saudável é reaproveitado.
+- Com `--jobs N`, as worktrees de API/front são compartilhadas por todos os workers (mesmo comportamento da §5); cada worker mantém database, portas e `E2E_RUNS_DIR` próprios. O WAHA (mock ou real) é único para a stack (como o Postgres) e é compartilhado pelos workers.
 
 ---
 
@@ -315,3 +327,73 @@ Campos aceitos em `POST /_mock/state`: `status`, `exists`, `errorCode`, `sendErr
 - Estado por execução em `$E2E_RUNS_DIR`: `waha.pid`, `waha.env`, `waha-mock.log` e `waha-messages.jsonl` (JSONL opcional; a lista em memória é servida por `/_mock/messages`).
 - `stack-procs.sh list` mostra `waha` por PID file, porta e assinatura de comando (pega órfãos); `stack-procs.sh kill waha` encerra o mock e libera a porta.
 - Testes: `python3 e2e-maestro/scripts/tests/test_waha_mock.py -v` (contrato de todas as rotas/estados) e `bash e2e-maestro/scripts/tests/test-waha-stack.sh` (start/stop idempotentes + detecção/kill pelo `stack-procs.sh`, em cópia temporária e porta livre).
+
+---
+
+## 8. WAHA real local em Docker (`--waha real`)
+
+Para validar o WhatsApp **de ponta a ponta** (QR Code real, sessão pareada e envio de verdade), suba o WAHA real em um container Docker isolado. Ele usa a mesma imagem + engine do `workshop_rest_api` (`devlikeapro/waha:noweb-2026.11.1`, digest fixo em `E2E_WAHA_IMAGE`), publica **somente** `127.0.0.1:${E2E_WAHA_PORT:-3010}` e autentica com a chave sintética `E2E_WAHA_API_KEY` (nunca use uma chave real).
+
+> **Atenção:** aqui o número conectado é real. Use sempre uma trava de dev. Com `--whatsapp-redirect-to`, todo envio vai para o seu número de teste; com `--whatsapp-allowlist`, só os números listados recebem. Sem nenhuma das duas, `stack-up.sh` e `api-start.sh` imprimem um alerta e a API pode notificar clientes reais.
+
+### Smoke test manual (QR Code no Flutter Web local)
+
+```bash
+# 1. Garanta o .env e a massa base
+cp -n e2e-maestro/.env.example e2e-maestro/.env
+bash e2e-maestro/scripts/stack-up.sh --waha real \
+  --whatsapp-redirect-to 5511987654321   # troque pelo SEU número (DDD + 8/9 dígitos ou 55...)
+bash e2e-maestro/scripts/db-seed.sh --reset
+
+# 2. Abra o Flutter Web e faça login
+#    http://localhost:3000
+
+# 3. Conecte o WhatsApp
+#    Configurações > Mensagens > "Conectar WhatsApp" > escaneie o QR Code
+#    no celular (WhatsApp > Dispositivos conectados > Conectar dispositivo).
+#    O container já sobe a sessão WHATSAPP_START_SESSION; se o QR expirar,
+#    clique em "Conectar WhatsApp" de novo.
+
+# 4. Dispare uma notificação (ex.: mudar o status de uma OS com cliente elegível)
+#    e confirme que a mensagem chegou no número do redirect, não no cliente.
+
+# 5. Acompanhe o WAHA e a API
+docker logs -f e2e-maestro-waha
+tail -f e2e-maestro/.runs/api.log
+
+# 6. Teardown (o stack-down para e remove o container; o volume de pareamento fica)
+bash e2e-maestro/scripts/stack-down.sh
+
+# Apagar também o pareamento (próxima subida pede QR novo)
+bash e2e-maestro/scripts/waha-real-stop.sh --wipe
+```
+
+- **Estado da trava no resumo**: `redirect` vence `allowlist` (igual ao backend); o resumo final mostra qual está ativa, o número canônico e o alerta quando não há nenhuma.
+- **Variáveis de ambiente**: `WHATSAPP_DEV_REDIRECT_TO` e `WHATSAPP_DEV_ALLOWLIST` também funcionam sem flags; a flag vence o ambiente.
+- **Sessão persistente**: o volume default `e2e-maestro-waha-sessions` preserva o pareamento entre `stop`/`start` e `stack-down.sh`. Ele só é apagado com `waha-real-stop.sh --wipe`.
+- **Sem QR no dashboard**: o dashboard/Swagger ficam desligados, como em produção. O QR sai pela API (`GET /v1/whatsapp/qr`, usado pelo Flutter) ou direto do WAHA:
+
+```bash
+curl -fsS -H "X-Api-Key: ${E2E_WAHA_API_KEY:-e2e-maestro-waha-key-synthetic}" \
+  "http://127.0.0.1:${E2E_WAHA_PORT:-3010}/api/${E2E_WAHA_SESSION:-default}/auth/qr?format=image" \
+  -o /tmp/waha-qr.png
+```
+
+### Scripts e inspeção
+
+```bash
+# Só o container (fora do stack-up), em qualquer E2E_RUNS_DIR/porta
+bash e2e-maestro/scripts/waha-real-start.sh
+E2E_RUNS_DIR=.runs/w2 E2E_WAHA_PORT=3012 bash e2e-maestro/scripts/waha-real-start.sh
+bash e2e-maestro/scripts/waha-real-stop.sh          # preserva o pareamento
+bash e2e-maestro/scripts/waha-real-stop.sh --wipe   # apaga o volume de sessões
+
+# stack-procs.sh vê o container como componente waha
+bash e2e-maestro/scripts/stack-procs.sh list        # waha - <container> <porta> vivo (container)
+bash e2e-maestro/scripts/stack-procs.sh kill waha   # encerra mock e/ou container real
+```
+
+- Configuração em `.env`: `E2E_WAHA_CONTAINER` (`e2e-maestro-waha`), `E2E_WAHA_IMAGE`, `E2E_WAHA_VOLUME` (default `<container>-sessions`), `E2E_WAHA_PORT` (`3010`), `E2E_WAHA_SESSION` (`default`), `E2E_WAHA_API_KEY`, `E2E_WAHA_TIMEOUT_SEC` (`120`, healthcheck em `/ping`).
+- Estado em `$E2E_RUNS_DIR/waha-real.env`; logs do container em `docker logs -f e2e-maestro-waha`.
+- `--waha mock` continua sendo o caminho para flows automatizados (sem celular/QR); `--waha real` é para o smoke manual. Os workers 2..N compartilham o mesmo WAHA da stack.
+- Teste da integração (docker de mentira, não baixa imagem): `bash e2e-maestro/scripts/tests/test-waha-real-stack.sh`.
