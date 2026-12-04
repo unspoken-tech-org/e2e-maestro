@@ -2,7 +2,7 @@
 # Derruba a stack E2E inteira (unidade systemd transitória -> watchdog -> workers
 # w2..w3 -> Worker 1 -> WAHA mock/real -> Postgres), limpa processos/containers
 # órfãos e remove as worktrees temporárias criadas por stack-up.sh, além de
-# limpar .runs/stack.env e .runs/stack-unit.env.
+# limpar .runs/stack.env, .runs/stack-unit.env e .runs/stack-unit.envfile.
 #
 # Uso:
 #   bash e2e-maestro/scripts/stack-down.sh
@@ -152,6 +152,10 @@ fi
 if [[ -f "$STACK_UNIT_MARKER" ]]; then
   rm -f "$STACK_UNIT_MARKER"
   echo "[stack-down] ${STACK_UNIT_MARKER#"$E2E_ROOT"/} removido."
+fi
+if [[ -f "$STACK_UNIT_ENV_FILE" ]]; then
+  rm -f "$STACK_UNIT_ENV_FILE"
+  echo "[stack-down] ${STACK_UNIT_ENV_FILE#"$E2E_ROOT"/} removido."
 fi
 rmdir "$WORKTREES_DIR" 2>/dev/null || true
 

@@ -7,7 +7,8 @@
 # comum a stack-up.sh, stack-down.sh e stack-procs.sh:
 #   - derivação do nome (`stack-<slug>`) a partir das refs de API/front;
 #   - detecção de systemd de usuário disponível;
-#   - leitura/escrita do marcador `.runs/stack-unit.env`.
+#   - leitura/escrita do marcador `.runs/stack-unit.env`;
+#   - geração do EnvironmentFile 0600 com o ambiente repassado à unidade.
 #
 # Requer lib.sh já carregado (define E2E_ROOT). Não use isolado.
 # shellcheck disable=SC2034
@@ -16,22 +17,29 @@
 # escrever .runs/stack.env, stack-down.sh ainda encontra o nome da unidade.
 STACK_UNIT_MARKER="${STACK_UNIT_MARKER:-$E2E_ROOT/.runs/stack-unit.env}"
 
+# EnvironmentFile 0600 lido pelo systemd no start da unidade. Fica fora da
+# linha de comando para valores sensíveis não aparecerem em `ps`/`systemctl
+# show`; stack-down.sh apaga o arquivo.
+STACK_UNIT_ENV_FILE="${STACK_UNIT_ENV_FILE:-$E2E_ROOT/.runs/stack-unit.envfile}"
+
 # Variáveis de ambiente do chamador que o script relançado precisa receber.
-# As demais vêm do .env, que o próprio script carrega dentro da unidade.
+# Além desta lista explícita, stack_unit_env_file_write() repassa por prefixo
+# todo E2E_*, WAHA_*, WHATSAPP_*, FLUTTER_*, DART_* e PUB_*. As demais vêm do
+# .env, que o próprio script carrega dentro da unidade.
 STACK_FORWARD_ENV=(
   API_DIR FRONT_DIR
-  E2E_VIEWPORT E2E_RUNS_DIR
-  E2E_DB_HOST E2E_DB_PORT E2E_DB_NAME E2E_DB_USER E2E_DB_PASSWORD
-  E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT
-  E2E_WAHA_HOST E2E_WAHA_PORT E2E_WAHA_SESSION E2E_WAHA_API_KEY
-  E2E_WAHA_PHONE E2E_WAHA_PUSH_NAME E2E_WAHA_START_STATUS E2E_WAHA_TIMEOUT_SEC
-  E2E_WAHA_MODE E2E_WAHA_CONTAINER E2E_WAHA_IMAGE E2E_WAHA_VOLUME
-  E2E_STORAGE_NAMESPACE
-  WHATSAPP_NOTIFICATIONS_ENABLED WHATSAPP_PROVIDER
-  WAHA_BASE_URL WAHA_SESSION WAHA_API_KEY
-  WHATSAPP_DEV_REDIRECT_TO WHATSAPP_DEV_ALLOWLIST
-  E2E_CORS_EXTRA_ORIGINS
+  MAESTRO_HOME MAESTRO_BIN
+  PATH HOME USER LOGNAME SHELL LANG LANGUAGE LC_ALL LC_MESSAGES TZ TERM
+  XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME TMPDIR
+  SSH_AUTH_SOCK SSH_AGENT_PID
+  GIT_SSH GIT_SSH_COMMAND GIT_ASKPASS
+  DOCKER_HOST DOCKER_CONTEXT DOCKER_CONFIG
+  MAVEN_OPTS GRADLE_OPTS GRADLE_USER_HOME
+  JAVA_HOME JAVA_TOOL_OPTIONS _JAVA_OPTIONS
+  PUB_CACHE FLUTTER_ROOT
+  http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY
 )
+STACK_FORWARD_ENV_PREFIXES=(E2E_ WAHA_ WHATSAPP_ FLUTTER_ DART_ PUB_)
 
 # `true` se `systemd-run` e um gerenciador de usuário estão acessíveis. É o
 # mesmo teste que autoriza o relançamento; sem ele, vale o caminho `setsid`.
@@ -39,6 +47,21 @@ stack_systemd_available() {
   command -v systemd-run >/dev/null 2>&1 || return 1
   command -v systemctl >/dev/null 2>&1 || return 1
   systemctl --user show-environment >/dev/null 2>&1
+}
+
+# `--expand-environment=no` existe desde o systemd 254. Em versões antigas,
+# stack-up.sh escapa `$` nos argumentos antes de chamar o systemd-run.
+stack_systemd_expand_environment_supported() {
+  command -v systemd-run >/dev/null 2>&1 || return 1
+  systemd-run --help 2>&1 | grep -q -- '--expand-environment'
+}
+
+# Estado do linger do usuário (yes/no) quando loginctl está disponível.
+stack_linger_state() {
+  command -v loginctl >/dev/null 2>&1 || return 1
+  local user="${USER:-}"
+  [[ -n "$user" ]] || user="$(id -un)"
+  loginctl show-user "$user" -p Linger --value 2>/dev/null
 }
 
 # Normaliza uma ref para [a-z0-9-], sem `--` repetidos nem `-` nas pontas.
@@ -95,6 +118,67 @@ stack_unit_state() {
   fi
   state="$(systemctl --user is-active "$unit" 2>/dev/null || true)"
   printf '%s\n' "${state:-desconhecido}"
+}
+
+# Escapa um valor para o parser de EnvironmentFile do systemd: dentro de aspas
+# duplas valem \" e \\; `$` e `%` são literais (não há expansão no arquivo).
+stack_env_file_escape() {
+  local value="$1"
+  value="${value//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  printf '%s' "$value"
+}
+
+# Grava em $1 um EnvironmentFile 0600 com o ambiente do chamador. Usa lista
+# explícita + prefixos conhecidos, deduplicando nomes. Variáveis com newline
+# não são representáveis no formato e são ignoradas com aviso.
+stack_unit_env_file_write() {
+  local out="$1" tmp var value prefix
+  local -a names=()
+  local -A seen=()
+
+  for var in "${STACK_FORWARD_ENV[@]}"; do
+    if [[ -v "$var" ]]; then
+      seen["$var"]=1
+    fi
+  done
+  while IFS= read -r var; do
+    [[ "$var" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || continue
+    for prefix in "${STACK_FORWARD_ENV_PREFIXES[@]}"; do
+      if [[ "$var" == "$prefix"* ]]; then
+        seen["$var"]=1
+        break
+      fi
+    done
+  done < <(compgen -e)
+  if (( ${#seen[@]} > 0 )); then
+    mapfile -t names < <(printf '%s\n' "${!seen[@]}" | LC_ALL=C sort)
+  else
+    names=()
+  fi
+
+  mkdir -p "$(dirname "$out")"
+  tmp="$( (umask 077; mktemp "$out.tmp.XXXXXX") )" || return 1
+  chmod 600 "$tmp"
+  {
+    printf '# Ambiente repassado por stack-up.sh à unidade systemd transitória.\n'
+    for var in "${names[@]}"; do
+      value="${!var}"
+      if [[ "$value" == *$'\n'* ]]; then
+        printf '[stack] AVISO: %s contém newline; não será repassada à unidade.\n' "$var" >&2
+        continue
+      fi
+      printf '%s="%s"\n' "$var" "$(stack_env_file_escape "$value")"
+    done
+  } >"$tmp"
+  chmod 600 "$tmp"
+  mv -f "$tmp" "$out"
+}
+
+stack_unit_env_file_remove() {
+  local file="${1:-$STACK_UNIT_ENV_FILE}"
+  [[ -f "$file" ]] || return 0
+  rm -f "$file"
 }
 
 stack_unit_marker_write() {
