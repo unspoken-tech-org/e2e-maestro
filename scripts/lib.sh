@@ -8,12 +8,23 @@ E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # tudo e uma stack isolada (worker) não conseguiria trocar banco/portas/estado:
 #   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_API_PORT=8095 \
 #     bash e2e-maestro/scripts/api-start.sh
+# API_DIR/FRONT_DIR também são overrides: stack-up.sh aponta ambos para as
+# worktrees em .runs/worktrees (inclusive nos workers 2..N via workers-up.sh).
 _E2E_OVERRIDE_VARS=(
+  API_DIR FRONT_DIR
   E2E_VIEWPORT
   E2E_RUNS_DIR
   E2E_DB_HOST E2E_DB_PORT E2E_DB_NAME E2E_DB_USER E2E_DB_PASSWORD
   E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT
+  E2E_WAHA_HOST E2E_WAHA_PORT E2E_WAHA_SESSION E2E_WAHA_API_KEY
+  E2E_WAHA_MODE E2E_WAHA_CONTAINER E2E_WAHA_IMAGE E2E_WAHA_VOLUME
+  E2E_WAHA_TIMEOUT_SEC
   E2E_STORAGE_NAMESPACE
+  # WhatsApp da API: stack-up.sh exporta estes valores para a API e eles não
+  # podem ser sobrescritos por um .env local ao sourcing deste arquivo.
+  WHATSAPP_NOTIFICATIONS_ENABLED WHATSAPP_PROVIDER
+  WAHA_BASE_URL WAHA_SESSION WAHA_API_KEY
+  WHATSAPP_DEV_REDIRECT_TO WHATSAPP_DEV_ALLOWLIST
 )
 declare -A _CALLER_ENV=()
 for _var in "${_E2E_OVERRIDE_VARS[@]}"; do
@@ -58,6 +69,22 @@ E2E_DB_PASSWORD="${E2E_DB_PASSWORD:-pass}"
 E2E_API_PORT="${E2E_API_PORT:-8085}"
 E2E_PROXY_PORT="${E2E_PROXY_PORT:-8086}"
 E2E_WEB_PORT="${E2E_WEB_PORT:-3000}"
+# Fake WAHA (scripts/waha-mock.py): porta isolada das demais e chave sintética
+# local. `E2E_WAHA_API_KEY=""` desliga a validação de X-Api-Key no mock.
+E2E_WAHA_HOST="${E2E_WAHA_HOST:-127.0.0.1}"
+E2E_WAHA_PORT="${E2E_WAHA_PORT:-3010}"
+E2E_WAHA_SESSION="${E2E_WAHA_SESSION:-default}"
+E2E_WAHA_API_KEY="${E2E_WAHA_API_KEY:-e2e-maestro-waha-key-synthetic}"
+E2E_WAHA_PHONE="${E2E_WAHA_PHONE:-5511987654321}"
+E2E_WAHA_PUSH_NAME="${E2E_WAHA_PUSH_NAME:-Oficina E2E}"
+E2E_WAHA_START_STATUS="${E2E_WAHA_START_STATUS:-SCAN_QR_CODE}"
+# WAHA real em Docker (scripts/waha-real-start.sh): mesma imagem + digest do
+# apps/api/compose/{local,production}.yml do workshop_rest_api (engine NOWEB).
+# O container fica restrito a 127.0.0.1 e usa uma chave sintética, nunca real.
+E2E_WAHA_CONTAINER="${E2E_WAHA_CONTAINER:-e2e-maestro-waha}"
+E2E_WAHA_IMAGE="${E2E_WAHA_IMAGE:-devlikeapro/waha:noweb-2026.11.1@sha256:64aa714ae0c25441e2e94f2bcc91ad2174656c5598d7861be4052c9fe5b53022}"
+E2E_WAHA_VOLUME="${E2E_WAHA_VOLUME:-${E2E_WAHA_CONTAINER}-sessions}"
+E2E_WAHA_TIMEOUT_SEC="${E2E_WAHA_TIMEOUT_SEC:-120}"
 # Namespace do storage local do Flutter Web (por worker: e2e_maestro_w2, ...).
 E2E_STORAGE_NAMESPACE="${E2E_STORAGE_NAMESPACE:-e2e_maestro}"
 E2E_VIEWPORT="${E2E_VIEWPORT:-1920x1400}"

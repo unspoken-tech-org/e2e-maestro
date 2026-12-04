@@ -1,0 +1,600 @@
+#!/usr/bin/env bash
+# Sobe a stack E2E completa (Postgres + API + proxy + Flutter Web) a partir de
+# worktrees git isolados de branches/tags/commits do backend e do front, sem
+# tocar na branch nem nos arquivos não commitados de API_DIR/FRONT_DIR.
+#
+# Uso:
+#   bash e2e-maestro/scripts/stack-up.sh
+#   bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature
+#   bash e2e-maestro/scripts/stack-up.sh --api-branch feat/back --front-branch feat/front
+#   bash e2e-maestro/scripts/stack-up.sh --no-fetch --api-branch origin/main
+#   bash e2e-maestro/scripts/stack-up.sh --jobs 2
+#   bash e2e-maestro/scripts/stack-up.sh --waha mock
+#   bash e2e-maestro/scripts/stack-up.sh --waha real \
+#     --whatsapp-redirect-to 5511987654321
+#   bash e2e-maestro/scripts/stack-up.sh --dry-run --waha real
+#
+# Flags:
+#   --branch <ref>        ref (branch/tag/commit) usada na API e no front
+#   --api-branch <ref>    ref do workshop_rest_api (default origin/main)
+#   --front-branch <ref>  ref do flutter-workshop-front (default origin/main)
+#   --jobs <N>            sobe também os workers w2..wN (N = 1..3, default 1)
+#   --waha <modo>         none|mock|real (default none): mock sobe o Fake WAHA
+#                         local; real sobe o container WAHA em Docker. Nos dois
+#                         casos liga WHATSAPP_PROVIDER=waha na API.
+#   --whatsapp-redirect-to <numero>
+#                         trava de dev: todo envio vai para este número de teste
+#                         (vence a allowlist; default WHATSAPP_DEV_REDIRECT_TO)
+#   --whatsapp-allowlist <csv>
+#                         trava de dev: só entrega para estes números
+#                         (default WHATSAPP_DEV_ALLOWLIST)
+#   --dry-run             valida as flags e imprime a configuração, sem subir nada
+#   --no-fetch            não roda `git fetch origin` nos repositórios base
+#   -h, --help            mostra esta ajuda
+#
+# As worktrees ficam em .runs/worktrees/{api,front} (detached HEAD) e o estado
+# da stack ativa em .runs/stack.env. Teardown: bash e2e-maestro/scripts/stack-down.sh
+set -euo pipefail
+# shellcheck source=scripts/lib.sh
+source "$(dirname "$0")/lib.sh"
+
+SCRIPTS="$E2E_ROOT/scripts"
+STACK_RUNS_DIR="$E2E_ROOT/.runs"
+STACK_STATE="$STACK_RUNS_DIR/stack.env"
+WORKTREES_DIR="$STACK_RUNS_DIR/worktrees"
+API_WT="$WORKTREES_DIR/api"
+FRONT_WT="$WORKTREES_DIR/front"
+DEFAULT_REF="origin/main"
+
+# A stack canônica é sempre a do Worker 1 (`.runs`), mesmo que o chamador tenha
+# exportado E2E_RUNS_DIR de outro worker: stack.env e worktrees têm endereço fixo.
+export E2E_RUNS_DIR="$STACK_RUNS_DIR"
+RUNS_DIR="$STACK_RUNS_DIR"
+
+usage() {
+  sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//' >&2
+  exit 2
+}
+
+BRANCH_REF=""
+API_REF=""
+FRONT_REF=""
+JOBS=1
+DO_FETCH=1
+DRY_RUN=0
+WAHA_MODE="none"
+WAHA_REDIRECT_TO="${WHATSAPP_DEV_REDIRECT_TO:-}"
+WAHA_ALLOWLIST="${WHATSAPP_DEV_ALLOWLIST:-}"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --branch)
+      [[ $# -ge 2 ]] || { echo "[stack] --branch exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      BRANCH_REF="$2"
+      shift 2
+      ;;
+    --api-branch)
+      [[ $# -ge 2 ]] || { echo "[stack] --api-branch exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      API_REF="$2"
+      shift 2
+      ;;
+    --front-branch)
+      [[ $# -ge 2 ]] || { echo "[stack] --front-branch exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      FRONT_REF="$2"
+      shift 2
+      ;;
+    --jobs)
+      [[ $# -ge 2 ]] || { echo "[stack] --jobs exige um valor (1..3)." >&2; exit 2; }
+      JOBS="$2"
+      shift 2
+      ;;
+    --waha)
+      [[ $# -ge 2 ]] || { echo "[stack] --waha exige um valor (none|mock|real)." >&2; exit 2; }
+      WAHA_MODE="$2"
+      shift 2
+      ;;
+    --whatsapp-redirect-to)
+      [[ $# -ge 2 ]] || { echo "[stack] --whatsapp-redirect-to exige um número." >&2; exit 2; }
+      WAHA_REDIRECT_TO="$2"
+      shift 2
+      ;;
+    --whatsapp-allowlist)
+      [[ $# -ge 2 ]] || { echo "[stack] --whatsapp-allowlist exige uma lista CSV de números." >&2; exit 2; }
+      WAHA_ALLOWLIST="$2"
+      shift 2
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    --no-fetch)
+      DO_FETCH=0
+      shift
+      ;;
+    -h|--help) usage ;;
+    *)
+      echo "[stack] Flag desconhecida: $1" >&2
+      usage
+      ;;
+  esac
+done
+
+if [[ ! "$JOBS" =~ ^[1-3]$ ]]; then
+  echo "[stack] --jobs inválido: '$JOBS' (use 1, 2 ou 3)." >&2
+  exit 2
+fi
+
+case "$WAHA_MODE" in
+  none|mock|real) ;;
+  *)
+    echo "[stack] --waha inválido: '$WAHA_MODE' (use none, mock ou real)." >&2
+    exit 2
+    ;;
+esac
+
+# Mesma normalização do WhatsAppPhoneNormalizer do backend: DDD + 8/9 dígitos
+# (com ou sem 55). Validar aqui evita descobrir uma trava inválida só no boot.
+canonical_whatsapp_digits() {
+  local digits="$1"
+  digits="${digits//[^0-9]/}"
+  digits="${digits#"${digits%%[!0]*}"}"
+  if [[ ${#digits} -eq 10 || ${#digits} -eq 11 ]]; then
+    digits="55$digits"
+  fi
+  if [[ ${#digits} -eq 12 || ${#digits} -eq 13 ]] && [[ "$digits" == 55* ]]; then
+    printf '%s\n' "$digits"
+    return 0
+  fi
+  return 1
+}
+
+GUARD_REDIRECT=""
+GUARD_ALLOWLIST=""
+GUARD_ALLOWLIST_COUNT=0
+if [[ -n "$WAHA_REDIRECT_TO" ]]; then
+  if ! GUARD_REDIRECT="$(canonical_whatsapp_digits "$WAHA_REDIRECT_TO")"; then
+    echo "[stack] ERRO: --whatsapp-redirect-to inválido: '$WAHA_REDIRECT_TO'." >&2
+    echo "[stack]       Use DDD + 8/9 dígitos (ex.: 11987654321) ou 55 + número." >&2
+    exit 2
+  fi
+fi
+if [[ -n "$WAHA_ALLOWLIST" ]]; then
+  IFS=',' read -r -a _allow_entries <<<"$WAHA_ALLOWLIST"
+  for _entry in "${_allow_entries[@]}"; do
+    _entry="${_entry#"${_entry%%[![:space:]]*}"}"
+    _entry="${_entry%"${_entry##*[![:space:]]}"}"
+    [[ -n "$_entry" ]] || continue
+    if ! _canonical="$(canonical_whatsapp_digits "$_entry")"; then
+      echo "[stack] ERRO: --whatsapp-allowlist tem número inválido: '$_entry'." >&2
+      echo "[stack]       Use DDD + 8/9 dígitos (ex.: 11987654321) ou 55 + número." >&2
+      exit 2
+    fi
+    if [[ -n "$GUARD_ALLOWLIST" ]]; then
+      GUARD_ALLOWLIST+=","
+    fi
+    GUARD_ALLOWLIST+="$_canonical"
+    GUARD_ALLOWLIST_COUNT=$((GUARD_ALLOWLIST_COUNT + 1))
+  done
+  unset _allow_entries _entry _canonical
+  if (( GUARD_ALLOWLIST_COUNT == 0 )); then
+    echo "[stack] ERRO: --whatsapp-allowlist vazia." >&2
+    exit 2
+  fi
+fi
+
+# Precedência: a flag específica vence; --branch preenche o lado que ficou vazio.
+API_REF="${API_REF:-${BRANCH_REF:-$DEFAULT_REF}}"
+FRONT_REF="${FRONT_REF:-${BRANCH_REF:-$DEFAULT_REF}}"
+
+if (( DRY_RUN == 1 )); then
+  echo "=== stack-up --dry-run (nada será iniciado) ==="
+  printf '  %-26s %s\n' "API ref" "$API_REF"
+  printf '  %-26s %s\n' "front ref" "$FRONT_REF"
+  printf '  %-26s %s\n' "jobs" "$JOBS"
+  printf '  %-26s %s\n' "WAHA_MODE" "$WAHA_MODE"
+  if [[ "$WAHA_MODE" == "none" ]]; then
+    printf '  %-26s %s\n' "WHATSAPP_PROVIDER" "noop (desligado)"
+  else
+    printf '  %-26s %s\n' "WHATSAPP_PROVIDER" "waha"
+    printf '  %-26s %s\n' "WAHA_BASE_URL" "http://127.0.0.1:$E2E_WAHA_PORT"
+    printf '  %-26s %s\n' "WAHA_SESSION" "$E2E_WAHA_SESSION"
+  fi
+  if [[ "$WAHA_MODE" == "real" ]]; then
+    printf '  %-26s %s\n' "WAHA_CONTAINER" "$E2E_WAHA_CONTAINER"
+    printf '  %-26s %s\n' "WAHA_IMAGE" "$E2E_WAHA_IMAGE"
+    if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+      printf '  %-26s %s\n' "docker" "disponível"
+    else
+      printf '  %-26s %s\n' "docker" "INDISPONÍVEL (necessário para --waha real)"
+    fi
+  fi
+  printf '  %-26s %s\n' "WHATSAPP_DEV_REDIRECT_TO" "${GUARD_REDIRECT:--}"
+  printf '  %-26s %s\n' "WHATSAPP_DEV_ALLOWLIST" "${GUARD_ALLOWLIST:--}"
+  if [[ -n "$GUARD_REDIRECT" ]]; then
+    printf '  %-26s %s\n' "trava de dev" "redirect (todo envio vai para $GUARD_REDIRECT)"
+  elif [[ -n "$GUARD_ALLOWLIST" ]]; then
+    printf '  %-26s %s\n' "trava de dev" "allowlist ($GUARD_ALLOWLIST_COUNT número(s))"
+  else
+    printf '  %-26s %s\n' "trava de dev" "NENHUMA"
+  fi
+  if [[ "$WAHA_MODE" == "real" && -z "$GUARD_REDIRECT" && -z "$GUARD_ALLOWLIST" ]]; then
+    echo "  AVISO: --waha real sem trava de dev pode enviar mensagens a clientes reais." >&2
+  fi
+  exit 0
+fi
+
+if [[ -e "$STACK_STATE" ]]; then
+  echo "[stack] ERRO: já existe uma stack registrada em $STACK_STATE." >&2
+  echo "[stack]       Derrube a atual antes de subir outra: bash $SCRIPTS/stack-down.sh" >&2
+  exit 1
+fi
+
+absolute_dir() {
+  local label="$1" dir="$2" candidate
+  if [[ -z "$dir" ]]; then
+    echo "[stack] ERRO: $label não configurado (veja .env / .env.example)." >&2
+    return 1
+  fi
+  if [[ "$dir" != /* ]]; then
+    for candidate in "$dir" "$(dirname "$E2E_ROOT")/$dir" "$E2E_ROOT/$dir"; do
+      if [[ -d "$candidate" ]]; then
+        dir="$candidate"
+        break
+      fi
+    done
+  fi
+  if [[ ! -d "$dir" ]]; then
+    echo "[stack] ERRO: $label não é um diretório: $dir" >&2
+    return 1
+  fi
+  (cd "$dir" && pwd -P)
+}
+
+require_git_repo() {
+  local label="$1" dir="$2"
+  if ! git -C "$dir" rev-parse --git-dir >/dev/null 2>&1; then
+    echo "[stack] ERRO: $label não é um repositório git: $dir" >&2
+    return 1
+  fi
+}
+
+API_BASE="$(absolute_dir "API_DIR" "$API_DIR")"
+FRONT_BASE="$(absolute_dir "FRONT_DIR" "$FRONT_DIR")"
+require_git_repo "API_DIR" "$API_BASE"
+require_git_repo "FRONT_DIR" "$FRONT_BASE"
+
+if (( DO_FETCH == 1 )); then
+  echo "[stack] git fetch origin (API: $API_BASE)..."
+  git -C "$API_BASE" fetch origin
+  echo "[stack] git fetch origin (front: $FRONT_BASE)..."
+  git -C "$FRONT_BASE" fetch origin
+fi
+
+# Resolve a ref para um commit. Depois do fetch, nomes curtos ("main",
+# "feat/x") preferem o remoto; refs já prefixadas e SHAs são usados como vieram.
+resolve_ref() {
+  local label="$1" repo="$2" ref="$3" candidate sha
+  local -a candidates=()
+  if [[ "$ref" == origin/* ]]; then
+    candidates=("$ref")
+  elif [[ "$ref" =~ ^[0-9a-fA-F]{7,40}$ ]]; then
+    candidates=("$ref")
+  else
+    candidates=("origin/$ref" "$ref")
+  fi
+  for candidate in "${candidates[@]}"; do
+    if sha="$(git -C "$repo" rev-parse --verify --quiet "${candidate}^{commit}")"; then
+      printf '%s\n' "$sha"
+      return 0
+    fi
+  done
+  echo "[stack] ERRO: ref '$ref' não encontrada em $label ($repo)." >&2
+  echo "[stack]       Use uma branch/tag/commit existente ou remova --no-fetch." >&2
+  return 1
+}
+
+API_SHA="$(resolve_ref "API" "$API_BASE" "$API_REF")"
+FRONT_SHA="$(resolve_ref "front" "$FRONT_BASE" "$FRONT_REF")"
+
+# Falha cedo (antes de criar worktrees/estado) se as portas da stack já estão em uso.
+waha_real_container_running() {
+  command -v docker >/dev/null 2>&1 &&
+    [[ "$(docker container inspect -f '{{.State.Running}}' "$E2E_WAHA_CONTAINER" 2>/dev/null || true)" == "true" ]]
+}
+
+check_ports_free() {
+  local k env_out var port
+  for ((k = 1; k <= JOBS; k++)); do
+    env_out="$(bash "$SCRIPTS/workers-up.sh" --env "$k")"
+    for var in E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT; do
+      port="$(sed -n "s/^export $var=//p" <<<"$env_out")"
+      if port_in_use "$port"; then
+        echo "[stack] ERRO: porta $port ($var do w$k) já está ocupada." >&2
+        echo "[stack]       Derrube a stack anterior antes: bash $SCRIPTS/stack-down.sh" >&2
+        exit 1
+      fi
+    done
+  done
+  case "$WAHA_MODE" in
+    mock)
+      if port_in_use "$E2E_WAHA_PORT"; then
+        echo "[stack] ERRO: porta $E2E_WAHA_PORT (Fake WAHA) já está ocupada." >&2
+        echo "[stack]       Derrube o mock antes: bash $SCRIPTS/waha-mock-stop.sh" >&2
+        exit 1
+      fi
+      ;;
+    real)
+      # Se o próprio container já está no ar, waha-real-start.sh o reaproveita;
+      # qualquer outro processo na porta é conflito.
+      if ! waha_real_container_running && port_in_use "$E2E_WAHA_PORT"; then
+        echo "[stack] ERRO: porta $E2E_WAHA_PORT (WAHA real) já está ocupada." >&2
+        echo "[stack]       Derrube o processo/container antes: bash $SCRIPTS/waha-real-stop.sh" >&2
+        exit 1
+      fi
+      ;;
+  esac
+}
+check_ports_free
+
+STARTED_DB=0
+STARTED_WAHA=0
+STARTED_API=0
+STARTED_PROXY=0
+STARTED_WEB=0
+STARTED_WORKERS=0
+DB_PREEXISTING=0
+
+if command -v docker >/dev/null 2>&1 &&
+  docker ps --format '{{.Names}}' 2>/dev/null | grep -Fxq 'e2e-maestro-db'; then
+  DB_PREEXISTING=1
+fi
+
+remove_worktree_path() {
+  local repo="$1" wt="$2"
+  if git -C "$repo" worktree list --porcelain 2>/dev/null | grep -Fxq "worktree $wt"; then
+    git -C "$repo" worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
+  elif [[ -d "$wt" ]]; then
+    rm -rf "$wt"
+  fi
+  git -C "$repo" worktree prune >/dev/null 2>&1 || true
+}
+
+prepare_worktree() {
+  local label="$1" repo="$2" wt="$3" sha="$4" ref="$5"
+  mkdir -p "$WORKTREES_DIR"
+  if [[ -e "$wt" ]]; then
+    echo "[stack] limpando worktree anterior de $label ($wt)..."
+    remove_worktree_path "$repo" "$wt"
+  fi
+  echo "[stack] criando worktree de $label: $ref @ ${sha:0:12} -> $wt"
+  git -C "$repo" worktree add --detach "$wt" "$sha" >/dev/null
+}
+
+write_state() {
+  local created tmp
+  created="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  tmp="$STACK_STATE.tmp.$$"
+  {
+    printf '# Stack E2E ativa — gerado por scripts/stack-up.sh em %s\n' "$created"
+    printf 'STACK_CREATED_AT=%q\n' "$created"
+    printf 'STACK_RUNS_DIR=%q\n' "$STACK_RUNS_DIR"
+    printf 'STACK_JOBS=%q\n' "$JOBS"
+    printf 'WAHA_MODE=%q\n' "$WAHA_MODE"
+    printf 'WHATSAPP_DEV_REDIRECT_TO=%q\n' "$GUARD_REDIRECT"
+    printf 'WHATSAPP_DEV_ALLOWLIST=%q\n' "$GUARD_ALLOWLIST"
+    case "$WAHA_MODE" in
+      mock)
+        printf 'WAHA_PORT=%q\n' "$E2E_WAHA_PORT"
+        printf 'WAHA_BASE_URL=%q\n' "http://127.0.0.1:$E2E_WAHA_PORT"
+        printf 'WAHA_SESSION=%q\n' "$E2E_WAHA_SESSION"
+        ;;
+      real)
+        printf 'WAHA_CONTAINER=%q\n' "$E2E_WAHA_CONTAINER"
+        printf 'WAHA_IMAGE=%q\n' "$E2E_WAHA_IMAGE"
+        printf 'WAHA_VOLUME=%q\n' "$E2E_WAHA_VOLUME"
+        printf 'WAHA_PORT=%q\n' "$E2E_WAHA_PORT"
+        printf 'WAHA_BASE_URL=%q\n' "http://127.0.0.1:$E2E_WAHA_PORT"
+        printf 'WAHA_SESSION=%q\n' "$E2E_WAHA_SESSION"
+        ;;
+    esac
+    printf 'API_BASE_DIR=%q\n' "$API_BASE"
+    printf 'API_BRANCH=%q\n' "$API_REF"
+    printf 'API_SHA=%q\n' "$API_SHA"
+    printf 'API_DIR=%q\n' "$API_WT"
+    printf 'API_WORKTREE=%q\n' "$API_WT"
+    printf 'FRONT_BASE_DIR=%q\n' "$FRONT_BASE"
+    printf 'FRONT_BRANCH=%q\n' "$FRONT_REF"
+    printf 'FRONT_SHA=%q\n' "$FRONT_SHA"
+    printf 'FRONT_DIR=%q\n' "$FRONT_WT"
+    printf 'FRONT_WORKTREE=%q\n' "$FRONT_WT"
+  } >"$tmp"
+  mv "$tmp" "$STACK_STATE"
+}
+
+rollback() {
+  local rc="${1:-$?}"
+  trap - ERR
+  set +e
+  echo "[stack] ERRO na subida (exit=$rc); revertendo o que já foi iniciado..." >&2
+  if (( STARTED_WORKERS == 1 )); then
+    bash "$SCRIPTS/workers-down.sh" "$JOBS" >/dev/null 2>&1
+  fi
+  if (( STARTED_WEB == 1 )); then
+    bash "$SCRIPTS/web-stop.sh" >/dev/null 2>&1
+  fi
+  if (( STARTED_PROXY == 1 )); then
+    bash "$SCRIPTS/proxy-stop.sh" >/dev/null 2>&1
+  fi
+  if (( STARTED_API == 1 )); then
+    bash "$SCRIPTS/api-stop.sh" >/dev/null 2>&1
+  fi
+  if (( STARTED_WAHA == 1 )); then
+    case "$WAHA_MODE" in
+      real) bash "$SCRIPTS/waha-real-stop.sh" >/dev/null 2>&1 ;;
+      mock) bash "$SCRIPTS/waha-mock-stop.sh" >/dev/null 2>&1 ;;
+    esac
+  fi
+  if (( STARTED_DB == 1 && DB_PREEXISTING == 0 )); then
+    bash "$SCRIPTS/db-down.sh" >/dev/null 2>&1
+  fi
+  remove_worktree_path "$API_BASE" "$API_WT"
+  remove_worktree_path "$FRONT_BASE" "$FRONT_WT"
+  rm -f "$STACK_STATE"
+  echo "[stack] rollback concluído." >&2
+  exit "$rc"
+}
+trap rollback ERR
+trap 'rollback 130' INT TERM
+
+mkdir -p "$RUNS_DIR"
+prepare_worktree "API" "$API_BASE" "$API_WT" "$API_SHA" "$API_REF"
+prepare_worktree "front" "$FRONT_BASE" "$FRONT_WT" "$FRONT_SHA" "$FRONT_REF"
+write_state
+
+# Os scripts de componente honram API_DIR/FRONT_DIR vindos do ambiente (lib.sh
+# preserva esses overrides), então workers-up.sh também sobe a partir das worktrees.
+export API_DIR="$API_WT"
+export FRONT_DIR="$FRONT_WT"
+
+# As flags são marcadas ANTES de cada subida: se o comando falhar no meio, o
+# rollback também limpa o que ele chegou a iniciar (processo/container parcial).
+echo "[stack] subindo Postgres (tmpfs, porta $E2E_DB_PORT)..."
+STARTED_DB=1
+bash "$SCRIPTS/db-up.sh"
+
+# Guard de dev e modo do WAHA valem para todos os workers (api-start.sh repassa
+# as variáveis ao bootRun; workers 2..N herdam o mesmo ambiente).
+export E2E_WAHA_MODE="$WAHA_MODE"
+export WHATSAPP_DEV_REDIRECT_TO="$GUARD_REDIRECT"
+export WHATSAPP_DEV_ALLOWLIST="$GUARD_ALLOWLIST"
+if [[ "$WAHA_MODE" != "none" ]]; then
+  export WHATSAPP_NOTIFICATIONS_ENABLED=true
+  export WHATSAPP_PROVIDER=waha
+  export WAHA_BASE_URL="http://127.0.0.1:$E2E_WAHA_PORT"
+  export WAHA_SESSION="$E2E_WAHA_SESSION"
+  export WAHA_API_KEY="$E2E_WAHA_API_KEY"
+fi
+
+if [[ "$WAHA_MODE" == "mock" ]]; then
+  echo "[stack] subindo Fake WAHA (porta $E2E_WAHA_PORT, sessão $E2E_WAHA_SESSION)..."
+  STARTED_WAHA=1
+  bash "$SCRIPTS/waha-mock-start.sh"
+elif [[ "$WAHA_MODE" == "real" ]]; then
+  if [[ -z "$GUARD_REDIRECT" && -z "$GUARD_ALLOWLIST" ]]; then
+    echo
+    echo "[stack] !!! ATENÇÃO: --waha real SEM trava de dev de WhatsApp !!!"
+    echo "[stack]     Este WAHA conecta um número real e a API pode notificar clientes."
+    echo "[stack]     Refaça com --whatsapp-redirect-to <seu-numero> (recomendado)"
+    echo "[stack]     ou --whatsapp-allowlist <csv> antes de conectar o celular."
+    echo
+  fi
+  echo "[stack] subindo WAHA real em Docker (127.0.0.1:$E2E_WAHA_PORT, container $E2E_WAHA_CONTAINER)..."
+  STARTED_WAHA=1
+  bash "$SCRIPTS/waha-real-start.sh" --port "$E2E_WAHA_PORT" --session "$E2E_WAHA_SESSION"
+fi
+
+echo "[stack] subindo API ($API_REF @ ${API_SHA:0:12})..."
+STARTED_API=1
+bash "$SCRIPTS/api-start.sh" "$API_WT"
+
+echo "[stack] subindo proxy de falhas (porta $E2E_PROXY_PORT -> API $E2E_API_PORT)..."
+STARTED_PROXY=1
+bash "$SCRIPTS/proxy-start.sh"
+
+echo "[stack] subindo Flutter Web ($FRONT_REF @ ${FRONT_SHA:0:12})..."
+STARTED_WEB=1
+bash "$SCRIPTS/web-start.sh" "$FRONT_WT"
+
+if (( JOBS > 1 )); then
+  echo "[stack] subindo workers 2..$JOBS (mesmas worktrees, portas isoladas)..."
+  STARTED_WORKERS=1
+  bash "$SCRIPTS/workers-up.sh" "$JOBS"
+fi
+
+trap - ERR INT TERM
+
+worker_port() {
+  local k="$1" comp="$2" env_out api proxy web
+  env_out="$(bash "$SCRIPTS/workers-up.sh" --env "$k")"
+  api="$(sed -n 's/^export E2E_API_PORT=//p' <<<"$env_out")"
+  proxy="$(sed -n 's/^export E2E_PROXY_PORT=//p' <<<"$env_out")"
+  web="$(sed -n 's/^export E2E_WEB_PORT=//p' <<<"$env_out")"
+  case "$comp" in
+    api) printf '%s\n' "$api" ;;
+    proxy) printf '%s\n' "$proxy" ;;
+    web) printf '%s\n' "$web" ;;
+  esac
+}
+
+print_summary() {
+  local k runs_rel
+  echo
+  echo "=== STACK E2E ATIVA (jobs=$JOBS) ==="
+  printf '  %-10s %s @ %s\n' "API" "$API_REF" "${API_SHA:0:12}"
+  printf '  %-10s %s @ %s\n' "front" "$FRONT_REF" "${FRONT_SHA:0:12}"
+  printf '  %-10s %s\n' "worktree" "${API_WT#"$E2E_ROOT"/} (API)"
+  printf '  %-10s %s\n' "" "${FRONT_WT#"$E2E_ROOT"/} (front)"
+  printf '  %-10s %s:%s (%s, tmpfs)\n' "Postgres" "$E2E_DB_HOST" "$E2E_DB_PORT" "$E2E_DB_NAME"
+  if [[ "$WAHA_MODE" == "mock" ]]; then
+    printf '  %-10s %s (sessão %s, mock; controle em /_mock/*)\n' \
+      "Fake WAHA" "http://127.0.0.1:$E2E_WAHA_PORT" "$E2E_WAHA_SESSION"
+  elif [[ "$WAHA_MODE" == "real" ]]; then
+    printf '  %-10s %s (sessão %s, container %s)\n' \
+      "WAHA real" "http://127.0.0.1:$E2E_WAHA_PORT" "$E2E_WAHA_SESSION" "$E2E_WAHA_CONTAINER"
+  fi
+  printf '  %-10s %s\n' "estado" "${STACK_STATE#"$E2E_ROOT"/}"
+  if [[ "$WAHA_MODE" != "none" ]]; then
+    if [[ -n "$GUARD_REDIRECT" ]]; then
+      echo
+      echo "  === TRAVA DE DEV ATIVA (WhatsApp) ==="
+      echo "  Todo envio vai para o número de teste $GUARD_REDIRECT (redirect)."
+      if [[ -n "$GUARD_ALLOWLIST" ]]; then
+        echo "  A allowlist também foi informada, mas o redirect vence."
+      fi
+    elif [[ -n "$GUARD_ALLOWLIST" ]]; then
+      echo
+      echo "  === TRAVA DE DEV ATIVA (WhatsApp) ==="
+      echo "  Só $GUARD_ALLOWLIST_COUNT número(s) da allowlist recebem mensagens."
+    elif [[ "$WAHA_MODE" == "real" ]]; then
+      echo
+      echo "  !!! ALERTA: WAHA REAL SEM TRAVA DE DEV !!!"
+      echo "  A API pode enviar WhatsApp para clientes reais. Derrube a stack e"
+      echo "  suba de novo com --whatsapp-redirect-to <seu-numero>."
+    fi
+  fi
+  echo
+  printf '  %-6s %-22s %-22s %-22s %s\n' "worker" "API" "proxy" "Flutter Web" "logs"
+  for ((k = 1; k <= JOBS; k++)); do
+    if (( k == 1 )); then
+      runs_rel=".runs"
+    else
+      runs_rel=".runs/w$k"
+    fi
+    printf '  %-6s %-22s %-22s %-22s %s\n' \
+      "w$k" \
+      "http://127.0.0.1:$(worker_port "$k" api)" \
+      "http://127.0.0.1:$(worker_port "$k" proxy)" \
+      "http://localhost:$(worker_port "$k" web)" \
+      "$runs_rel/{api,proxy,web}.log"
+  done
+  echo
+  echo "Próximos passos:"
+  echo "  bash $SCRIPTS/db-seed.sh --reset"
+  echo "  bash $SCRIPTS/run-flow.sh $E2E_ROOT/flows/smoke_customers.yaml"
+  if [[ "$WAHA_MODE" == "mock" ]]; then
+    echo "  curl -s http://127.0.0.1:$E2E_WAHA_PORT/_mock/messages  # envios registrados"
+    echo "  curl -s -X POST -H 'Content-Type: application/json' \\"
+    echo "       -d '{\"status\":\"WORKING\"}' http://127.0.0.1:$E2E_WAHA_PORT/_mock/state"
+  elif [[ "$WAHA_MODE" == "real" ]]; then
+    echo "  # Conecte o celular: Flutter Web (http://localhost:$E2E_WEB_PORT) >"
+    echo "  #   Configurações > Mensagens > Conectar WhatsApp > escaneie o QR Code."
+    echo "  # QR direto do WAHA (sem dashboard):"
+    echo "  #   curl -s -H \"X-Api-Key: \$E2E_WAHA_API_KEY\" \\"
+    echo "  #     http://127.0.0.1:$E2E_WAHA_PORT/api/$E2E_WAHA_SESSION/auth/qr -o qr.png"
+    echo "  docker logs -f $E2E_WAHA_CONTAINER"
+  fi
+  echo "  bash $SCRIPTS/stack-procs.sh list"
+  echo "  bash $SCRIPTS/stack-down.sh"
+}
+
+print_summary
