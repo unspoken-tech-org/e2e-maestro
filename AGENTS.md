@@ -341,7 +341,9 @@ Para validar o WhatsApp **de ponta a ponta** (QR Code real, sessão pareada e en
 ```bash
 # 1. Garanta o .env e a massa base
 cp -n e2e-maestro/.env.example e2e-maestro/.env
-bash e2e-maestro/scripts/stack-up.sh --waha real \
+# --branch vale para API e front; sem ele, os dois sobem de origin/main.
+# Use a ref que contém a trava de dev (ex.: origin/feature/operacao-comercial-os).
+bash e2e-maestro/scripts/stack-up.sh --branch origin/feature/operacao-comercial-os --waha real \
   --whatsapp-redirect-to 5511987654321   # troque pelo SEU número (DDD + 8/9 dígitos ou 55...)
 bash e2e-maestro/scripts/db-seed.sh --reset
 
@@ -371,7 +373,7 @@ bash e2e-maestro/scripts/waha-real-stop.sh --wipe
 - **Estado da trava no resumo**: `redirect` vence `allowlist` (igual ao backend); o resumo final mostra qual está ativa, o número canônico e o alerta quando não há nenhuma.
 - **Variáveis de ambiente**: `WHATSAPP_DEV_REDIRECT_TO` e `WHATSAPP_DEV_ALLOWLIST` também funcionam sem flags; a flag vence o ambiente.
 - **Sessão persistente**: o volume default `e2e-maestro-waha-sessions` preserva o pareamento entre `stop`/`start` e `stack-down.sh`. Ele só é apagado com `waha-real-stop.sh --wipe`.
-- **Sem QR no dashboard**: o dashboard/Swagger ficam desligados, como em produção. O QR sai pela API (`GET /v1/whatsapp/qr`, usado pelo Flutter) ou direto do WAHA:
+- **Sem QR no dashboard**: o dashboard/Swagger ficam desligados, como em produção. O QR sai pela API (`GET /v1/whatsapp-sessions/qr`, usado pelo Flutter) ou direto do WAHA:
 
 ```bash
 curl -fsS -H "X-Api-Key: ${E2E_WAHA_API_KEY:-e2e-maestro-waha-key-synthetic}" \
