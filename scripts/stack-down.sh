@@ -2,7 +2,8 @@
 # Derruba a stack E2E inteira (unidade systemd transitória -> watchdog -> workers
 # w2..w3 -> Worker 1 -> WAHA mock/real -> Postgres), limpa processos/containers
 # órfãos e remove as worktrees temporárias criadas por stack-up.sh, além de
-# limpar .runs/stack.env, .runs/stack-unit.env e .runs/stack-unit.envfile.
+# limpar .runs/stack.env, .runs/stack-unit.env, envfiles .runs/stack-unit.envfile*
+# (inclusive nomes únicos de execuções interrompidas) e .runs/.stack-journal.*.
 #
 # Uso:
 #   bash e2e-maestro/scripts/stack-down.sh
@@ -153,10 +154,23 @@ if [[ -f "$STACK_UNIT_MARKER" ]]; then
   rm -f "$STACK_UNIT_MARKER"
   echo "[stack-down] ${STACK_UNIT_MARKER#"$E2E_ROOT"/} removido."
 fi
+# Envfiles têm nome único por execução (e podem sobrar de uma execução
+# interrompida ou de versões antigas do systemd, sem Type=exec).
+for envfile in "$RUNS_ROOT"/stack-unit.envfile*; do
+  [[ -e "$envfile" ]] || continue
+  rm -f "$envfile"
+  echo "[stack-down] ${envfile#"$E2E_ROOT"/} removido."
+done
 if [[ -f "$STACK_UNIT_ENV_FILE" ]]; then
   rm -f "$STACK_UNIT_ENV_FILE"
   echo "[stack-down] ${STACK_UNIT_ENV_FILE#"$E2E_ROOT"/} removido."
 fi
+# Diretórios do follow do journal (FIFO + cursor) de execuções interrompidas.
+for journal_dir in "$RUNS_ROOT"/.stack-journal.*; do
+  [[ -d "$journal_dir" ]] || continue
+  rm -rf "$journal_dir"
+  echo "[stack-down] ${journal_dir#"$E2E_ROOT"/} removido."
+done
 rmdir "$WORKTREES_DIR" 2>/dev/null || true
 
 if (( procs_rc != 0 || wt_rc != 0 )); then

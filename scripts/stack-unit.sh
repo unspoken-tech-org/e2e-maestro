@@ -19,7 +19,9 @@ STACK_UNIT_MARKER="${STACK_UNIT_MARKER:-$E2E_ROOT/.runs/stack-unit.env}"
 
 # EnvironmentFile 0600 lido pelo systemd no start da unidade. Fica fora da
 # linha de comando para valores sensíveis não aparecerem em `ps`/`systemctl
-# show`; stack-down.sh apaga o arquivo.
+# show`. Com Type=exec o stack-up apaga o arquivo logo após o systemd-run
+# retornar; em versões antigas do systemd (sem Type=exec) ele fica até o
+# stack-down.sh.
 STACK_UNIT_ENV_FILE="${STACK_UNIT_ENV_FILE:-$E2E_ROOT/.runs/stack-unit.envfile}"
 
 # Variáveis de ambiente do chamador que o script relançado precisa receber.
@@ -54,6 +56,16 @@ stack_systemd_available() {
 stack_systemd_expand_environment_supported() {
   command -v systemd-run >/dev/null 2>&1 || return 1
   systemd-run --help 2>&1 | grep -q -- '--expand-environment'
+}
+
+# `Type=exec` existe desde o systemd 240. É o que garante que o systemd-run só
+# retorna depois que o systemd leu o EnvironmentFile e deu exec no script
+# relançado — e portanto que o envfile com segredos pode sair do disco na hora.
+stack_systemd_type_exec_supported() {
+  local version
+  version="$(systemctl --version 2>/dev/null | awk 'NR == 1 { print $2 }')"
+  [[ "$version" =~ ^[0-9]+$ ]] || return 1
+  (( version >= 240 ))
 }
 
 # Estado do linger do usuário (yes/no) quando loginctl está disponível.
@@ -160,7 +172,7 @@ stack_unit_env_file_write() {
   mkdir -p "$(dirname "$out")"
   tmp="$( (umask 077; mktemp "$out.tmp.XXXXXX") )" || return 1
   chmod 600 "$tmp"
-  {
+  if ! {
     printf '# Ambiente repassado por stack-up.sh à unidade systemd transitória.\n'
     for var in "${names[@]}"; do
       value="${!var}"
@@ -170,9 +182,22 @@ stack_unit_env_file_write() {
       fi
       printf '%s="%s"\n' "$var" "$(stack_env_file_escape "$value")"
     done
-  } >"$tmp"
+  } >"$tmp"; then
+    rm -f "$tmp"
+    return 1
+  fi
   chmod 600 "$tmp"
   mv -f "$tmp" "$out"
+}
+
+# Cria um EnvironmentFile 0600 vazio com nome único por execução. O nome único
+# impede que uma segunda execução concorrente do mesmo slug apague (ou
+# sobrescreva) o envfile da primeira ao falhar no systemd-run.
+stack_unit_env_file_new() {
+  local dir
+  dir="$(dirname "$STACK_UNIT_ENV_FILE")"
+  mkdir -p "$dir"
+  (umask 077; mktemp "$dir/stack-unit.envfile.XXXXXX")
 }
 
 stack_unit_env_file_remove() {
@@ -187,6 +212,34 @@ stack_unit_marker_write() {
   tmp="$STACK_UNIT_MARKER.tmp.$$"
   printf 'STACK_SYSTEMD_UNIT=%s\n' "$unit" >"$tmp"
   mv "$tmp" "$STACK_UNIT_MARKER"
+}
+
+# Cria o marcador apenas se ele ainda não existir, de forma atômica (link). Se
+# outra execução concorrente venceu a corrida, retorna 1 sem tocar no arquivo
+# dela — quem chama decide se ainda pode seguir.
+stack_unit_marker_create() {
+  local unit="$1" tmp
+  mkdir -p "$(dirname "$STACK_UNIT_MARKER")"
+  tmp="$(mktemp "$STACK_UNIT_MARKER.tmp.XXXXXX")" || return 1
+  printf 'STACK_SYSTEMD_UNIT=%s\n' "$unit" >"$tmp"
+  if ln "$tmp" "$STACK_UNIT_MARKER" 2>/dev/null; then
+    rm -f "$tmp"
+    return 0
+  fi
+  rm -f "$tmp"
+  return 1
+}
+
+# Desfaz a escrita do marcador sem apagar o de outra execução: restaura o
+# conteúdo anterior quando ele já existia, ou remove só o que esta criou.
+stack_unit_marker_rollback() {
+  local changed="$1" before_exists="$2" before_content="$3"
+  (( changed )) || return 0
+  if (( before_exists )); then
+    printf '%s' "$before_content" >"$STACK_UNIT_MARKER"
+  else
+    rm -f "$STACK_UNIT_MARKER"
+  fi
 }
 
 stack_unit_marker_read() {

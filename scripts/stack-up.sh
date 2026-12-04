@@ -313,59 +313,94 @@ JOURNAL_READER_PID=""
 JOURNAL_DIR=""
 JOURNAL_FIFO=""
 JOURNAL_CURSOR_FILE=""
+# Binário do journalctl; variável de teste permite simular falha imediata.
+STACK_JOURNALCTL_BIN="${STACK_JOURNALCTL_BIN:-journalctl}"
 
 # Cursor do journal antes do start: garante que só a saída desta execução seja
 # transmitida, sem repetir logs de execuções anteriores da unidade.
 journal_cursor_now() {
-  journalctl --user --no-pager -n 0 --show-cursor 2>/dev/null | sed -n 's/^-- cursor: //p' || true
+  "$STACK_JOURNALCTL_BIN" --user --no-pager -n 0 --show-cursor 2>/dev/null | sed -n 's/^-- cursor: //p' || true
 }
 
-# Lê o follow do journal por um FIFO e guarda o cursor final (impresso pelo
+# Lê o follow do journal por stdin e guarda o cursor final (impresso pelo
 # journalctl com --show-cursor ao receber SIGTERM), sem mostrá-lo ao usuário.
 journal_follow_reader() {
-  local fifo="$1" cursor_file="$2" line
+  local cursor_file="$1" line
   while IFS= read -r line; do
     case "$line" in
       "-- cursor: "*) printf '%s\n' "${line#-- cursor: }" >"$cursor_file" ;;
       *) printf '%s\n' "$line" ;;
     esac
-  done <"$fifo"
+  done
 }
 
 start_journal_follow() {
-  local unit="$1" cursor="$2" keep_fd
+  local unit="$1" cursor="$2" keep_fd rfd
   local -a follow_args=(--user -u "$unit" -f -o cat --no-pager --show-cursor)
 
   JOURNAL_DIR="$(mktemp -d "$RUNS_DIR/.stack-journal.XXXXXX")"
   JOURNAL_FIFO="$JOURNAL_DIR/follow.fifo"
   JOURNAL_CURSOR_FILE="$JOURNAL_DIR/cursor"
+  # Qualquer saída (set -e, sinais, erro no meio) remove o diretório temporário.
+  trap 'cleanup_journal_tmp' EXIT
   mkfifo "$JOURNAL_FIFO"
-  # Segura o FIFO aberto durante o start para nenhum dos lados bloquear no
-  # open se o journalctl falhar/ser morto antes de abrir a ponta de escrita.
+  # keep_fd mantém as duas pontas do FIFO abertas enquanto os filhos abrem as
+  # suas. O pai abre a ponta de leitura ANTES de soltar keep_fd: com um escritor
+  # aberto o open não bloqueia, e o reader já nasce com o fd pronto. Assim um
+  # journalctl que falhe antes de abrir o FIFO não deixa o reader preso no open
+  # (era o deadlock do `wait` no stop_journal_follow/trap TERM).
   exec {keep_fd}<>"$JOURNAL_FIFO"
-  journal_follow_reader "$JOURNAL_FIFO" "$JOURNAL_CURSOR_FILE" {keep_fd}>&- &
+  exec {rfd}<"$JOURNAL_FIFO"
+  # O reader herda só a ponta de leitura: sem fechar keep_fd nele, ele mesmo
+  # seguraria um escritor aberto e nunca veria EOF quando o journalctl saísse.
+  journal_follow_reader "$JOURNAL_CURSOR_FILE" <&"$rfd" {keep_fd}>&- &
   JOURNAL_READER_PID=$!
+  exec {rfd}<&-
 
   if [[ -n "$cursor" ]]; then
     follow_args+=(--after-cursor="$cursor")
   fi
-  journalctl "${follow_args[@]}" >"$JOURNAL_FIFO" 2>/dev/null {keep_fd}>&- &
+  "$STACK_JOURNALCTL_BIN" "${follow_args[@]}" >"$JOURNAL_FIFO" 2>/dev/null {keep_fd}>&- &
   JOURNAL_PID=$!
   exec {keep_fd}>&-
+}
+
+# `true` enquanto o processo existe e não é zumbi: kill -0 sozinho considera
+# zumbis vivos até o wait, o que faria a espera abaixo gastar o teto à toa.
+pid_alive() {
+  local pid="$1" stat
+  kill -0 "$pid" 2>/dev/null || return 1
+  stat="$(ps -o stat= -p "$pid" 2>/dev/null || true)"
+  [[ -n "$stat" && "${stat:0:1}" != "Z" ]]
+}
+
+# Espera um filho por até N ticks de 50 ms; se ele não sair, mata com KILL.
+# Evita que journalctl/reader travados bloqueiem o teardown (inclusive no trap).
+wait_pid_or_kill() {
+  local pid="$1" ticks="${2:-40}"
+  while (( ticks-- > 0 )) && pid_alive "$pid"; do
+    sleep 0.05
+  done
+  if pid_alive "$pid"; then
+    kill -KILL "$pid" 2>/dev/null || true
+  fi
+  wait "$pid" 2>/dev/null || true
 }
 
 # Encerra o follow de forma graciosa: SIGTERM faz o journalctl imprimir o
 # cursor final, e o reader repassa as linhas pendentes antes de sair.
 stop_journal_follow() {
   local pid="${JOURNAL_PID:-}" reader="${JOURNAL_READER_PID:-}"
-  if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+  if [[ -n "$pid" ]] && pid_alive "$pid"; then
     kill -TERM "$pid" 2>/dev/null || true
   fi
   if [[ -n "$pid" ]]; then
-    wait "$pid" 2>/dev/null || true
+    wait_pid_or_kill "$pid" 40
   fi
   if [[ -n "$reader" ]]; then
-    wait "$reader" 2>/dev/null || true
+    # journalctl já morreu e keep_fd está fechado: o reader recebe EOF. O teto
+    # cobre um writer inesperado e impede qualquer deadlock no trap TERM/INT.
+    wait_pid_or_kill "$reader" 20
   fi
   JOURNAL_PID=""
   JOURNAL_READER_PID=""
@@ -380,7 +415,7 @@ journal_follow_cursor() {
 print_journal_remainder() {
   local unit="$1" cursor="$2"
   [[ -n "$cursor" ]] || return 0
-  journalctl --user -u "$unit" --after-cursor="$cursor" --no-pager -o cat 2>/dev/null || true
+  "$STACK_JOURNALCTL_BIN" --user -u "$unit" --after-cursor="$cursor" --no-pager -o cat 2>/dev/null || true
 }
 
 cleanup_journal_tmp() {
@@ -430,11 +465,58 @@ warn_if_linger_disabled() {
 run_in_stack_unit() {
   local unit="$1" cursor state substate load_state code status rc follow_cursor
   local inactive_ticks=0
+  local env_file marker_before_exists=0 marker_before="" marker_changed=0
+  local run_rc=0 env_file_consumed=0
   local -a systemd_run_args=() inner_args=()
 
-  if ! stack_unit_env_file_write "$STACK_UNIT_ENV_FILE"; then
-    echo "[stack] ERRO: não foi possível gravar $STACK_UNIT_ENV_FILE (ambiente da unidade)." >&2
-    rm -f "$STACK_UNIT_MARKER"
+  if stack_systemd_type_exec_supported; then
+    env_file_consumed=1
+  fi
+
+  # Marcador e envfile podem já ser de outra execução concorrente com o mesmo
+  # slug: grave/remova apenas o que esta execução criou ou alterou.
+  if [[ -e "$STACK_UNIT_MARKER" ]]; then
+    marker_before_exists=1
+    marker_before="$(cat "$STACK_UNIT_MARKER" 2>/dev/null || true)"
+  fi
+  if [[ "$(stack_unit_marker_read 2>/dev/null || true)" != "$unit" ]]; then
+    if (( marker_before_exists == 1 )); then
+      # Substitui o marcador de uma unidade anterior já parada/resetada; pode
+      # ser restaurado ao conteúdo capturado se o start falhar.
+      marker_changed=1
+      if ! stack_unit_marker_write "$unit"; then
+        echo "[stack] ERRO: não foi possível gravar $STACK_UNIT_MARKER (marcador da unidade)." >&2
+        return 1
+      fi
+    elif stack_unit_marker_create "$unit"; then
+      marker_changed=1
+    elif [[ "$(stack_unit_marker_read 2>/dev/null || true)" != "$unit" ]]; then
+      # Outra execução criou o marcador primeiro, para outra unidade: não
+      # assuma a posse nem continue misturando estados.
+      echo "[stack] ERRO: outra execução gravou $STACK_UNIT_MARKER para outra unidade." >&2
+      return 1
+    fi
+  fi
+
+  if ! env_file="$(stack_unit_env_file_new)"; then
+    echo "[stack] ERRO: não foi possível criar o envfile da unidade em $(dirname "$STACK_UNIT_ENV_FILE")." >&2
+    stack_unit_marker_rollback "$marker_changed" "$marker_before_exists" "$marker_before"
+    return 1
+  fi
+  STACK_UNIT_ENV_FILE="$env_file"
+  # O envfile com segredos já está (ou vai estar) no disco: qualquer sinal
+  # durante a gravação e o start precisa apagá-lo antes de sair. Com Type=exec o
+  # systemd lê o arquivo antes do exec e ele pode ir embora; sem Type=exec
+  # (systemd antigo) ele fica para o stack-down.
+  trap 'if (( env_file_consumed == 1 )); then stack_unit_env_file_remove "$STACK_UNIT_ENV_FILE"; fi; systemctl --user stop "$STACK_UNIT" >/dev/null 2>&1 || true; exit 130' INT
+  trap 'if (( env_file_consumed == 1 )); then stack_unit_env_file_remove "$STACK_UNIT_ENV_FILE"; fi; exit 143' TERM
+  trap 'if (( env_file_consumed == 1 )); then stack_unit_env_file_remove "$STACK_UNIT_ENV_FILE"; fi; exit 129' HUP
+
+  if ! stack_unit_env_file_write "$env_file"; then
+    echo "[stack] ERRO: não foi possível gravar $env_file (ambiente da unidade)." >&2
+    stack_unit_env_file_remove "$env_file"
+    trap - INT TERM HUP
+    stack_unit_marker_rollback "$marker_changed" "$marker_before_exists" "$marker_before"
     return 1
   fi
 
@@ -451,6 +533,12 @@ run_in_stack_unit() {
     --property="EnvironmentFile=$STACK_UNIT_ENV_FILE"
     --setenv="STACK_SYSTEMD_UNIT=$unit"
   )
+  if (( env_file_consumed == 1 )); then
+    # Type=exec: o start job só conclui depois do exec do script relançado, e o
+    # systemd lê o EnvironmentFile antes disso. O envfile com segredos pode
+    # sair do disco assim que o systemd-run retornar.
+    systemd_run_args+=(--property=Type=exec)
+  fi
   inner_args=("${ORIG_ARGS[@]}")
   if stack_systemd_expand_environment_supported; then
     systemd_run_args+=(--expand-environment=no)
@@ -463,10 +551,20 @@ run_in_stack_unit() {
     done
   fi
 
-  if ! systemd-run "${systemd_run_args[@]}" -- bash "$SCRIPT_ABS" "${inner_args[@]}"; then
+  # Enquanto o systemd-run corre, o envfile ainda existe; os traps instalados
+  # junto com a criação do arquivo cobrem Ctrl-C/TERM/HUP nessa janela.
+
+  systemd-run "${systemd_run_args[@]}" -- bash "$SCRIPT_ABS" "${inner_args[@]}" || run_rc=$?
+
+  if (( env_file_consumed == 1 )); then
+    stack_unit_env_file_remove "$STACK_UNIT_ENV_FILE"
+  fi
+  trap - INT TERM HUP
+
+  if (( run_rc != 0 )); then
     echo "[stack] ERRO: systemd-run não conseguiu iniciar a unidade $unit." >&2
-    rm -f "$STACK_UNIT_MARKER"
-    stack_unit_env_file_remove
+    stack_unit_env_file_remove "$STACK_UNIT_ENV_FILE"
+    stack_unit_marker_rollback "$marker_changed" "$marker_before_exists" "$marker_before"
     return 1
   fi
 
@@ -573,7 +671,7 @@ if [[ -z "${STACK_SYSTEMD_UNIT:-}" ]] && ! stack_systemd_opted_out && stack_syst
       ausente)
         ;;
       *)
-        echo "[stack] AVISO: unidade anterior $previous_unit está em estado '$previous_state'; mantendo o marcador e seguindo." >&2
+        echo "[stack] AVISO: unidade anterior $previous_unit está em estado '$previous_state'; o marcador será substituído pela unidade $STACK_UNIT desta execução." >&2
         ;;
     esac
   fi
@@ -601,8 +699,6 @@ if [[ -z "${STACK_SYSTEMD_UNIT:-}" ]] && ! stack_systemd_opted_out && stack_syst
     echo "[stack] ERRO: não foi possível liberar a unidade $STACK_UNIT (systemctl --user stop/reset-failed falhou)." >&2
     exit 1
   fi
-
-  stack_unit_marker_write "$STACK_UNIT"
 
   run_in_stack_unit "$STACK_UNIT"
   exit $?
