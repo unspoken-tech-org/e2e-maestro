@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Derruba a stack E2E inteira (watchdog -> workers w2..w3 -> Worker 1 -> WAHA mock/real ->
-# Postgres), limpa processos/containers órfãos e remove as worktrees temporárias
-# criadas por stack-up.sh, além de limpar .runs/stack.env.
+# Derruba a stack E2E inteira (unidade systemd transitória -> watchdog -> workers
+# w2..w3 -> Worker 1 -> WAHA mock/real -> Postgres), limpa processos/containers
+# órfãos e remove as worktrees temporárias criadas por stack-up.sh, além de
+# limpar .runs/stack.env e .runs/stack-unit.env.
 #
 # Uso:
 #   bash e2e-maestro/scripts/stack-down.sh
@@ -12,6 +13,8 @@
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
+# shellcheck source=scripts/stack-unit.sh
+source "$(dirname "$0")/stack-unit.sh"
 
 SCRIPTS="$E2E_ROOT/scripts"
 RUNS_ROOT="$E2E_ROOT/.runs"
@@ -21,7 +24,7 @@ WORKTREES_DIR="$RUNS_ROOT/worktrees"
 export E2E_RUNS_DIR="$RUNS_ROOT"
 
 usage() {
-  sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -42,6 +45,16 @@ if [[ -f "$STACK_STATE" ]]; then
 else
   echo "[stack-down] sem $STACK_STATE; usando caminhos padrão (API_DIR/FRONT_DIR do .env)."
 fi
+
+# Marcador da unidade gravado antes do systemd-run: cobre falhas em que o
+# stack-up não chegou a escrever .runs/stack.env.
+if [[ -f "$STACK_UNIT_MARKER" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$STACK_UNIT_MARKER"
+  set +a
+fi
+STACK_SYSTEMD_UNIT="${STACK_SYSTEMD_UNIT:-}"
 
 API_BASE_DIR="${API_BASE_DIR:-$API_DIR}"
 FRONT_BASE_DIR="${FRONT_BASE_DIR:-$FRONT_DIR}"
@@ -86,6 +99,28 @@ remove_temp_worktree() {
 echo "[stack-down] parando watchdog, se ativo (stack-watch.sh stop)..."
 bash "$SCRIPTS/stack-watch.sh" stop || true
 
+# A unidade transitória agrupa API/proxy/web/Fake WAHA/watchdog no cgroup dela:
+# parar a unidade encerra o que restar e reset-failed limpa o estado "failed".
+if [[ -n "$STACK_SYSTEMD_UNIT" ]]; then
+  if stack_systemd_available; then
+    if stack_unit_known "$STACK_SYSTEMD_UNIT"; then
+      echo "[stack-down] parando unidade systemd $STACK_SYSTEMD_UNIT (systemctl --user stop)..."
+      systemctl --user stop "$STACK_SYSTEMD_UNIT" >/dev/null 2>&1 || true
+      systemctl --user reset-failed "$STACK_SYSTEMD_UNIT" >/dev/null 2>&1 || true
+      if stack_unit_known "$STACK_SYSTEMD_UNIT"; then
+        echo "[stack-down] AVISO: unidade $STACK_SYSTEMD_UNIT ainda registrada após stop/reset-failed." >&2
+      else
+        echo "[stack-down] unidade $STACK_SYSTEMD_UNIT parada e limpa."
+      fi
+    else
+      echo "[stack-down] unidade $STACK_SYSTEMD_UNIT já não existe; nada a parar."
+      systemctl --user reset-failed "$STACK_SYSTEMD_UNIT" >/dev/null 2>&1 || true
+    fi
+  else
+    echo "[stack-down] systemd de usuário indisponível; ignorando unidade $STACK_SYSTEMD_UNIT."
+  fi
+fi
+
 echo "[stack-down] derrubando workers e serviços (workers-down.sh --all)..."
 workers_rc=0
 bash "$SCRIPTS/workers-down.sh" --all || workers_rc=$?
@@ -113,6 +148,10 @@ if [[ -f "$STACK_STATE" ]]; then
   echo "[stack-down] ${STACK_STATE#"$E2E_ROOT"/} removido."
 else
   echo "[stack-down] ${STACK_STATE#"$E2E_ROOT"/} já não existia."
+fi
+if [[ -f "$STACK_UNIT_MARKER" ]]; then
+  rm -f "$STACK_UNIT_MARKER"
+  echo "[stack-down] ${STACK_UNIT_MARKER#"$E2E_ROOT"/} removido."
 fi
 rmdir "$WORKTREES_DIR" 2>/dev/null || true
 

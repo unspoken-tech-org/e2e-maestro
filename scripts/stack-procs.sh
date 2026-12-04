@@ -23,6 +23,8 @@
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
+# shellcheck source=scripts/stack-unit.sh
+source "$(dirname "$0")/stack-unit.sh"
 
 SCRIPTS="$E2E_ROOT/scripts"
 WORKERS_UP="$SCRIPTS/workers-up.sh"
@@ -46,6 +48,13 @@ if [[ -f "$STACK_STATE" ]]; then
   source "$STACK_STATE"
   set +a
 fi
+if [[ -f "$STACK_UNIT_MARKER" ]]; then
+  set -a
+  # shellcheck disable=SC1090
+  source "$STACK_UNIT_MARKER"
+  set +a
+fi
+STACK_SYSTEMD_UNIT="${STACK_SYSTEMD_UNIT:-}"
 API_BASE_DIR="${API_BASE_DIR:-$API_DIR}"
 FRONT_BASE_DIR="${FRONT_BASE_DIR:-$FRONT_DIR}"
 API_WORKTREE="${API_WORKTREE:-$RUNS_ROOT/worktrees/api}"
@@ -636,6 +645,11 @@ if [[ "$ACTION" == "list" ]]; then
     echo "[procs] stack ativa: ${STACK_STATE#"$E2E_ROOT"/}"
   else
     echo "[procs] sem ${STACK_STATE#"$E2E_ROOT"/} (detecção por PID file/porta/assinatura)"
+  fi
+  if [[ -n "$STACK_SYSTEMD_UNIT" ]]; then
+    echo "[procs] unidade systemd: $STACK_SYSTEMD_UNIT ($(stack_unit_state "$STACK_SYSTEMD_UNIT"))"
+  else
+    echo "[procs] unidade systemd: nenhuma (caminho setsid/fallback)"
   fi
   print_table
   exit 0

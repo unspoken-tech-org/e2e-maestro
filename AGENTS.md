@@ -244,6 +244,18 @@ bash e2e-maestro/scripts/db-recreate.sh
 
 O resumo final imprime branches/SHAs, worktrees, URLs/portas de cada worker e os logs (`.runs/api.log`, `.runs/proxy.log`, `.runs/web.log`; workers em `.runs/w<k>/`); com `--waha mock|real`, imprime também a URL do WAHA e o estado da trava de dev (`WHATSAPP_DEV_REDIRECT_TO`/`WHATSAPP_DEV_ALLOWLIST`). Com `--waha real` sem nenhuma trava, o resumo traz um **ALERTA**: o número conectado é real e a API pode notificar clientes.
 
+### Unidade systemd transitória (padrão)
+
+`stack-up.sh` roda dentro de uma unidade systemd de usuário (`systemd-run --user --remain-after-exit --unit stack-<slug>`). Isso é necessário porque `setsid` cria uma sessão nova, mas **não** tira os processos do cgroup da sessão do chamador: quando a sessão do agente termina, API/proxy/web/Fake WAHA/watchdog morrem junto. Com a unidade transitória, eles ficam no cgroup dela e sobrevivem ao fim do chamador; `--remain-after-exit` mantém a unidade ativa depois que o script principal sai.
+
+- **Nome da unidade**: `stack-<slug>`, derivado de `--api-branch`/`--front-branch` (ou `--branch`). Refs iguais geram um slug único; refs diferentes são combinadas. O slug é normalizado para `[a-z0-9-]` e truncado. Ex.: `--branch feature/operacao-comercial-os` → `stack-feature-operacao-comercial-os`.
+- **Saída e exit code**: o `stack-up.sh` externo acompanha o journal da unidade (`journalctl --user -u stack-<slug> -f`) e devolve o `ExecMainStatus` do processo principal, então o resumo e o código de saída continuam chegando ao chamador.
+- **Inspeção/parada manual**: `systemctl --user status stack-<slug>`, `journalctl --user -u stack-<slug> -f` e `systemctl --user stop stack-<slug>`. O caminho normal é `stack-down.sh`, que para e reseta a unidade.
+- **Opt-out**: `--no-systemd` ou `STACK_NO_SYSTEMD=1` volta ao caminho antigo (`setsid`), sem unidade. Sem `systemd-run`/gerenciador de usuário acessível, o fallback é automático.
+- **Estado**: o nome vai para `.runs/stack.env` (`STACK_SYSTEMD_UNIT`) e também para `.runs/stack-unit.env`, gravado antes do `systemd-run`; assim `stack-down.sh`/`stack-procs.sh` encontram a unidade mesmo se a subida falhar antes de escrever `stack.env`.
+- **Reexecução**: se já existe `.runs/stack.env`, o `stack-up.sh` mantém a recusa amigável ("já existe uma stack registrada") e não cria unidade duplicada. Uma unidade órfã com o mesmo nome (failed/inactive, sem estado) é parada e resetada antes de recriar.
+- **Falha no meio**: a unidade fica `failed` (o systemd encerra o cgroup restante) e o exit code chega ao chamador; `stack-down.sh` roda `systemctl --user stop` + `reset-failed` e remove o marcador.
+
 ### Watchdog (`--watch` / `stack-watch.sh`)
 
 Com `--watch`, ao final do `stack-up.sh` sobe `stack-watch.sh` como processo independente (`setsid`, pid em `.runs/stack-watch.pid`, log em `.runs/stack-watch.log`). A cada `E2E_WATCH_INTERVAL_SEC` (default 15s) ele confere o **Worker 1** e reinicia só o que caiu, com as worktrees/flags de `.runs/stack.env`:
@@ -293,9 +305,9 @@ bash e2e-maestro/scripts/stack-procs.sh kill 12345
 bash e2e-maestro/scripts/stack-down.sh
 ```
 
-Para o watchdog (`stack-watch.sh stop`), derruba `workers-down.sh --all` (workers + Worker 1 + Postgres), encerra o Fake WAHA (`waha-mock-stop.sh`) e o container WAHA real (`waha-real-stop.sh`), roda `stack-procs.sh kill --all` para limpar órfãos por porta/assinatura, remove as worktrees `.runs/worktrees/{api,front}` com `git worktree remove --force` + `git worktree prune` e apaga `.runs/stack.env`.
+Para o watchdog (`stack-watch.sh stop`), para e reseta a unidade systemd (`systemctl --user stop` + `reset-failed`, quando registrada), derruba `workers-down.sh --all` (workers + Worker 1 + Postgres), encerra o Fake WAHA (`waha-mock-stop.sh`) e o container WAHA real (`waha-real-stop.sh`), roda `stack-procs.sh kill --all` para limpar órfãos por porta/assinatura, remove as worktrees `.runs/worktrees/{api,front}` com `git worktree remove --force` + `git worktree prune` e apaga `.runs/stack.env`/`.runs/stack-unit.env`.
 
-- **Estado** (`.runs/stack.env`): `API_BASE_DIR`/`FRONT_BASE_DIR` (checkouts principais), `API_DIR`/`FRONT_DIR` (worktrees ativos), `API_BRANCH`/`API_SHA`, `FRONT_BRANCH`/`FRONT_SHA`, `API_WORKTREE`/`FRONT_WORKTREE`, `STACK_JOBS`, `WAHA_MODE` (`none|mock|real`), `WAHA_START_STATUS`, `E2E_CORS_EXTRA_ORIGINS` e as travas `WHATSAPP_DEV_REDIRECT_TO`/`WHATSAPP_DEV_ALLOWLIST`; com mock, `WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`; com real, também `WAHA_CONTAINER`/`WAHA_IMAGE`/`WAHA_VOLUME`/`WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`.
+- **Estado** (`.runs/stack.env`): `API_BASE_DIR`/`FRONT_BASE_DIR` (checkouts principais), `API_DIR`/`FRONT_DIR` (worktrees ativos), `API_BRANCH`/`API_SHA`, `FRONT_BRANCH`/`FRONT_SHA`, `API_WORKTREE`/`FRONT_WORKTREE`, `STACK_JOBS`, `STACK_SYSTEMD_UNIT` (vazio no fallback `setsid`), `WAHA_MODE` (`none|mock|real`), `WAHA_START_STATUS`, `E2E_CORS_EXTRA_ORIGINS` e as travas `WHATSAPP_DEV_REDIRECT_TO`/`WHATSAPP_DEV_ALLOWLIST`; com mock, `WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`; com real, também `WAHA_CONTAINER`/`WAHA_IMAGE`/`WAHA_VOLUME`/`WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`.
 - `stack-up.sh` **recusa** subir se já existe `.runs/stack.env`; rode `stack-down.sh` antes de trocar de refs. Ele também falha cedo se as portas da stack (incluindo `E2E_WAHA_PORT` com `--waha mock|real`) já estiverem ocupadas — com `--waha real`, um container `e2e-maestro-waha` já saudável é reaproveitado.
 - Com `--jobs N`, as worktrees de API/front são compartilhadas por todos os workers (mesmo comportamento da §5); cada worker mantém database, portas e `E2E_RUNS_DIR` próprios. O WAHA (mock ou real) é único para a stack (como o Postgres) e é compartilhado pelos workers.
 

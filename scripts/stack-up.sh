@@ -15,6 +15,7 @@
 #   bash e2e-maestro/scripts/stack-up.sh --dry-run --waha real
 #   bash e2e-maestro/scripts/stack-up.sh --waha mock --waha-status WORKING --watch
 #   bash e2e-maestro/scripts/stack-up.sh --extra-origin http://localhost:5173
+#   bash e2e-maestro/scripts/stack-up.sh --no-systemd
 #
 # Flags:
 #   --branch <ref>        ref (branch/tag/commit) usada na API e no front
@@ -41,13 +42,24 @@
 #                         reinicia db/Fake WAHA/API/proxy/web do Worker 1 que caírem
 #   --dry-run             valida as flags e imprime a configuração, sem subir nada
 #   --no-fetch            não roda `git fetch origin` nos repositórios base
+#   --no-systemd          não relança em unidade systemd transitória (volta ao
+#                         caminho antigo com setsid; equivalente a STACK_NO_SYSTEMD=1)
 #   -h, --help            mostra esta ajuda
+#
+# Por padrão, quando há systemd de usuário, o script se relança em uma unidade
+# transitória `stack-<slug>` (`systemd-run --user --remain-after-exit`) para que
+# API/proxy/web/Fake WAHA/watchdog sobrevivam ao fim da sessão do chamador.
+# Acompanhe com `systemctl --user status stack-<slug>` e derrube tudo com
+# `stack-down.sh` (que para/reseta a unidade). Sem systemd, ou com --no-systemd,
+# o comportamento antigo (setsid) é mantido.
 #
 # As worktrees ficam em .runs/worktrees/{api,front} (detached HEAD) e o estado
 # da stack ativa em .runs/stack.env. Teardown: bash e2e-maestro/scripts/stack-down.sh
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
+# shellcheck source=scripts/stack-unit.sh
+source "$(dirname "$0")/stack-unit.sh"
 
 SCRIPTS="$E2E_ROOT/scripts"
 STACK_RUNS_DIR="$E2E_ROOT/.runs"
@@ -56,6 +68,11 @@ WORKTREES_DIR="$STACK_RUNS_DIR/worktrees"
 API_WT="$WORKTREES_DIR/api"
 FRONT_WT="$WORKTREES_DIR/front"
 DEFAULT_REF="origin/main"
+
+# Argumentos originais e caminho absoluto do script: usados para se relançar
+# dentro da unidade systemd com exatamente as mesmas flags (espaços preservados).
+ORIG_ARGS=("$@")
+SCRIPT_ABS="$(readlink -f "${BASH_SOURCE[0]}")"
 
 # A stack canônica é sempre a do Worker 1 (`.runs`), mesmo que o chamador tenha
 # exportado E2E_RUNS_DIR de outro worker: stack.env e worktrees têm endereço fixo.
@@ -79,6 +96,7 @@ WAHA_ALLOWLIST="${WHATSAPP_DEV_ALLOWLIST:-}"
 WAHA_STATUS=""
 EXTRA_ORIGINS=()
 WATCH=0
+NO_SYSTEMD=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -137,6 +155,10 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-fetch)
       DO_FETCH=0
+      shift
+      ;;
+    --no-systemd)
+      NO_SYSTEMD=1
       shift
       ;;
     -h|--help) usage ;;
@@ -261,6 +283,11 @@ if (( DRY_RUN == 1 )); then
   printf '  %-26s %s\n' "WAHA status inicial" "${WAHA_STATUS:--}"
   printf '  %-26s %s\n' "CORS extra" "${CORS_EXTRA:--}"
   printf '  %-26s %s\n' "watchdog" "$( ((WATCH == 1)) && echo ligado || echo desligado)"
+  if (( NO_SYSTEMD == 0 )) && [[ "${STACK_NO_SYSTEMD:-0}" != "1" ]] && stack_systemd_available; then
+    printf '  %-26s %s\n' "unidade systemd" "$(stack_unit_name "$API_REF" "$FRONT_REF")"
+  else
+    printf '  %-26s %s\n' "unidade systemd" "desligada (caminho setsid)"
+  fi
   printf '  %-26s %s\n' "WHATSAPP_DEV_REDIRECT_TO" "${GUARD_REDIRECT:--}"
   printf '  %-26s %s\n' "WHATSAPP_DEV_ALLOWLIST" "${GUARD_ALLOWLIST:--}"
   if [[ -n "$GUARD_REDIRECT" ]]; then
@@ -274,6 +301,151 @@ if (( DRY_RUN == 1 )); then
     echo "  AVISO: --waha real sem trava de dev pode enviar mensagens a clientes reais." >&2
   fi
   exit 0
+fi
+
+# Quando há systemd de usuário, o stack-up se relança numa unidade transitória
+# `stack-<slug>`: setsid sozinho não tira os processos do cgroup da sessão do
+# chamador, então eles morreriam junto. --remain-after-exit mantém a unidade
+# ativa (e os filhos vivos) depois que este script termina.
+STACK_UNIT=""
+JOURNAL_PID=""
+
+stack_interrupt() {
+  echo
+  echo "[stack] interrompido; parando a unidade ${STACK_UNIT}..." >&2
+  systemctl --user stop "$STACK_UNIT" >/dev/null 2>&1 || true
+  kill "$JOURNAL_PID" 2>/dev/null || true
+  exit 130
+}
+
+run_in_stack_unit() {
+  local unit="$1" var cursor state substate load_state code status rc
+  local inactive_ticks=0
+  local -a setenv_args=()
+
+  for var in PATH HOME USER LOGNAME SHELL LANG LC_ALL TZ JAVA_HOME; do
+    if [[ -v "$var" ]]; then
+      setenv_args+=("--setenv=$var=${!var}")
+    fi
+  done
+  for var in "${STACK_FORWARD_ENV[@]}"; do
+    if [[ -v "$var" ]]; then
+      setenv_args+=("--setenv=$var=${!var}")
+    fi
+  done
+
+  # Cursor do journal antes do start: garante que só a saída desta execução
+  # seja transmitida, sem repetir logs de execuções anteriores da unidade.
+  cursor="$(journalctl --user --no-pager -n 0 --show-cursor 2>/dev/null | sed -n 's/^-- cursor: //p' || true)"
+
+  echo "[stack] relançando em unidade systemd transitória: $unit"
+  echo "[stack] (a stack sobrevive ao fim desta sessão; opt-out: --no-systemd ou STACK_NO_SYSTEMD=1)"
+  if ! systemd-run --user --quiet --remain-after-exit --unit="$unit" \
+    --working-directory="$PWD" \
+    --property=TimeoutStopSec=15s \
+    --setenv=STACK_SYSTEMD_UNIT="$unit" \
+    "${setenv_args[@]}" \
+    -- bash "$SCRIPT_ABS" "${ORIG_ARGS[@]}"; then
+    echo "[stack] ERRO: systemd-run não conseguiu iniciar a unidade $unit." >&2
+    rm -f "$STACK_UNIT_MARKER"
+    return 1
+  fi
+
+  if [[ -n "$cursor" ]]; then
+    journalctl --user -u "$unit" -f -o cat --no-pager --after-cursor="$cursor" &
+  else
+    journalctl --user -u "$unit" -f -o cat --no-pager &
+  fi
+  JOURNAL_PID=$!
+  trap stack_interrupt INT TERM
+
+  while :; do
+    state="$(systemctl --user show -p ActiveState --value "$unit" 2>/dev/null || true)"
+    substate="$(systemctl --user show -p SubState --value "$unit" 2>/dev/null || true)"
+    load_state="$(systemctl --user show -p LoadState --value "$unit" 2>/dev/null || true)"
+    case "$state" in
+      active)
+        if [[ "$substate" == "exited" ]]; then
+          break
+        fi
+        ;;
+      failed) break ;;
+      inactive|"")
+        # Unidade transitória parada sai do manager (LoadState=not-found). Se
+        # ainda aparece como loaded, espera o estado final (failed) para não
+        # ler ExecMainStatus zerado no meio da transição.
+        if [[ "$load_state" != "loaded" ]]; then
+          break
+        fi
+        inactive_ticks=$((inactive_ticks + 1))
+        if (( inactive_ticks >= 5 )); then
+          break
+        fi
+        ;;
+    esac
+    sleep 0.2
+  done
+
+  # Deixa o journalctl alcançar as últimas linhas antes de encerrar o follow.
+  sleep 0.4
+  kill "$JOURNAL_PID" 2>/dev/null || true
+  wait "$JOURNAL_PID" 2>/dev/null || true
+  trap - INT TERM
+
+  # `systemctl show` devolve ExecMainCode numérico (1=exited, 2=killed,
+  # 3=dumped) e ExecMainStatus com o código de saída ou o número do sinal.
+  code="$(systemctl --user show -p ExecMainCode --value "$unit" 2>/dev/null || true)"
+  status="$(systemctl --user show -p ExecMainStatus --value "$unit" 2>/dev/null || true)"
+  case "$code" in
+    1) rc="${status:-1}" ;;
+    2|3) rc=$((128 + ${status:-15})) ;;
+    *) rc=1 ;;
+  esac
+
+  if (( rc != 0 )); then
+    echo "[stack] stack-up falhou dentro da unidade $unit (exit=$rc)." >&2
+    echo "[stack] se sobrar algo, limpe com: bash $SCRIPTS/stack-down.sh" >&2
+  else
+    echo "[stack] unidade $unit ativa (independente da sessão do chamador)."
+  fi
+  return "$rc"
+}
+
+stack_systemd_opted_out() {
+  (( NO_SYSTEMD == 1 )) || [[ "${STACK_NO_SYSTEMD:-0}" == "1" ]]
+}
+
+if [[ -z "${STACK_SYSTEMD_UNIT:-}" ]] && ! stack_systemd_opted_out && stack_systemd_available; then
+  STACK_UNIT="$(stack_unit_name "$API_REF" "$FRONT_REF")"
+
+  # Reexecução: mantém a recusa amigável do estado em vez de deixar o
+  # systemd-run falhar com "unit already exists".
+  if [[ -e "$STACK_STATE" ]]; then
+    echo "[stack] ERRO: já existe uma stack registrada em $STACK_STATE." >&2
+    echo "[stack]       Derrube a atual antes de subir outra: bash $SCRIPTS/stack-down.sh" >&2
+    exit 1
+  fi
+
+  previous_unit="$(stack_unit_marker_read || true)"
+  if [[ -n "$previous_unit" && "$previous_unit" != "$STACK_UNIT" ]] && stack_unit_known "$previous_unit"; then
+    echo "[stack] AVISO: unidade $previous_unit de outra execução ainda existe; rode stack-down.sh se ela estiver ativa." >&2
+  fi
+
+  stack_unit_marker_write "$STACK_UNIT"
+
+  # Unidade órfã (failed/inactive) com o mesmo nome: limpa antes de recriar.
+  if stack_unit_known "$STACK_UNIT"; then
+    echo "[stack] unidade $STACK_UNIT já existe; parando e resetando antes de recriar..."
+    systemctl --user stop "$STACK_UNIT" >/dev/null 2>&1 || true
+    systemctl --user reset-failed "$STACK_UNIT" >/dev/null 2>&1 || true
+  fi
+  if stack_unit_known "$STACK_UNIT"; then
+    echo "[stack] ERRO: não foi possível liberar a unidade $STACK_UNIT (systemctl --user stop/reset-failed falhou)." >&2
+    exit 1
+  fi
+
+  run_in_stack_unit "$STACK_UNIT"
+  exit $?
 fi
 
 if [[ -e "$STACK_STATE" ]]; then
@@ -430,6 +602,7 @@ write_state() {
   {
     printf '# Stack E2E ativa — gerado por scripts/stack-up.sh em %s\n' "$created"
     printf 'STACK_CREATED_AT=%q\n' "$created"
+    printf 'STACK_SYSTEMD_UNIT=%q\n' "${STACK_SYSTEMD_UNIT:-}"
     printf 'STACK_RUNS_DIR=%q\n' "$STACK_RUNS_DIR"
     printf 'STACK_JOBS=%q\n' "$JOBS"
     printf 'WAHA_MODE=%q\n' "$WAHA_MODE"
@@ -602,6 +775,10 @@ print_summary() {
       "WAHA real" "http://127.0.0.1:$E2E_WAHA_PORT" "$E2E_WAHA_SESSION" "$E2E_WAHA_CONTAINER"
   fi
   printf '  %-10s %s\n' "estado" "${STACK_STATE#"$E2E_ROOT"/}"
+  if [[ -n "${STACK_SYSTEMD_UNIT:-}" ]]; then
+    printf '  %-10s %s (%s)\n' "systemd" "$STACK_SYSTEMD_UNIT" "$(stack_unit_state "$STACK_SYSTEMD_UNIT")"
+    printf '  %-10s systemctl --user status %s\n' "" "$STACK_SYSTEMD_UNIT"
+  fi
   if [[ "$WAHA_MODE" != "none" ]]; then
     if [[ -n "$GUARD_REDIRECT" ]]; then
       echo
