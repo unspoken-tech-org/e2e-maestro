@@ -293,6 +293,26 @@ class WahaMockTest(unittest.TestCase):
 
     # --- sendText -----------------------------------------------------------
 
+    def test_check_exists_resolves_chat_id(self) -> None:
+        self.create_session()
+        status, body = self.json("GET", f"/api/contacts/check-exists?phone=5511999991111&session={SESSION}")
+        self.assertEqual(200, status)
+        self.assertEqual({"numberExists": True, "chatId": "5511999991111@c.us"}, body)
+
+        self.set_state(numberExists=False)
+        status, body = self.json("GET", f"/api/contacts/check-exists?phone=5511999991111&session={SESSION}")
+        self.assertEqual(200, status)
+        self.assertEqual({"numberExists": False, "chatId": None}, body)
+
+    def test_check_exists_rejects_unknown_session_and_bad_phone(self) -> None:
+        status, _ = self.json("GET", "/api/contacts/check-exists?phone=5511999991111&session=outra")
+        self.assertEqual(404, status)
+        self.create_session()
+        status, _ = self.json("GET", f"/api/contacts/check-exists?phone=abc&session={SESSION}")
+        self.assertEqual(400, status)
+        status, _ = self.json("GET", "/api/contacts/check-exists?phone=1", api_key="errada")
+        self.assertEqual(401, status)
+
     def test_send_text_records_message_and_jsonl(self) -> None:
         self.create_session()
         payload = {"session": SESSION, "chatId": "5511999999999@c.us", "text": "OS 123 pronta"}

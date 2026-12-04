@@ -343,6 +343,8 @@ curl -s -X POST "$BASE/_mock/state" -H 'Content-Type: application/json' -d '{"st
 curl -s -X POST "$BASE/_mock/state" -H 'Content-Type: application/json' -d '{"errorCode":500}'
 curl -s -X POST "$BASE/_mock/state" -H 'Content-Type: application/json' \
   -d '{"sendErrorCode":500,"latencyMs":300}'
+# Número sem WhatsApp: GET /api/contacts/check-exists passa a responder numberExists=false
+curl -s -X POST "$BASE/_mock/state" -H 'Content-Type: application/json' -d '{"numberExists":false}'
 
 # Mensagens registradas por sendText (session, chatId, text, timestamp)
 curl -s "$BASE/_mock/messages"

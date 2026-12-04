@@ -9,6 +9,7 @@ Contrato coberto (WahaSessionClient/WahaWhatsAppNotificationProvider):
   POST /api/sessions                     -> 201, cria a sessao ({name, start})
   GET  /api/{session}/auth/qr            -> JSON {mimetype, data(base64)} (ou PNG cru com format=image)
   POST /api/sendText                     -> 201 {id, timestamp, session, chatId, text}
+  GET  /api/contacts/check-exists?phone=&session= -> 200 {numberExists, chatId}
 
 Endpoints de controle (fora de /api, nunca exigem X-Api-Key):
   GET  /_mock/health                     -> 200 ok
@@ -156,6 +157,7 @@ class MockState:
         self.error_code: int | None = None
         self.send_error_code: int | None = None
         self.send_status = 201
+        self.number_exists = True
         self.start_status = "SCAN_QR_CODE"
         self.start_error_code: int | None = None
         self.logout_error_code: int | None = None
@@ -198,6 +200,7 @@ class MockState:
                 "phone": self.phone,
                 "pushName": self.push_name,
                 "errorCode": self.error_code,
+                "numberExists": self.number_exists,
                 "sendErrorCode": self.send_error_code,
                 "sendStatus": self.send_status,
                 "startStatus": self.start_status,
@@ -221,6 +224,8 @@ class MockState:
                 self.error_code = payload["errorCode"]
             if "sendErrorCode" in payload:
                 self.send_error_code = payload["sendErrorCode"]
+            if "numberExists" in payload:
+                self.number_exists = payload["numberExists"]
             if "sendStatus" in payload:
                 self.send_status = payload["sendStatus"]
             if "startStatus" in payload:
@@ -274,6 +279,7 @@ def validate_state_payload(payload: Any) -> dict[str, Any]:
         "errorCode",
         "sendErrorCode",
         "sendStatus",
+        "numberExists",
         "startStatus",
         "startErrorCode",
         "logoutErrorCode",
@@ -304,10 +310,11 @@ def validate_state_payload(payload: Any) -> dict[str, Any]:
         if status not in STATUSES:
             raise ValueError(f"startStatus invalido: {payload['startStatus']}")
         out["startStatus"] = status
-    if "exists" in payload:
-        if not isinstance(payload["exists"], bool):
-            raise ValueError("exists deve ser booleano")
-        out["exists"] = payload["exists"]
+    for field in ("exists", "numberExists"):
+        if field in payload:
+            if not isinstance(payload[field], bool):
+                raise ValueError(f"{field} deve ser booleano")
+            out[field] = payload[field]
     for field in ("errorCode", "sendErrorCode", "startErrorCode", "logoutErrorCode"):
         if field in payload:
             value = payload[field]
@@ -510,6 +517,13 @@ class FakeWahaHandler(BaseHTTPRequestHandler):
             self._send_text_message()
             return
 
+        if path == "/api/contacts/check-exists":
+            if method != "GET":
+                self._send_error(405, "use GET")
+                return
+            self._check_exists(query)
+            return
+
         action_match = SESSION_ACTION_RE.match(path)
         if action_match:
             name, action = unquote(action_match.group(1)), action_match.group(2)
@@ -569,6 +583,23 @@ class FakeWahaHandler(BaseHTTPRequestHandler):
             self._send_error(422, error)
             return
         self._send_json(201, payload)
+
+    def _check_exists(self, query: dict[str, list[str]]) -> None:
+        phone = (query.get("phone") or [""])[0]
+        name = (query.get("session") or [""])[0]
+        if not phone.isdigit():
+            self._send_error(400, "'phone' deve conter apenas digitos")
+            return
+        with STATE.lock:
+            found = name == STATE.session and STATE.exists
+            number_exists = STATE.number_exists
+        if not found:
+            self._send_error(404, f"sessao '{name}' nao encontrada")
+            return
+        self._send_json(
+            200,
+            {"numberExists": number_exists, "chatId": f"{phone}@c.us" if number_exists else None},
+        )
 
     def _session_action(self, name: str, action: str) -> None:
         error: tuple[int, str] | None = None
