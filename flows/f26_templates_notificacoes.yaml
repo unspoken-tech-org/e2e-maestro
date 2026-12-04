@@ -1,10 +1,11 @@
 url: http://localhost:3000
 ---
 # Feature 26 — Operação comercial da OS (8.19): templates de mensagem e notificações.
-# 1) Configurações -> Mensagens: template editável, badges de variável removíveis (×),
-#    inserção de variável, prévia e salvar; ao final restaura o texto padrão.
+# 1) Configurações -> Mensagens: template editável com chips inline de variável
+#    (× no próprio chip), barra "Inserir variável" abaixo do campo, prévia e
+#    salvar; ao final restaura o texto padrão.
 # 2) Nova OS: checkbox "Enviar confirmação por WhatsApp" + seletor de telefone.
-# 3) Detalhe da OS -> PRONTO: modal com badges/variáveis, confirmação, e a aba
+# 3) Detalhe da OS -> PRONTO: modal com chips/variáveis, confirmação, e a aba
 #    Contatos atualizada com o badge "Falha no envio" (provider no-op do E2E) e o
 #    fallback manual "Marcar como enviado"; contato automático SENT mostra "Automático".
 # Massa: db/scenarios/works17_operacao_comercial.sh (Mila Comercial/aparelho Notebook
@@ -29,20 +30,22 @@ url: http://localhost:3000
     id: "settings.messages.SERVICE_ORDER_CREATED.body"
 - assertVisible:
     id: "settings.messages.SERVICE_ORDER_CREATED.preview"
+# WORKS-40: cada variável é um chip inline; o × do chip expõe a área de toque
+# `<campo>.chip.<índice>.<variável>` e a barra abaixo do campo insere no cursor.
 - assertVisible:
-    id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
-# Remove o badge "cliente" (×) e o insere de novo pela lista de variáveis.
+    id: "settings.messages.SERVICE_ORDER_CREATED.body.chip.0.cliente"
+# Remove o chip "cliente" (×) e o insere de novo pela barra de variáveis.
 - tapOn:
-    id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+    id: "settings.messages.SERVICE_ORDER_CREATED.body.chip.0.cliente"
 - extendedWaitUntil:
     notVisible:
-      id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+      id: "settings.messages.SERVICE_ORDER_CREATED.body.chip.0.cliente"
     timeout: 5000
 - tapOn:
     id: "settings.messages.SERVICE_ORDER_CREATED.placeholder.cliente"
 - extendedWaitUntil:
     visible:
-      id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+      id: "settings.messages.SERVICE_ORDER_CREATED.body.chip.0.cliente"
     timeout: 5000
 # Edita o texto e salva; a prévia ao vivo acompanha.
 - tapOn:
