@@ -221,6 +221,16 @@ bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --waha real \
 bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --waha real \
   --whatsapp-allowlist 5511987654321,5521999998888
 
+# Mock já com a sessão conectada (POST /_mock/state {"status":"WORKING"});
+# só E2E_WAHA_START_STATUS não basta: a sessão do mock nasce inexistente/STOPPED
+bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --waha mock --waha-status WORKING
+
+# Origens extras no CORS da API (repetível; além da porta web e da 3000)
+bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --extra-origin http://localhost:5173
+
+# Com watchdog: reinicia sozinho o que cair (ver "Watchdog" abaixo)
+bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature --waha mock --watch
+
 # Conferir o parsing/estado das flags sem subir nada
 bash e2e-maestro/scripts/stack-up.sh --dry-run --waha real --whatsapp-redirect-to 11987654321
 
@@ -233,6 +243,29 @@ bash e2e-maestro/scripts/db-recreate.sh
 ```
 
 O resumo final imprime branches/SHAs, worktrees, URLs/portas de cada worker e os logs (`.runs/api.log`, `.runs/proxy.log`, `.runs/web.log`; workers em `.runs/w<k>/`); com `--waha mock|real`, imprime também a URL do WAHA e o estado da trava de dev (`WHATSAPP_DEV_REDIRECT_TO`/`WHATSAPP_DEV_ALLOWLIST`). Com `--waha real` sem nenhuma trava, o resumo traz um **ALERTA**: o número conectado é real e a API pode notificar clientes.
+
+### Watchdog (`--watch` / `stack-watch.sh`)
+
+Com `--watch`, ao final do `stack-up.sh` sobe `stack-watch.sh` como processo independente (`setsid`, pid em `.runs/stack-watch.pid`, log em `.runs/stack-watch.log`). A cada `E2E_WATCH_INTERVAL_SEC` (default 15s) ele confere o **Worker 1** e reinicia só o que caiu, com as worktrees/flags de `.runs/stack.env`:
+
+- Postgres (container `e2e-maestro-db`) ausente: recria (tmpfs), reinicia a API (Flyway) e roda `db-seed.sh --reset` — a massa de cenário aplicada antes se perde.
+- Fake WAHA (`--waha mock`) morto/sem health: reinicia e reaplica `--waha-status`.
+- API/web: pid morto, ou health/HTTP falhando 2 ciclos seguidos. Proxy: pid morto ou porta fechada (volta em modo `pass`, trace zerado).
+- Não vigia workers w2..wN nem o WAHA real; sai sozinho se `.runs/stack.env` sumir.
+
+```bash
+bash e2e-maestro/scripts/stack-watch.sh status   # start | stop | run (primeiro plano)
+```
+
+`stack-down.sh` para o watchdog **antes** de qualquer serviço, para ele não ressuscitar processos.
+
+### Detectar flows impactados (`e2e-impactado.sh`)
+
+Lista os identifiers de `Semantics` removidos/renomeados num diff do front e os flows que ainda os usam (saída `1` se houver), para a seção "E2E impactado" do PR. Heurístico: rotas, textos e endpoints continuam exigindo grep manual em `flows/`.
+
+```bash
+bash e2e-maestro/scripts/e2e-impactado.sh origin/feature/<module>..HEAD ../flutter-workshop-front
+```
 
 ### Inspeção e kill de processos (`stack-procs.sh`)
 
@@ -260,9 +293,9 @@ bash e2e-maestro/scripts/stack-procs.sh kill 12345
 bash e2e-maestro/scripts/stack-down.sh
 ```
 
-Derruba `workers-down.sh --all` (workers + Worker 1 + Postgres), encerra o Fake WAHA (`waha-mock-stop.sh`) e o container WAHA real (`waha-real-stop.sh`), roda `stack-procs.sh kill --all` para limpar órfãos por porta/assinatura, remove as worktrees `.runs/worktrees/{api,front}` com `git worktree remove --force` + `git worktree prune` e apaga `.runs/stack.env`.
+Para o watchdog (`stack-watch.sh stop`), derruba `workers-down.sh --all` (workers + Worker 1 + Postgres), encerra o Fake WAHA (`waha-mock-stop.sh`) e o container WAHA real (`waha-real-stop.sh`), roda `stack-procs.sh kill --all` para limpar órfãos por porta/assinatura, remove as worktrees `.runs/worktrees/{api,front}` com `git worktree remove --force` + `git worktree prune` e apaga `.runs/stack.env`.
 
-- **Estado** (`.runs/stack.env`): `API_BASE_DIR`/`FRONT_BASE_DIR` (checkouts principais), `API_DIR`/`FRONT_DIR` (worktrees ativos), `API_BRANCH`/`API_SHA`, `FRONT_BRANCH`/`FRONT_SHA`, `API_WORKTREE`/`FRONT_WORKTREE`, `STACK_JOBS`, `WAHA_MODE` (`none|mock|real`) e as travas `WHATSAPP_DEV_REDIRECT_TO`/`WHATSAPP_DEV_ALLOWLIST`; com mock, `WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`; com real, também `WAHA_CONTAINER`/`WAHA_IMAGE`/`WAHA_VOLUME`/`WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`.
+- **Estado** (`.runs/stack.env`): `API_BASE_DIR`/`FRONT_BASE_DIR` (checkouts principais), `API_DIR`/`FRONT_DIR` (worktrees ativos), `API_BRANCH`/`API_SHA`, `FRONT_BRANCH`/`FRONT_SHA`, `API_WORKTREE`/`FRONT_WORKTREE`, `STACK_JOBS`, `WAHA_MODE` (`none|mock|real`), `WAHA_START_STATUS`, `E2E_CORS_EXTRA_ORIGINS` e as travas `WHATSAPP_DEV_REDIRECT_TO`/`WHATSAPP_DEV_ALLOWLIST`; com mock, `WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`; com real, também `WAHA_CONTAINER`/`WAHA_IMAGE`/`WAHA_VOLUME`/`WAHA_PORT`/`WAHA_BASE_URL`/`WAHA_SESSION`.
 - `stack-up.sh` **recusa** subir se já existe `.runs/stack.env`; rode `stack-down.sh` antes de trocar de refs. Ele também falha cedo se as portas da stack (incluindo `E2E_WAHA_PORT` com `--waha mock|real`) já estiverem ocupadas — com `--waha real`, um container `e2e-maestro-waha` já saudável é reaproveitado.
 - Com `--jobs N`, as worktrees de API/front são compartilhadas por todos os workers (mesmo comportamento da §5); cada worker mantém database, portas e `E2E_RUNS_DIR` próprios. O WAHA (mock ou real) é único para a stack (como o Postgres) e é compartilhado pelos workers.
 

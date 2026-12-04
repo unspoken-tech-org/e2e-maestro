@@ -25,6 +25,7 @@ _E2E_OVERRIDE_VARS=(
   WHATSAPP_NOTIFICATIONS_ENABLED WHATSAPP_PROVIDER
   WAHA_BASE_URL WAHA_SESSION WAHA_API_KEY
   WHATSAPP_DEV_REDIRECT_TO WHATSAPP_DEV_ALLOWLIST
+  E2E_CORS_EXTRA_ORIGINS
 )
 declare -A _CALLER_ENV=()
 for _var in "${_E2E_OVERRIDE_VARS[@]}"; do
@@ -146,5 +147,18 @@ wait_port_free() {
   done
   if port_in_use "$port"; then
     echo "[$label] AVISO: porta $port ainda está ocupada." >&2
+  fi
+}
+
+# Força o estado da sessão do Fake WAHA (POST /_mock/state). E2E_WAHA_START_STATUS
+# sozinho não basta: a sessão do mock nasce inexistente (exists=false/STOPPED).
+waha_mock_apply_status() {
+  local status="$1"
+  if curl -fsS --max-time 5 -X POST -H 'Content-Type: application/json' \
+    -d "{\"status\":\"$status\"}" "http://$E2E_WAHA_HOST:$E2E_WAHA_PORT/_mock/state" >/dev/null; then
+    echo "[waha] status da sessão aplicado: $status."
+  else
+    echo "[waha] ERRO: falha ao aplicar status $status em /_mock/state." >&2
+    return 1
   fi
 }
