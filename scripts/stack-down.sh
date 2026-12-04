@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Derruba a stack E2E inteira (workers w2..w3 -> Worker 1 -> WAHA mock/real ->
+# Derruba a stack E2E inteira (watchdog -> workers w2..w3 -> Worker 1 -> WAHA mock/real ->
 # Postgres), limpa processos/containers órfãos e remove as worktrees temporárias
 # criadas por stack-up.sh, além de limpar .runs/stack.env.
 #
@@ -81,6 +81,10 @@ remove_temp_worktree() {
   fi
   git -C "$base" worktree prune >/dev/null 2>&1 || true
 }
+
+# O watchdog (stack-up.sh --watch) sai primeiro: senão ressuscita o que for parado.
+echo "[stack-down] parando watchdog, se ativo (stack-watch.sh stop)..."
+bash "$SCRIPTS/stack-watch.sh" stop || true
 
 echo "[stack-down] derrubando workers e serviços (workers-down.sh --all)..."
 workers_rc=0

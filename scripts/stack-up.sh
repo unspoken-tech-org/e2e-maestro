@@ -13,6 +13,8 @@
 #   bash e2e-maestro/scripts/stack-up.sh --waha real \
 #     --whatsapp-redirect-to 5511987654321
 #   bash e2e-maestro/scripts/stack-up.sh --dry-run --waha real
+#   bash e2e-maestro/scripts/stack-up.sh --waha mock --waha-status WORKING --watch
+#   bash e2e-maestro/scripts/stack-up.sh --extra-origin http://localhost:5173
 #
 # Flags:
 #   --branch <ref>        ref (branch/tag/commit) usada na API e no front
@@ -28,6 +30,15 @@
 #   --whatsapp-allowlist <csv>
 #                         trava de dev: só entrega para estes números
 #                         (default WHATSAPP_DEV_ALLOWLIST)
+#   --waha-status <STATUS>
+#                         com --waha mock, aplica POST /_mock/state {"status":...}
+#                         logo após subir o mock (ex.: WORKING). Sem a flag o mock
+#                         fica no estado inicial dele (sessão inexistente/STOPPED;
+#                         default SCAN_QR_CODE ao iniciar a sessão)
+#   --extra-origin <url>  origem extra no CORS_ALLOWED_ORIGINS da API (repetível;
+#                         além da porta web e da 3000)
+#   --watch               depois de subir, inicia o watchdog (stack-watch.sh) que
+#                         reinicia db/Fake WAHA/API/proxy/web do Worker 1 que caírem
 #   --dry-run             valida as flags e imprime a configuração, sem subir nada
 #   --no-fetch            não roda `git fetch origin` nos repositórios base
 #   -h, --help            mostra esta ajuda
@@ -52,7 +63,7 @@ export E2E_RUNS_DIR="$STACK_RUNS_DIR"
 RUNS_DIR="$STACK_RUNS_DIR"
 
 usage() {
-  sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//' >&2
+  awk 'NR == 1 { next } /^#/ { sub(/^# ?/, ""); print; next } { exit }' "$0" >&2
   exit 2
 }
 
@@ -65,6 +76,9 @@ DRY_RUN=0
 WAHA_MODE="none"
 WAHA_REDIRECT_TO="${WHATSAPP_DEV_REDIRECT_TO:-}"
 WAHA_ALLOWLIST="${WHATSAPP_DEV_ALLOWLIST:-}"
+WAHA_STATUS=""
+EXTRA_ORIGINS=()
+WATCH=0
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -103,6 +117,20 @@ while [[ $# -gt 0 ]]; do
       WAHA_ALLOWLIST="$2"
       shift 2
       ;;
+    --waha-status)
+      [[ $# -ge 2 ]] || { echo "[stack] --waha-status exige um status (ex.: WORKING)." >&2; exit 2; }
+      WAHA_STATUS="$2"
+      shift 2
+      ;;
+    --extra-origin)
+      [[ $# -ge 2 ]] || { echo "[stack] --extra-origin exige uma URL (ex.: http://localhost:5173)." >&2; exit 2; }
+      EXTRA_ORIGINS+=("$2")
+      shift 2
+      ;;
+    --watch)
+      WATCH=1
+      shift
+      ;;
     --dry-run)
       DRY_RUN=1
       shift
@@ -131,6 +159,28 @@ case "$WAHA_MODE" in
     exit 2
     ;;
 esac
+
+if [[ -n "$WAHA_STATUS" ]]; then
+  WAHA_STATUS="${WAHA_STATUS^^}"
+  if [[ ! "$WAHA_STATUS" =~ ^[A-Z_]+$ ]]; then
+    echo "[stack] --waha-status inválido: '$WAHA_STATUS' (ex.: WORKING, SCAN_QR_CODE, STOPPED)." >&2
+    exit 2
+  fi
+  if [[ "$WAHA_MODE" != "mock" ]]; then
+    echo "[stack] --waha-status só vale com --waha mock." >&2
+    exit 2
+  fi
+fi
+
+CORS_EXTRA=""
+for _origin in "${EXTRA_ORIGINS[@]}"; do
+  if [[ ! "$_origin" =~ ^https?://[^,[:space:]/]+$ ]]; then
+    echo "[stack] --extra-origin inválida: '$_origin' (use esquema://host[:porta], sem barra final)." >&2
+    exit 2
+  fi
+  CORS_EXTRA+="${CORS_EXTRA:+,}$_origin"
+done
+unset _origin
 
 # Mesma normalização do WhatsAppPhoneNormalizer do backend: DDD + 8/9 dígitos
 # (com ou sem 55). Validar aqui evita descobrir uma trava inválida só no boot.
@@ -208,6 +258,9 @@ if (( DRY_RUN == 1 )); then
       printf '  %-26s %s\n' "docker" "INDISPONÍVEL (necessário para --waha real)"
     fi
   fi
+  printf '  %-26s %s\n' "WAHA status inicial" "${WAHA_STATUS:--}"
+  printf '  %-26s %s\n' "CORS extra" "${CORS_EXTRA:--}"
+  printf '  %-26s %s\n' "watchdog" "$( ((WATCH == 1)) && echo ligado || echo desligado)"
   printf '  %-26s %s\n' "WHATSAPP_DEV_REDIRECT_TO" "${GUARD_REDIRECT:--}"
   printf '  %-26s %s\n' "WHATSAPP_DEV_ALLOWLIST" "${GUARD_ALLOWLIST:--}"
   if [[ -n "$GUARD_REDIRECT" ]]; then
@@ -382,6 +435,8 @@ write_state() {
     printf 'WAHA_MODE=%q\n' "$WAHA_MODE"
     printf 'WHATSAPP_DEV_REDIRECT_TO=%q\n' "$GUARD_REDIRECT"
     printf 'WHATSAPP_DEV_ALLOWLIST=%q\n' "$GUARD_ALLOWLIST"
+    printf 'E2E_CORS_EXTRA_ORIGINS=%q\n' "$CORS_EXTRA"
+    printf 'WAHA_START_STATUS=%q\n' "$WAHA_STATUS"
     case "$WAHA_MODE" in
       mock)
         printf 'WAHA_PORT=%q\n' "$E2E_WAHA_PORT"
@@ -467,6 +522,7 @@ bash "$SCRIPTS/db-up.sh"
 export E2E_WAHA_MODE="$WAHA_MODE"
 export WHATSAPP_DEV_REDIRECT_TO="$GUARD_REDIRECT"
 export WHATSAPP_DEV_ALLOWLIST="$GUARD_ALLOWLIST"
+export E2E_CORS_EXTRA_ORIGINS="$CORS_EXTRA"
 if [[ "$WAHA_MODE" != "none" ]]; then
   export WHATSAPP_NOTIFICATIONS_ENABLED=true
   export WHATSAPP_PROVIDER=waha
@@ -479,6 +535,9 @@ if [[ "$WAHA_MODE" == "mock" ]]; then
   echo "[stack] subindo Fake WAHA (porta $E2E_WAHA_PORT, sessão $E2E_WAHA_SESSION)..."
   STARTED_WAHA=1
   bash "$SCRIPTS/waha-mock-start.sh"
+  if [[ -n "$WAHA_STATUS" ]]; then
+    waha_mock_apply_status "$WAHA_STATUS"
+  fi
 elif [[ "$WAHA_MODE" == "real" ]]; then
   if [[ -z "$GUARD_REDIRECT" && -z "$GUARD_ALLOWLIST" ]]; then
     echo
@@ -598,3 +657,8 @@ print_summary() {
 }
 
 print_summary
+
+if (( WATCH == 1 )); then
+  echo
+  bash "$SCRIPTS/stack-watch.sh" start
+fi

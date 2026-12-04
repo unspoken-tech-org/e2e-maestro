@@ -91,6 +91,13 @@ if [[ "${WHATSAPP_PROVIDER:-noop}" == "waha" ]]; then
   fi
 fi
 
+# stack-up.sh --extra-origin exporta E2E_CORS_EXTRA_ORIGINS (CSV) para outras origens.
+CORS_ORIGINS="http://localhost:${E2E_WEB_PORT},http://127.0.0.1:${E2E_WEB_PORT},http://localhost:3000,http://127.0.0.1:3000"
+if [[ -n "${E2E_CORS_EXTRA_ORIGINS:-}" ]]; then
+  CORS_ORIGINS+=",$E2E_CORS_EXTRA_ORIGINS"
+  echo "[api] CORS extra: $E2E_CORS_EXTRA_ORIGINS"
+fi
+
 echo "[api] iniciando bootRun em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HOST:$E2E_DB_PORT)..."
 : > "$LOG_FILE"
 
@@ -105,7 +112,7 @@ echo "[api] iniciando bootRun em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HO
     DB_DATABASE="$E2E_DB_NAME" \
     DB_USERNAME="$E2E_DB_USER" \
     DB_PASSWORD="$E2E_DB_PASSWORD" \
-    CORS_ALLOWED_ORIGINS="http://localhost:${E2E_WEB_PORT},http://127.0.0.1:${E2E_WEB_PORT},http://localhost:3000,http://127.0.0.1:3000" \
+    CORS_ALLOWED_ORIGINS="$CORS_ORIGINS" \
     WHATSAPP_NOTIFICATIONS_ENABLED="${WHATSAPP_NOTIFICATIONS_ENABLED:-false}" \
     WHATSAPP_PROVIDER="${WHATSAPP_PROVIDER:-noop}" \
     WAHA_BASE_URL="${WAHA_BASE_URL:-}" \
