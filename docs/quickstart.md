@@ -1,0 +1,72 @@
+# Quickstart — subir, semear, testar e derrubar
+
+> Extraído de [AGENTS.md](../AGENTS.md) (§2) para manter o guia de entrada curto. Rode sempre a partir da raiz do workspace (`workshop-fe-be`).
+
+
+Execute sempre a partir da raiz do workspace (`workshop-fe-be`):
+
+```bash
+# 0. Primeira vez: garanta .env criado a partir de .env.example
+cp -n e2e-maestro/.env.example e2e-maestro/.env
+
+# 1. Subir PostgreSQL isolado (porta 5545, tmpfs)
+bash e2e-maestro/scripts/db-up.sh
+
+# 2. Subir API (escolha UMA opção):
+bash e2e-maestro/scripts/api-start.sh                   # usa API_DIR do .env
+bash e2e-maestro/scripts/api-start.sh --ref v1.28.0     # worktree temporário numa tag/branch/commit
+bash e2e-maestro/scripts/api-start.sh /caminho/worktree # aponta para outro diretório local
+
+# 3. Semear massa base (compatível com db/metadata.env = tag de produção atual)
+bash e2e-maestro/scripts/db-seed.sh --reset
+# Opcional: aplicar também um delta de cenário
+# bash e2e-maestro/scripts/db-seed.sh --reset scenarios/pagination_customers.sql
+
+# 4. Subir proxy leve (porta 8086 -> API 8085) e Flutter Web (http://localhost:3000)
+bash e2e-maestro/scripts/proxy-start.sh
+bash e2e-maestro/scripts/web-start.sh
+# Para testar tela de setup/auth (401/409):
+# bash e2e-maestro/scripts/web-start.sh --no-dev-key
+
+# 5. Rodar flows Maestro (sempre SEQUENCIAL — usa --no-ansi e viewport base 1920x1400)
+bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
+# Override de viewport on-the-fly (WxH ou preset: tall, fhd, desktop, tablet, mobile):
+# bash e2e-maestro/scripts/run-flow.sh --viewport mobile e2e-maestro/flows/smoke_customers.yaml
+# E2E_VIEWPORT=1440x900 bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/
+# Lote numa única invocação do Maestro (amortiza JVM/browser; grava .runs/grupos-<grupo>.tsv):
+# bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml happy_device_details.yaml
+# Uso: run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>
+# Suíte completa por lotes (base + A..G + cnpj + ocom) ou grupos escolhidos:
+# bash e2e-maestro/scripts/run-suite.sh            # todos os grupos
+# bash e2e-maestro/scripts/run-suite.sh base A F G # grupos específicos
+# bash e2e-maestro/scripts/run-suite.sh ocom        # operação comercial da OS (WORKS-17)
+# Sanidade rápida (5 flows de alta cobertura, fora da suíte completa):
+# bash e2e-maestro/scripts/run-suite.sh smoke
+# Suíte em paralelo (2–3 stacks isoladas no mesmo host; ver docs/suite-paralela.md):
+# bash e2e-maestro/scripts/run-suite.sh --jobs 2           # w1=(A B cnpj) w2=(F D E C base), G no fim
+# bash e2e-maestro/scripts/run-suite.sh --jobs 3 A D F     # grupos escolhidos, round-robin por peso
+# H0 opt-in (driver Web 100->50 ms por executeJS; ~26% mais rápido na suíte):
+# bash e2e-maestro/scripts/maestro-h0.sh
+# MAESTRO_BIN=e2e-maestro/.runs/maestro-h0/bin/maestro bash e2e-maestro/scripts/run-flows.sh ...
+# maestro-fork v2.2 (DEFAULT): `run-flow.sh` usa `.runs/maestro-fork/bin/maestro` automaticamente se
+# existir (compile/atualize com: bash e2e-maestro/scripts/maestro-fork.sh). É cache compartilhado
+# entre workers. Defaults do wrapper (todos sobrescrevíveis por variável de ambiente):
+#   MAESTRO_WEB_JS_SLEEP_MS=0          sleep após cada executeJS
+#   MAESTRO_WEB_JS_INJECT_SLEEP_MS=50  sleep após injetar maestro-web.js (1x por página)
+#   MAESTRO_WEB_INPUT_MODE=bulk        inputText em lote ("char" = loop antigo; MAESTRO_WEB_INPUT_DELAY_MS=0 só no "char")
+#   MAESTRO_WEB_ERASE_SELECTALL=true   eraseText via select-all (false = só backspaces)
+#   MAESTRO_WEB_POINTER_MOVE_MS=300    movimento do ponteiro no tap (upstream 400; 50ms falha no foco de <input> no Flutter Web mesmo sem animação de rota)
+#   MAESTRO_WEB_SETTLE_POLL_MS=50      polling da espera por tela estável (upstream 200)
+# Opt-out para o maestro do PATH: E2E_USE_STOCK_MAESTRO=1 bash e2e-maestro/scripts/run-flow.sh <flow>
+# Override explícito (vence os dois): MAESTRO_BIN=/caminho/maestro bash e2e-maestro/scripts/run-flow.sh <flow>
+
+# Se falhar, faça triagem enxuta em 1 comando (Maestro FAILED + HTTP >=400 + api.log por rid=):
+# bash e2e-maestro/scripts/triage.sh
+
+# 6. Teardown completo ao terminar
+bash e2e-maestro/scripts/workers-down.sh   # workers extras (w2/w3), se houver
+bash e2e-maestro/scripts/web-stop.sh
+bash e2e-maestro/scripts/proxy-stop.sh
+bash e2e-maestro/scripts/api-stop.sh
+bash e2e-maestro/scripts/db-down.sh
+```
