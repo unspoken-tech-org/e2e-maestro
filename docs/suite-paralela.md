@@ -1,6 +1,19 @@
 # Suíte E2E por grupos e em paralelo
 
-> Escolha de grupos por impacto: §4 do [AGENTS.md](../AGENTS.md).
+## Escolha de grupos por impacto
+
+| Área alterada | Grupos no `run-suite.sh` |
+| :--- | :--- |
+| Nova OS / Acessórios / Telefones secundários | `A` |
+| Detalhes da OS / Datas / Pagamentos / Contatos / Revisão / Garantia | `B C D` |
+| Clientes / Notas / Duplicados / Merge | `base E` |
+| CNPJ / Gênero | `cnpj` |
+| Lista de OS / Filtros / Busca / Dashboard | `F` |
+| Operações comerciais de OS (alertas, ciclo médio, WhatsApp, templates) | `ocom` |
+| Proxy / Falhas 502 | `G` |
+| Sanity check rápido (excluído da suíte padrão) | `smoke` |
+
+---
 
 
 `run-suite.sh --jobs N` (N = 1..3; default 1 = sequencial, comportamento original) roda os grupos em até 3 stacks completas no mesmo host. O Worker 1 é a stack do quickstart; os demais compartilham só o container Postgres (`:5545`), cada um com database própria.
@@ -34,4 +47,4 @@ eval "$(bash e2e-maestro/scripts/workers-up.sh --env 2)"; bash e2e-maestro/scrip
 - **Resultado**: log por worker em `.runs/suite-w<k>.log`; cada worker grava `suite-result-<ts>.tsv` (grupo + falhas) no seu `E2E_RUNS_DIR`, e o resumo consolidado soma as falhas de todos (+ `G`), lista os flows não-VERDE lidos dos `grupos-*.tsv` desta execução e grava `.runs/suite-jobs-<ts>.tsv` (`worker grupo flow status duração`). Exit = total de falhas, como no modo sequencial.
 - **Cenários que chamam a API** devem usar `http://127.0.0.1:${E2E_API_PORT}` (nunca a porta fixa), senão o worker k bate na API do w1.
 - **CORS por worker**: `api-start.sh` exporta `CORS_ALLOWED_ORIGINS` com `http://localhost:${E2E_WEB_PORT}` e `http://127.0.0.1:${E2E_WEB_PORT}` automaticamente.
-- **Navegação intra-flow e plano de desempenho**: prefira `flows/subflows/nav_{order,new_order_lookup,customer_detail}.yaml` (sem `launchApp`) em navegações intermediárias, mantendo `boot_home`/`open_*` apenas para provas de persistência pós-reload (§5.1 de `PLANO_E2E_MAESTRO.md`). Histórico completo e medições em [docs/performance-plan.md](docs/performance-plan.md).
+- **Navegação intra-flow e plano de desempenho**: prefira `flows/subflows/nav_{order,new_order_lookup,customer_detail}.yaml` (sem `launchApp`) em navegações intermediárias, mantendo `boot_home`/`open_*` apenas para provas de persistência pós-reload. Histórico completo e medições em [performance-plan.md](./performance-plan.md).
