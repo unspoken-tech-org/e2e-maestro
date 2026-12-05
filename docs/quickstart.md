@@ -1,6 +1,6 @@
 # Quickstart — subir, semear, testar e derrubar
 
-> Extraído de [AGENTS.md](../AGENTS.md) (§2) para manter o guia de entrada curto. Rode sempre a partir da raiz do workspace (`workshop-fe-be`).
+> Rode sempre a partir da raiz do workspace (`workshop-fe-be`). Guia de entrada: [AGENTS.md](../AGENTS.md).
 
 
 Execute sempre a partir da raiz do workspace (`workshop-fe-be`):

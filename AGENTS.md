@@ -31,7 +31,7 @@ Este diretório é a suíte E2E desacoplada do ecossistema `workshop-fe-be`, usa
 
 ## 2. Onde está cada procedimento
 
-O guia de entrada fica curto de propósito: procedimento que cresce vira doc em `docs/`. Este arquivo não deve passar de 130 linhas.
+Procedimento novo vai para `docs/`. Este arquivo não passa de 130 linhas.
 
 | Precisa… | Leia |
 | --- | --- |

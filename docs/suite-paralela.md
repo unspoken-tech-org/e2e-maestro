@@ -1,6 +1,6 @@
 # Suíte E2E por grupos e em paralelo
 
-> Extraído de [AGENTS.md](../AGENTS.md) (§5). A escolha de grupos por impacto está no §4 do guia de entrada.
+> Escolha de grupos por impacto: §4 do [AGENTS.md](../AGENTS.md).
 
 
 `run-suite.sh --jobs N` (N = 1..3; default 1 = sequencial, comportamento original) roda os grupos em até 3 stacks completas no mesmo host. O Worker 1 é a stack do quickstart; os demais compartilham só o container Postgres (`:5545`), cada um com database própria.
