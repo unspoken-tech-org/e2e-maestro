@@ -1,0 +1,37 @@
+# Suíte E2E por grupos e em paralelo
+
+> Escolha de grupos por impacto: §4 do [AGENTS.md](../AGENTS.md).
+
+
+`run-suite.sh --jobs N` (N = 1..3; default 1 = sequencial, comportamento original) roda os grupos em até 3 stacks completas no mesmo host. O Worker 1 é a stack do quickstart; os demais compartilham só o container Postgres (`:5545`), cada um com database própria.
+
+| Worker | `E2E_RUNS_DIR` | `E2E_DB_NAME` | API | Proxy | Web | `E2E_STORAGE_NAMESPACE` |
+| --- | --- | --- | --- | --- | --- | --- |
+| w1 | `.runs` | `workshop_db` | 8085 | 8086 | 3000 | `e2e_maestro` |
+| w2 | `.runs/w2` | `workshop_db_w2` | 8095 | 8096 | 3002 | `e2e_maestro_w2` |
+| w3 | `.runs/w3` | `workshop_db_w3` | 8105 | 8106 | 3004 | `e2e_maestro_w3` |
+
+Fórmula para k ≥ 2: API `8085+(k-1)*10`, proxy `8086+(k-1)*10`, web `3000+(k-1)*2`. A tabela vive em um lugar só: `bash e2e-maestro/scripts/workers-up.sh --env <k>` imprime os `export` do worker.
+
+```bash
+bash e2e-maestro/scripts/workers-up.sh 2          # checa w1 e sobe w2 (idempotente: reaproveita o que já está saudável)
+bash e2e-maestro/scripts/workers-up.sh --check 2  # exit 0 se o w2 está saudável
+bash e2e-maestro/scripts/run-suite.sh --jobs 2    # sobe o que faltar, roda, derruba o que subiu
+E2E_KEEP_WORKERS=1 bash e2e-maestro/scripts/run-suite.sh --jobs 2   # (ou --keep-workers) mantém os workers no fim
+bash e2e-maestro/scripts/workers-down.sh          # derruba todos os w<k> (k>=2) achados em .runs/w*
+bash e2e-maestro/scripts/workers-down.sh --only 3 # só o w3
+bash e2e-maestro/scripts/workers-down.sh --all    # w<k> + Worker 1 + Postgres (db-down.sh, apaga volume)
+
+# Rodar qualquer script avulso contra um worker: exporte as variáveis dele.
+eval "$(bash e2e-maestro/scripts/workers-up.sh --env 2)"; bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
+```
+
+- **`E2E_RUNS_DIR`**: estado por execução (pids, logs, `proxy-trace.jsonl`, `maestro-out`, `grupos-*.tsv`, `scenario-*.env`). Vindo do ambiente, vence o `.env` (vale também para `E2E_DB_NAME`, portas e `E2E_STORAGE_NAMESPACE`). Triagem de um worker: `E2E_RUNS_DIR=.runs/w2 bash e2e-maestro/scripts/triage.sh`.
+- **`db-create-worker.sh <db_name>`**: cria a database extra (idempotente, nunca faz DROP). O schema nasce no boot da API do worker (Flyway), antes do primeiro `db-seed.sh --reset`.
+- **Flutter Web**: cada worker roda o próprio `flutter run -d web-server` no mesmo `flutter-workshop-front`. `workers-up.sh` sobe os workers **em série** (o `flutter run` pega o startup lock do SDK e roda `pub get`); depois do boot cada instância compila em `.dart_tool/flutter_build/<hash>` próprio (o hash muda com os `--dart-define`, que diferem por worker). Flows apontam para `localhost:3000`; fora do w1 o `run-flow.sh` roda um espelho em `$E2E_RUNS_DIR/flows-mirror` com a porta trocada.
+- **Distribuição**: `G` (faults do proxy) roda sempre por último, isolado, no w1. `--jobs 2` na suíte completa usa a divisão medida w1=`A B cnpj` / w2=`F D E C base`; nos demais casos é round-robin por peso decrescente (`A F D B E cnpj C base`). `smoke` é um grupo único (não é fatiado entre workers).
+- **Interrupção no meio de `--jobs N`**: cancelar o processo pai pode deixar subshells `run-suite.sh`/`maestro` rodando em background no `w1`, causando `db-seed --reset` concorrente na execução seguinte. Antes de re-rodar após cancelamento, limpe órfãos com `pkill -f '[r]un-suite.sh'; pkill -f '[m]aestro-fork/bin/maestro'`.
+- **Resultado**: log por worker em `.runs/suite-w<k>.log`; cada worker grava `suite-result-<ts>.tsv` (grupo + falhas) no seu `E2E_RUNS_DIR`, e o resumo consolidado soma as falhas de todos (+ `G`), lista os flows não-VERDE lidos dos `grupos-*.tsv` desta execução e grava `.runs/suite-jobs-<ts>.tsv` (`worker grupo flow status duração`). Exit = total de falhas, como no modo sequencial.
+- **Cenários que chamam a API** devem usar `http://127.0.0.1:${E2E_API_PORT}` (nunca a porta fixa), senão o worker k bate na API do w1.
+- **CORS por worker**: `api-start.sh` exporta `CORS_ALLOWED_ORIGINS` com `http://localhost:${E2E_WEB_PORT}` e `http://127.0.0.1:${E2E_WEB_PORT}` automaticamente.
+- **Navegação intra-flow e plano de desempenho**: prefira `flows/subflows/nav_{order,new_order_lookup,customer_detail}.yaml` (sem `launchApp`) em navegações intermediárias, mantendo `boot_home`/`open_*` apenas para provas de persistência pós-reload (§5.1 de `PLANO_E2E_MAESTRO.md`). Histórico completo e medições em [docs/performance-plan.md](docs/performance-plan.md).
