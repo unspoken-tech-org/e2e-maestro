@@ -3,7 +3,7 @@
 #
 # Pré-requisito: db-up, api-start, proxy-start e web-start já no ar.
 # Uso:
-#   bash e2e-maestro/scripts/run-suite.sh                    # roda base + A..G + cnpj + ocom (linha 4)
+#   bash e2e-maestro/scripts/run-suite.sh                    # roda base + A..G + cnpj + ocom + ocomoff (linha 4)
 #   bash e2e-maestro/scripts/run-suite.sh base A F           # roda apenas os grupos escolhidos
 #   bash e2e-maestro/scripts/run-suite.sh smoke              # sanidade rápida (5 flows); fora do default
 #   bash e2e-maestro/scripts/run-suite.sh --list             # lista grupos disponíveis
@@ -40,7 +40,7 @@
 # gravados nesses arquivos (um por worker ou o consolidado -all). O resumo de toda
 # suíte com grupo vermelho imprime esse comando pronto.
 #
-# Grupos disponíveis: base, A, B, C, D, E, F, G, cnpj, ocom, smoke
+# Grupos disponíveis: base, A, B, C, D, E, F, G, cnpj, ocom, ocomoff, smoke
 # `smoke` fica fora do default (SELECTED abaixo) de propósito: são flows já cobertos
 # pelos lotes A/C/F/cnpj e rodá-lo junto duplicaria cada um deles.
 # Os smokes onda2_* ficam fora do `base`: os lotes A–F cobrem o mesmo (U1–U5 do
@@ -138,6 +138,11 @@ OCOM_FLOWS=(
   f26_templates_notificacoes.yaml
 )
 
+# Mesmo cenário, WhatsApp desconectado (provider noop): avisos e bloqueios de envio.
+OCOMOFF_FLOWS=(
+  f26_templates_bloqueados.yaml
+)
+
 # Smoke de sanidade (T5.1): poucos flows de alta cobertura, agrupados por lote em
 # `<cenario.sh>:<flow>` — cada flow exige o cenário do grupo onde ele já vive.
 SMOKE_BATCHES=(
@@ -161,6 +166,7 @@ group_tsv_names() {
     F|f) echo lote_f ;;
     cnpj|CNPJ) echo cnpj ;;
     ocom|OCOM) echo ocom ;;
+    ocomoff|OCOMOFF) echo ocomoff ;;
     smoke)
       for g in "${SMOKE_BATCHES[@]}"; do g="${g#*:}"; echo "smoke_${g%.yaml}"; done ;;
   esac
@@ -247,7 +253,7 @@ if [[ "${RUN_SUITE_SOURCE_ONLY:-0}" == "1" ]]; then
 fi
 
 if [[ "${1:-}" == "--list" ]]; then
-  echo "Grupos: base A B C D E F G cnpj ocom smoke"
+  echo "Grupos: base A B C D E F G cnpj ocom ocomoff smoke"
   echo "smoke: ${SMOKE_BATCHES[*]}"
   exit 0
 fi
@@ -261,7 +267,7 @@ ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --list)
-      echo "Grupos: base A B C D E F G cnpj ocom smoke"
+      echo "Grupos: base A B C D E F G cnpj ocom ocomoff smoke"
       echo "smoke: ${SMOKE_BATCHES[*]}"
       exit 0
       ;;
@@ -332,7 +338,7 @@ if (( ${#RERUN_FILES[@]} > 0 )); then
   fi
   echo "=== --rerun-failed: grupos com falha NOVA: ${SELECTED[*]} ==="
 elif [[ ${#ARGS[@]} -eq 0 ]]; then
-  SELECTED=(base A B C D E F cnpj ocom G)
+  SELECTED=(base A B C D E F cnpj ocom ocomoff G)
 else
   SELECTED=("${ARGS[@]}")
 fi
@@ -378,16 +384,24 @@ run_group() {
     ocom|OCOM)
       # WhatsApp automático (Fake WAHA WORKING + API com WAHA) só durante o grupo;
       # waha-group.sh down desfaz o que o up mexeu e os demais grupos seguem com noop.
+      # Interrupção no meio (Ctrl-C, SIGTERM do orquestrador): o trap EXIT chama
+      # waha_group_cleanup enquanto WAHA_GROUP_ACTIVE=1.
       local o_rc=0
+      WAHA_GROUP_ACTIVE=1
       if ! bash "$E2E_ROOT/scripts/waha-group.sh" up; then
         bash "$E2E_ROOT/scripts/waha-group.sh" down || true
+        WAHA_GROUP_ACTIVE=0
         printf 'WAHA_SETUP_FAIL\tVERMELHO\t-\n' >"$SUITE_RUNS_DIR/grupos-ocom.tsv"
         return 92
       fi
       bash "$E2E_ROOT/scripts/run-flows.sh" ocom works17_operacao_comercial.sh "${OCOM_FLOWS[@]}" || o_rc=$?
       bash "$E2E_ROOT/scripts/waha-group.sh" down || echo "[suite] AVISO: waha-group.sh down falhou; confira a API :${E2E_API_PORT:-?} e o Fake WAHA." >&2
+      WAHA_GROUP_ACTIVE=0
       return "$o_rc"
       ;;
+    ocomoff|OCOMOFF)
+      # Mesmo cenário do ocom, mas com o provider noop (WhatsApp desconectado): bloqueios.
+      bash "$E2E_ROOT/scripts/run-flows.sh" ocomoff works17_operacao_comercial.sh "${OCOMOFF_FLOWS[@]}" ;;
     smoke)
       local s_fails=0 batch scen flow
       for batch in "${SMOKE_BATCHES[@]}"; do
@@ -433,7 +447,19 @@ run_sequential() {
   SEQ_FLOWS_FILE="$flows_file"
 }
 
+# Desfaz o waha-group.sh up de um ocom interrompido no meio (este processo, --jobs 1).
+WAHA_GROUP_ACTIVE=0
+# shellcheck disable=SC2329 # chamada pelo trap EXIT
+waha_group_cleanup() {
+  (( WAHA_GROUP_ACTIVE == 1 )) || return 0
+  WAHA_GROUP_ACTIVE=0
+  echo "[suite] ocom interrompido; desfazendo waha-group.sh up..." >&2
+  bash "$E2E_ROOT/scripts/waha-group.sh" down || echo "[suite] AVISO: waha-group.sh down falhou; rode-o de novo neste ambiente." >&2
+}
+
 if [[ "$JOBS" -eq 1 ]]; then
+  trap waha_group_cleanup EXIT
+  trap 'echo "[suite] interrompido." >&2; exit 130' INT TERM
   run_sequential
   print_flow_classes "$SEQ_FLOWS_FILE"
   if (( ${#RED_GROUPS[@]} > 0 )) && [[ -z "${E2E_SUITE_RESULT_FILE:-}" ]]; then
@@ -458,6 +484,7 @@ group_weight() {
     E|e) echo 40 ;;
     cnpj|CNPJ) echo 30 ;;
     ocom|OCOM) echo 45 ;;
+    ocomoff|OCOMOFF) echo 10 ;;
     C|c) echo 20 ;;
     base) echo 10 ;;
     *) echo 5 ;;
@@ -552,11 +579,21 @@ stop_started_components() {
 }
 
 PIDS=()
+declare -A RUNS_OF=()
 cleanup() {
   local pid k
   for pid in "${PIDS[@]}"; do
     # Cada worker roda em sessão própria (setsid): mata o grupo inteiro (maestro/JVM).
     kill -TERM -- "-$pid" 2>/dev/null || true
+  done
+  # Espera os filhos (o trap deles desfaz o waha-group.sh up do ocom) e, se algum não
+  # conseguiu (morto sem trap), desfaz aqui; a API/Fake WAHA rodam em setsid e
+  # sobreviveriam ao kill acima. waha-group.sh serializa up/down com flock.
+  for pid in "${PIDS[@]}"; do wait "$pid" 2>/dev/null || true; done
+  for k in "${!RUNS_OF[@]}"; do
+    [[ -s "${RUNS_OF[$k]}/waha-group.state" ]] || continue
+    echo "[suite] w$k: desfazendo waha-group.sh up pendente..." >&2
+    ( eval "$(bash "$E2E_ROOT/scripts/workers-up.sh" --env "$k")"; bash "$E2E_ROOT/scripts/waha-group.sh" down ) || true
   done
   # Nada foi subido se o workers-up.sh nem chegou a rodar.
   (( WORKERS_UP_RAN == 1 )) || return 0
@@ -586,7 +623,7 @@ if (( NEED >= 2 )); then
 fi
 
 # Dispara cada worker com o ambiente completo dele (tabela em workers-up.sh --env).
-declare -A RESULT_FILE=() LOG_FILE=() RUNS_OF=()
+declare -A RESULT_FILE=() LOG_FILE=()
 for k in "${ACTIVE[@]}"; do
   env_lines="$(bash "$E2E_ROOT/scripts/workers-up.sh" --env "$k")"
   RUNS_OF[$k]="$(sed -n 's/^export E2E_RUNS_DIR=//p' <<<"$env_lines")"

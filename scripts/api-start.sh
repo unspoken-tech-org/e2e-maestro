@@ -72,8 +72,8 @@ if [[ -n "$GIT_REF" ]]; then
   echo "[api] criando worktree temporário para ref '$GIT_REF' em $WT_DIR..."
   git -C "$BASE_REPO" worktree add --detach "$WT_DIR" "$GIT_REF"
   TARGET_DIR="$WT_DIR"
-  # Linha 3: a ref como foi pedida (waha-group.sh religa a API na mesma ref).
-  printf '%s\n%s\n%s\n' "$BASE_REPO" "$WT_DIR" "$GIT_REF" > "$WORKTREE_FILE"
+  # Linha 3: SHA resolvido da ref (não o nome, que pode andar).
+  printf '%s\n%s\n%s\n' "$BASE_REPO" "$WT_DIR" "$(git -C "$WT_DIR" rev-parse HEAD)" > "$WORKTREE_FILE"
 else
   TARGET_DIR="${TARGET_DIR:-$API_DIR}"
 fi
@@ -84,6 +84,14 @@ if [[ ! -x "$TARGET_DIR/gradlew" ]]; then
   cleanup_worktree
   exit 1
 fi
+
+# Origem exata desta API (todo modo, inclusive o posicional do stack-up.sh), para
+# quem precisar religá-la no mesmo código (waha-group.sh). Linhas: modo (ref|dir),
+# repo base, diretório de onde o bootRun roda, SHA do HEAD desse diretório (vazio
+# fora do git: waha-group.sh recusa religar).
+if [[ -n "$GIT_REF" ]]; then SRC_KIND=ref; SRC_BASE="$BASE_REPO"; else SRC_KIND=dir; SRC_BASE="$TARGET_DIR"; fi
+printf '%s\n%s\n%s\n%s\n' "$SRC_KIND" "$SRC_BASE" "$(cd "$TARGET_DIR" && pwd -P)" \
+  "$(git -C "$TARGET_DIR" rev-parse HEAD 2>/dev/null || true)" > "$RUNS_DIR/api.source"
 
 if [[ "${WHATSAPP_PROVIDER:-noop}" == "waha" ]]; then
   echo "[api] WhatsApp: provider=waha base=${WAHA_BASE_URL:-<vazio>} sessao=${WAHA_SESSION:-default} notificacoes=${WHATSAPP_NOTIFICATIONS_ENABLED:-false}"

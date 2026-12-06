@@ -129,8 +129,10 @@ print(f"OK: known-failures.tsv ({len([l for l in lines[1:] if l.strip() and not 
 PY
 
 echo "4c) Testing run-suite.sh classify_group (KNOWN x NOVA, seed/cenário, smoke)..."
-bash "$E2E_ROOT/scripts/test-classify.sh" >/tmp/check-e2e-classify.$$ 2>&1 || { cat /tmp/check-e2e-classify.$$; fail=1; }
-tail -1 /tmp/check-e2e-classify.$$; rm -f /tmp/check-e2e-classify.$$
+CLASSIFY_OUT="$(mktemp)"
+trap 'rm -f "$CLASSIFY_OUT"' EXIT
+bash "$E2E_ROOT/scripts/test-classify.sh" >"$CLASSIFY_OUT" 2>&1 || { cat "$CLASSIFY_OUT"; fail=1; }
+tail -1 "$CLASSIFY_OUT"; rm -f "$CLASSIFY_OUT"
 
 if (( fail != 0 )); then
   echo "check-e2e.sh FAILED"
