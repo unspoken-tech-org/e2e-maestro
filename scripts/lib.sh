@@ -244,6 +244,7 @@ check_component_ref() {
 flyway_version() {
   e2e_psql -tAc "SELECT COALESCE(MAX(version::int)::text, '') FROM flyway_schema_history WHERE success AND version ~ '^[0-9]+$';" 2>/dev/null || true
 }
+
 # Força o estado da sessão do Fake WAHA (POST /_mock/state). E2E_WAHA_START_STATUS
 # sozinho não basta: a sessão do mock nasce inexistente (exists=false/STOPPED).
 waha_mock_apply_status() {

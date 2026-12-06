@@ -375,7 +375,19 @@ run_group() {
     E|e)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_e onda2_lote_e.sh "${LOTE_E_FLOWS[@]}" ;;
     F|f)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_f onda2_lote_f.sh "${LOTE_F_FLOWS[@]}" ;;
     cnpj|CNPJ) bash "$E2E_ROOT/scripts/run-flows.sh" cnpj w2f2_cnpj.sh "${CNPJ_FLOWS[@]}" ;;
-    ocom|OCOM) bash "$E2E_ROOT/scripts/run-flows.sh" ocom works17_operacao_comercial.sh "${OCOM_FLOWS[@]}" ;;
+    ocom|OCOM)
+      # WhatsApp automático (Fake WAHA WORKING + API com WAHA) só durante o grupo;
+      # waha-group.sh down desfaz o que o up mexeu e os demais grupos seguem com noop.
+      local o_rc=0
+      if ! bash "$E2E_ROOT/scripts/waha-group.sh" up; then
+        bash "$E2E_ROOT/scripts/waha-group.sh" down || true
+        printf 'WAHA_SETUP_FAIL\tVERMELHO\t-\n' >"$SUITE_RUNS_DIR/grupos-ocom.tsv"
+        return 92
+      fi
+      bash "$E2E_ROOT/scripts/run-flows.sh" ocom works17_operacao_comercial.sh "${OCOM_FLOWS[@]}" || o_rc=$?
+      bash "$E2E_ROOT/scripts/waha-group.sh" down || echo "[suite] AVISO: waha-group.sh down falhou; confira a API :${E2E_API_PORT:-?} e o Fake WAHA." >&2
+      return "$o_rc"
+      ;;
     smoke)
       local s_fails=0 batch scen flow
       for batch in "${SMOKE_BATCHES[@]}"; do

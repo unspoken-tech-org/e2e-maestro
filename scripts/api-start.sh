@@ -72,7 +72,8 @@ if [[ -n "$GIT_REF" ]]; then
   echo "[api] criando worktree temporário para ref '$GIT_REF' em $WT_DIR..."
   git -C "$BASE_REPO" worktree add --detach "$WT_DIR" "$GIT_REF"
   TARGET_DIR="$WT_DIR"
-  printf '%s\n%s\n' "$BASE_REPO" "$WT_DIR" > "$WORKTREE_FILE"
+  # Linha 3: a ref como foi pedida (waha-group.sh religa a API na mesma ref).
+  printf '%s\n%s\n%s\n' "$BASE_REPO" "$WT_DIR" "$GIT_REF" > "$WORKTREE_FILE"
 else
   TARGET_DIR="${TARGET_DIR:-$API_DIR}"
 fi
@@ -93,6 +94,14 @@ if [[ "${WHATSAPP_PROVIDER:-noop}" == "waha" ]]; then
   elif [[ "${E2E_WAHA_MODE:-}" == "real" ]]; then
     echo "[api] !!! ATENCAO: WAHA real SEM trava de dev; envios podem chegar a clientes reais." >&2
   fi
+fi
+
+# Marcador do WhatsApp com que esta API subiu ("waha <base-url>"); waha-group.sh o
+# usa para saber se precisa religar a API apontando para o Fake WAHA do worker.
+if [[ "${WHATSAPP_PROVIDER:-noop}" == "waha" && "${WHATSAPP_NOTIFICATIONS_ENABLED:-false}" == "true" ]]; then
+  printf 'waha %s\n' "${WAHA_BASE_URL:-}" > "$RUNS_DIR/api.whatsapp"
+else
+  rm -f "$RUNS_DIR/api.whatsapp"
 fi
 
 # stack-up.sh --extra-origin exporta E2E_CORS_EXTRA_ORIGINS (CSV) para outras origens.

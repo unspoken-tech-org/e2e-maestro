@@ -36,6 +36,7 @@
 #   E2E_PROXY_PORT        8086             | 8086 + (k-1)*10    (w2=8096, w3=8106)
 #   E2E_WEB_PORT          3000             | 3000 + (k-1)*2     (w2=3002, w3=3004)
 #   E2E_STORAGE_NAMESPACE e2e_maestro      | e2e_maestro_w<k>
+#   E2E_WAHA_PORT         3010             | 3010 + (k-1)*2     (Fake WAHA do grupo ocom)
 #
 # Cada worker tem a PRÓPRIA database: api_keys/token_version ficam isolados, então a
 # mesma E2E_ADMIN_API_KEY pode ser usada em paralelo (uma sessão por database).
@@ -74,6 +75,7 @@ export E2E_API_PORT=8085
 export E2E_PROXY_PORT=8086
 export E2E_WEB_PORT=3000
 export E2E_STORAGE_NAMESPACE=e2e_maestro
+export E2E_WAHA_PORT=3010
 EOF
   else
     cat <<EOF
@@ -83,6 +85,7 @@ export E2E_API_PORT=$((8085 + (k - 1) * 10))
 export E2E_PROXY_PORT=$((8086 + (k - 1) * 10))
 export E2E_WEB_PORT=$((3000 + (k - 1) * 2))
 export E2E_STORAGE_NAMESPACE=e2e_maestro_w$k
+export E2E_WAHA_PORT=$((3010 + (k - 1) * 2))
 EOF
   fi
 }

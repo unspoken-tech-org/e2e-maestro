@@ -18,13 +18,13 @@
 
 `run-suite.sh --jobs N` (N = 1..3; default 1 = sequencial, comportamento original) roda os grupos em até 3 stacks completas no mesmo host. O Worker 1 é a stack do quickstart; os demais compartilham só o container Postgres (`:5545`), cada um com database própria.
 
-| Worker | `E2E_RUNS_DIR` | `E2E_DB_NAME` | API | Proxy | Web | `E2E_STORAGE_NAMESPACE` |
-| --- | --- | --- | --- | --- | --- | --- |
-| w1 | `.runs` | `workshop_db` | 8085 | 8086 | 3000 | `e2e_maestro` |
-| w2 | `.runs/w2` | `workshop_db_w2` | 8095 | 8096 | 3002 | `e2e_maestro_w2` |
-| w3 | `.runs/w3` | `workshop_db_w3` | 8105 | 8106 | 3004 | `e2e_maestro_w3` |
+| Worker | `E2E_RUNS_DIR` | `E2E_DB_NAME` | API | Proxy | Web | Fake WAHA | `E2E_STORAGE_NAMESPACE` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| w1 | `.runs` | `workshop_db` | 8085 | 8086 | 3000 | 3010 | `e2e_maestro` |
+| w2 | `.runs/w2` | `workshop_db_w2` | 8095 | 8096 | 3002 | 3012 | `e2e_maestro_w2` |
+| w3 | `.runs/w3` | `workshop_db_w3` | 8105 | 8106 | 3004 | 3014 | `e2e_maestro_w3` |
 
-Fórmula para k ≥ 2: API `8085+(k-1)*10`, proxy `8086+(k-1)*10`, web `3000+(k-1)*2`. A tabela vive em um lugar só: `bash e2e-maestro/scripts/workers-up.sh --env <k>` imprime os `export` do worker.
+Fórmula para k ≥ 2: API `8085+(k-1)*10`, proxy `8086+(k-1)*10`, web `3000+(k-1)*2`, Fake WAHA (`E2E_WAHA_PORT`) `3010+(k-1)*2`. A tabela vive em um lugar só: `bash e2e-maestro/scripts/workers-up.sh --env <k>` imprime os `export` do worker.
 
 ```bash
 bash e2e-maestro/scripts/workers-up.sh 2          # checa w1 e sobe w2 (idempotente: reaproveita o que já está saudável)
@@ -49,6 +49,7 @@ eval "$(bash e2e-maestro/scripts/workers-up.sh --env 2)"; bash e2e-maestro/scrip
 - **Resultado**: log por worker em `.runs/suite-w<k>.log`. Cada grupo grava `grupo rc NOVA KNOWN` no `suite-result-<ts>.tsv` do `E2E_RUNS_DIR` do worker; o paralelo consolida em `.runs/suite-result-<ts>-all.tsv` (com `G`) e em `.runs/suite-jobs-<ts>.tsv` (`worker grupo flow status duração classe`, classe `OK`/`NOVA`/`KNOWN`/`OK_KNOWN`). O resumo lista os flows `NOVA` e `KNOWN`, avisa `[quarentena] <flow> passou` e imprime o `--rerun-failed` pronto. Exit = total de falhas `NOVA` (limitado a 255; falha de seed/cenário conta 1).
 - **Falhas conhecidas (`flows/known-failures.tsv`)**: colunas `flow motivo WORKS-id expira` (TAB, `expira` em YYYY-MM-DD). Flow listado que falhar sai como `KNOWN` no resumo, separado de `NOVA`; o exit conta só as `NOVA`. `check-e2e.sh` reprova entrada vencida, sem `WORKS-id` ou com flow inexistente. Cada grupo grava `grupo rc NOVA KNOWN` no `suite-result-*.tsv` (o paralelo consolida em `.runs/suite-result-<ts>-all.tsv`, incluindo `G`).
 - **Re-run só dos vermelhos**: `run-suite.sh [--jobs N] [--ref X --front-ref Y] --rerun-failed <suite-result-*.tsv...>` roda de novo só os grupos com falha `NOVA` desses arquivos (um por worker ou o `-all`). Todo resumo com grupo vermelho imprime esse comando pronto.
+- **WhatsApp no grupo `ocom` (Fake WAHA por worker)**: só o grupo `ocom` roda com o WhatsApp automático ligado; os demais seguem com o provider `noop` (status `DISABLED`), que é o que os flows deles esperam (com WAHA e sessão parada o front troca o aviso para "sessão caiu"). Antes do grupo, o `run-suite.sh` chama `scripts/waha-group.sh up` no ambiente do worker: sobe o Fake WAHA em `E2E_WAHA_PORT` (porta própria por worker, sem estado compartilhado entre workers, então `--jobs 2` não cruza sessões nem mensagens), aplica a sessão `WORKING` (`POST /_mock/state`, como `stack-up.sh --waha mock --waha-status WORKING`) e religa a API do worker na **mesma ref** (linha 3 do `api.worktree`) com `WHATSAPP_NOTIFICATIONS_ENABLED=true`, `WHATSAPP_PROVIDER=waha`, `WAHA_BASE_URL=http://127.0.0.1:$E2E_WAHA_PORT` e `WAHA_SESSION`/`WAHA_API_KEY` = `E2E_WAHA_SESSION`/`E2E_WAHA_API_KEY` do `.env`. Depois do grupo, `waha-group.sh down` religa a API sem WAHA e para o Fake WAHA, desfazendo só o que o `up` fez (estado em `$E2E_RUNS_DIR/waha-group.state`; a API religada é reconhecida pelo marcador `api.whatsapp` do `api-start.sh`). Custa dois boots da API (~20 s cada). Falha no `up` vira `WAHA_SETUP_FAIL` (NOVA). Flow avulso: `waha-group.sh up`, `run-flow.sh …`, `waha-group.sh down` (`status` mostra o estado). Suíte interrompida no meio do `ocom`: rode `waha-group.sh down` no ambiente do worker (o `workers-down.sh` já para o Fake WAHA dos w≥2).
 - **Cenários que chamam a API** devem usar `http://127.0.0.1:${E2E_API_PORT}` (nunca a porta fixa), senão o worker k bate na API do w1.
 - **CORS por worker**: `api-start.sh` exporta `CORS_ALLOWED_ORIGINS` com `http://localhost:${E2E_WEB_PORT}` e `http://127.0.0.1:${E2E_WEB_PORT}` automaticamente.
 - **Navegação intra-flow e plano de desempenho**: prefira `flows/subflows/nav_{order,new_order_lookup,customer_detail}.yaml` (sem `launchApp`) em navegações intermediárias, mantendo `boot_home`/`open_*` apenas para provas de persistência pós-reload. Histórico completo e medições em [performance-plan.md](./performance-plan.md).
