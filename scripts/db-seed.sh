@@ -81,6 +81,25 @@ for sql_file in "${BASE_SQLS[@]}"; do
   e2e_psql -f "$sql_file" >/dev/null
 done
 
+# Templates de notificação: o `--reset` trunca a tabela, cujo seed vive na
+# migration V24 (fora dos SQLs base que espelham a V19). Reinsere os 2 padrões
+# DESABILITADOS (WORKS-24) para os grupos fora do `ocom` não receberem 404 ao
+# consultar `SERVICE_ORDER_CREATED/READY`; o cenário do ocom habilita os seus.
+if [[ "$(e2e_psql -tAc "SELECT to_regclass('public.notification_templates') IS NOT NULL;")" == "t" ]]; then
+  e2e_psql -q <<'SQL'
+INSERT INTO notification_templates ("key", body, enabled)
+VALUES
+    ('SERVICE_ORDER_CREATED',
+     'Olá {cliente}, recebemos seu {aparelho} (OS #{os}). Assim que houver novidade, avisaremos por aqui!',
+     false),
+    ('SERVICE_ORDER_READY',
+     'Olá {cliente}, seu {aparelho} (OS #{os}) está pronto para retirada! Valor: {valor}.',
+     false)
+ON CONFLICT ("key") DO NOTHING;
+SQL
+  echo "[db-seed] templates de notificação re-semeados (enabled=false)."
+fi
+
 for scenario in "${SCENARIOS[@]}"; do
   resolved=""
   if [[ -f "$scenario" ]]; then
