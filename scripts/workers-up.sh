@@ -11,6 +11,9 @@
 #   bash e2e-maestro/scripts/workers-up.sh --front-ref <ref> <N>    # front dos workers na <ref>
 #   bash e2e-maestro/scripts/workers-up.sh --ref <ref> --verify-ref [k]  # exit 0 se a API
 #        do worker k (sem k: a stack do ambiente atual) está no ar na <ref>
+#   bash e2e-maestro/scripts/workers-up.sh --ref <ref> --verify-ref <k> --only-up  # só os
+#        componentes do worker k que estão no ar (pré-checagem do run-suite.sh)
+#   bash e2e-maestro/scripts/workers-up.sh --components <k>  # imprime "api proxy web" no ar
 #   bash e2e-maestro/scripts/workers-up.sh --check-flyway <N>  # Flyway w2..N == w1
 #
 # --ref <ref> (fallback: E2E_API_REF; a flag vence): cada worker que ESTE comando subir
@@ -46,7 +49,7 @@ SCRIPTS="$E2E_ROOT/scripts"
 MAX_WORKERS=3
 
 usage() {
-  sed -n 2,27p "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n 2,30p "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -237,6 +240,7 @@ up_worker() {
 # --ref/--front-ref podem vir em qualquer posição; o resto segue posicional.
 REQ_REF="${E2E_API_REF:-}"
 REQ_FRONT_REF="${E2E_FRONT_REF:-}"
+ONLY_UP=0
 POS=()
 need_val() { [[ -n "$2" ]] || { echo "[workers] ERRO: $1 exige um valor (branch, tag ou commit)." >&2; exit 2; }; }
 while [[ $# -gt 0 ]]; do
@@ -245,6 +249,7 @@ while [[ $# -gt 0 ]]; do
     --ref=*)       REQ_REF="${1#--ref=}"; need_val --ref "$REQ_REF"; shift ;;
     --front-ref)   need_val "$1" "${2:-}"; REQ_FRONT_REF="$2"; shift 2 ;;
     --front-ref=*) REQ_FRONT_REF="${1#--front-ref=}"; need_val --front-ref "$REQ_FRONT_REF"; shift ;;
+    --only-up)     ONLY_UP=1; shift ;;
     *) POS+=("$1"); shift ;;
   esac
 done
@@ -264,7 +269,19 @@ case "$1" in
     [[ $# -le 2 && -n "$REQ_REF$REQ_FRONT_REF" ]] || usage
     [[ $# -eq 2 ]] && validate_k "$2"
     resolve_refs
-    verify_worker_ref "${2:-}"; exit $? ;;
+    verify_worker_ref "${2:-}" "$ONLY_UP"; exit $? ;;
+  --components)
+    [[ $# -eq 2 ]] || usage
+    validate_k "$2"
+    (
+      eval "$(worker_env "$2")"
+      up=()
+      api_healthy "$E2E_API_PORT" && up+=(api)
+      proxy_healthy "$E2E_PROXY_PORT" && up+=(proxy)
+      web_healthy "$E2E_WEB_PORT" && up+=(web)
+      echo "${up[*]}"
+    )
+    exit 0 ;;
   --check-flyway)
     [[ $# -eq 2 ]] || usage
     validate_k "$2"

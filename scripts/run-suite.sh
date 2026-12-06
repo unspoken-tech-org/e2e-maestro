@@ -476,25 +476,44 @@ for k in "${ACTIVE[@]}"; do
 done
 [[ $RUN_G -eq 1 ]] && echo "    w1 (ao final, isolado): G"
 
-# Workers 2..NEED: anota quais já estavam saudáveis antes de subir.
-STARTED=()
-if (( NEED >= 2 )); then
-  for ((k = 2; k <= NEED; k++)); do
-    bash "$E2E_ROOT/scripts/workers-up.sh" --check "$k" >/dev/null 2>&1 || STARTED+=("$k")
-  done
-fi
-
-# Com --ref: workers já saudáveis em outra ref são recusados aqui, antes de o trap de
-# cleanup existir (eles não foram subidos por este comando e não podem ser derrubados).
+# Com --ref/--front-ref: TODO worker k>=2 com algum componente no ar é conferido
+# antes do trap (only_up: confere só o que está de pé). Componente no ar em outra ref
+# ou sem ref recusa aqui, sem marcar nada para derrubar.
 if (( ${#REF_ARGS[@]} > 0 && NEED >= 2 )); then
   for ((k = 2; k <= NEED; k++)); do
-    [[ " ${STARTED[*]} " == *" $k "* ]] && continue
-    bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref "$k" || {
-      echo "[suite] ERRO: w$k já está de pé em outra ref; nada foi subido e nenhum flow rodou." >&2
+    bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref "$k" --only-up || {
+      echo "[suite] ERRO: w$k tem componente no ar em outra ref (ou sem ref); nada foi subido nem derrubado e nenhum flow rodou." >&2
       exit 2
     }
   done
 fi
+
+# Componentes de cada worker k>=2 que JÁ estavam no ar: nunca são derrubados. O
+# cleanup só para os componentes que estavam fora do ar e que este comando subiu
+# (worker inteiro fora -> workers-down.sh; parcial -> só os componentes que faltavam).
+declare -A UP_BEFORE=()
+STARTED=()
+if (( NEED >= 2 )); then
+  for ((k = 2; k <= NEED; k++)); do
+    UP_BEFORE[$k]="$(bash "$E2E_ROOT/scripts/workers-up.sh" --components "$k" 2>/dev/null)"
+    [[ "${UP_BEFORE[$k]}" == "api proxy web" ]] || STARTED+=("$k")
+  done
+fi
+WORKERS_UP_RAN=0
+
+# Para no worker k só os componentes que não estavam no ar antes (web -> proxy -> api).
+stop_started_components() {
+  local k="$1" comp
+  if [[ -z "${UP_BEFORE[$k]}" ]]; then
+    bash "$E2E_ROOT/scripts/workers-down.sh" --only "$k" || true
+    return
+  fi
+  for comp in web proxy api; do
+    [[ " ${UP_BEFORE[$k]} " == *" $comp "* ]] && continue
+    echo "[suite] w$k: parando $comp (subido por este comando; ${UP_BEFORE[$k]} já estavam no ar e ficam)."
+    ( eval "$(bash "$E2E_ROOT/scripts/workers-up.sh" --env "$k")"; bash "$E2E_ROOT/scripts/$comp-stop.sh" ) || true
+  done
+}
 
 PIDS=()
 cleanup() {
@@ -503,12 +522,14 @@ cleanup() {
     # Cada worker roda em sessão própria (setsid): mata o grupo inteiro (maestro/JVM).
     kill -TERM -- "-$pid" 2>/dev/null || true
   done
+  # Nada foi subido se o workers-up.sh nem chegou a rodar.
+  (( WORKERS_UP_RAN == 1 )) || return 0
   if (( ${#STARTED[@]} > 0 )); then
     if [[ "$KEEP_WORKERS" == "1" ]]; then
       echo "[suite] workers mantidos no ar (E2E_KEEP_WORKERS=1): ${STARTED[*]}. Derrube com workers-down.sh."
     else
       for k in "${STARTED[@]}"; do
-        bash "$E2E_ROOT/scripts/workers-down.sh" --only "$k" || true
+        stop_started_components "$k"
       done
     fi
   fi
@@ -521,6 +542,7 @@ trap cleanup EXIT
 trap on_signal INT TERM
 
 if (( NEED >= 2 )); then
+  WORKERS_UP_RAN=1
   bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" "$NEED" || {
     echo "[suite] ERRO: workers-up.sh $NEED falhou." >&2
     exit 1
