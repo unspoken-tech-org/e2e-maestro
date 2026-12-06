@@ -36,6 +36,10 @@
 # motivo, WORKS-id, expira YYYY-MM-DD; entrada vencida não vale) que falharem saem
 # como KNOWN no resumo, separados das NOVA. O exit conta só as NOVA.
 #
+# --rerun-failed <suite-result-*.tsv...> roda de novo só os grupos com falha NOVA
+# gravados nesses arquivos (um por worker ou o consolidado -all). O resumo de toda
+# suíte com grupo vermelho imprime esse comando pronto.
+#
 # Grupos disponíveis: base, A, B, C, D, E, F, G, cnpj, ocom, smoke
 # `smoke` fica fora do default (SELECTED abaixo) de propósito: são flows já cobertos
 # pelos lotes A/C/F/cnpj e rodá-lo junto duplicaria cada um deles.
@@ -154,6 +158,7 @@ JOBS=1
 KEEP_WORKERS="${E2E_KEEP_WORKERS:-0}"
 API_REF="${E2E_API_REF:-}"
 FRONT_REF="${E2E_FRONT_REF:-}"
+RERUN_FILES=()
 ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -174,6 +179,12 @@ while [[ $# -gt 0 ]]; do
       API_REF="${1#--ref=}"
       [[ -n "$API_REF" ]] || { echo "--ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
       shift ;;
+    --rerun-failed)
+      shift
+      # Consome os arquivos seguintes (existentes); o resto volta a ser argumento.
+      while [[ $# -gt 0 && "$1" != -* && -f "$1" ]]; do RERUN_FILES+=("$1"); shift; done
+      (( ${#RERUN_FILES[@]} > 0 )) || { echo "--rerun-failed exige ao menos um suite-result-*.tsv existente." >&2; exit 2; }
+      ;;
     --front-ref)
       [[ $# -ge 2 && -n "$2" ]] || { echo "--front-ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
       FRONT_REF="$2"; shift 2 ;;
@@ -210,7 +221,19 @@ if (( ${#REF_ARGS[@]} > 0 )); then
 fi
 
 # Não usar GROUPS: é variável especial do bash (grupos do usuário) e ignora atribuição.
-if [[ ${#ARGS[@]} -eq 0 ]]; then
+if (( ${#RERUN_FILES[@]} > 0 )); then
+  if (( ${#ARGS[@]} > 0 )); then
+    echo "--rerun-failed não combina com grupos explícitos (${ARGS[*]})." >&2
+    exit 2
+  fi
+  # Coluna 3 = falhas NOVA do grupo; arquivo antigo (só grupo+rc) usa o rc.
+  mapfile -t SELECTED < <(awk -F'\t' '$1 != "" { nf = ($3 == "" ? $2 : $3); if (nf + 0 > 0 && !seen[$1]++) print $1 }' "${RERUN_FILES[@]}")
+  if (( ${#SELECTED[@]} == 0 )); then
+    echo "=== --rerun-failed: nenhum grupo com falha NOVA em ${RERUN_FILES[*]} — nada a rodar. ==="
+    exit 0
+  fi
+  echo "=== --rerun-failed: grupos com falha NOVA: ${SELECTED[*]} ==="
+elif [[ ${#ARGS[@]} -eq 0 ]]; then
   SELECTED=(base A B C D E F cnpj ocom G)
 else
   SELECTED=("${ARGS[@]}")
@@ -271,6 +294,14 @@ classify_group() {
   done < <(group_tsv_names "$g")
   if (( rc != 0 && bad == 0 )); then nf=$rc; fi
   echo "$nf $nk"
+}
+
+# Comando pronto para re-rodar só os grupos com falha NOVA.
+print_rerun() {
+  local file="$1" jobs_arg=""
+  (( JOBS > 1 )) && jobs_arg=" --jobs $JOBS"
+  echo "  re-rodar só os vermelhos:"
+  echo "    bash $E2E_ROOT/scripts/run-suite.sh$jobs_arg${REF_ARGS[*]:+ ${REF_ARGS[*]}} --rerun-failed $file"
 }
 
 # Lista os flows NOVA/KNOWN de um arquivo "g flow status classe dur" (prefixo opcional).
@@ -359,7 +390,7 @@ run_sequential() {
     KNOWN_TOTAL=$((KNOWN_TOTAL + nk))
     (( nf > 0 )) && RED_GROUPS+=("$g")
     # Resultado por grupo (grupo, rc, NOVA, KNOWN) para o orquestrador paralelo e o
-    # resumo, sem depender do exit code (limitado a 0..255).
+    # --rerun-failed, sem depender do exit code (limitado a 0..255).
     printf '%s\t%s\t%s\t%s\n' "$g" "$rc" "$nf" "$nk" >>"$result_file"
   done
   SEQ_RESULT_FILE="$result_file"
@@ -369,6 +400,9 @@ run_sequential() {
 if [[ "$JOBS" -eq 1 ]]; then
   run_sequential
   print_flow_classes "$SEQ_FLOWS_FILE"
+  if (( ${#RED_GROUPS[@]} > 0 )) && [[ -z "${E2E_SUITE_RESULT_FILE:-}" ]]; then
+    print_rerun "$SEQ_RESULT_FILE"
+  fi
   echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) falhas=$TOTAL_FAILS (NOVA) known=$KNOWN_TOTAL ==="
   exit "$TOTAL_FAILS"
 fi
@@ -527,7 +561,7 @@ PIDS=()
 
 # Soma as falhas NOVA por grupo gravadas por cada worker; grupo não reportado
 # (crash) conta 1 falha NOVA e entra no re-run. O consolidado -all (grupo, rc, NOVA,
-# KNOWN) inclui G.
+# KNOWN) inclui G e alimenta o --rerun-failed.
 ALL_RESULT="$MAIN_RUNS/suite-result-$STAMP-all.tsv"
 : >"$ALL_RESULT"
 FAILED_GROUPS=()
@@ -618,6 +652,9 @@ echo "  flows consolidados: $(wc -l <"$CONSOLIDATED") em ${CONSOLIDATED#"$E2E_RO
 print_flow_classes "$FLOW_CLASSES"
 if (( ${#FAILED_GROUPS[@]} > 0 )); then
   echo "  grupos com falha NOVA: ${FAILED_GROUPS[*]}"
+fi
+if (( ${#RED_GROUPS[@]} > 0 )); then
+  print_rerun "$ALL_RESULT"
 fi
 echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) jobs=$JOBS falhas=$TOTAL_FAILS (NOVA) known=$KNOWN_TOTAL wall=${WALL}s ==="
 exit "$TOTAL_FAILS"
