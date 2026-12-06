@@ -21,13 +21,17 @@ if [[ -d "$E2E_ROOT/scripts/scenarios" ]]; then
   fi
 fi
 
-echo "3) Checking .env and .runs/ are not tracked in git..."
+echo "3) Checking .env, .runs/, and .evidence/ are not tracked in git..."
 if git -C "$E2E_ROOT" ls-files --error-unmatch .env >/dev/null 2>&1; then
   echo "FAIL: .env is tracked in git"
   fail=1
 fi
 if [[ -n "$(git -C "$E2E_ROOT" ls-files .runs)" ]]; then
   echo "FAIL: .runs/ files are tracked in git"
+  fail=1
+fi
+if [[ -n "$(git -C "$E2E_ROOT" ls-files .evidence)" ]]; then
+  echo "FAIL: .evidence/ files are tracked in git"
   fail=1
 fi
 
