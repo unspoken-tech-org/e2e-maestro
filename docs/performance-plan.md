@@ -283,7 +283,7 @@ Nos 53 flows únicos com `commands.json` registrados em `2026-12-01`:
 
 - **Parcial (`base cnpj`):** `bash e2e-maestro/scripts/run-suite.sh --jobs 2 base cnpj` → **6/6 flows VERDES (`falhas=0`)**, `w1` (`cnpj`, `:8085/:8086/:3000/workshop_db`) e `w2` (`base`, `:8095/:8096/:3002/workshop_db_w2`) em paralelo, `wall=126s` (42 s de boot do w2 + 84 s de execução simultânea; antes de `c6de8e0` era `132s`), teardown limpo do w2.
 - **Suíte completa (`base A B C D E F G cnpj`):** `bash e2e-maestro/scripts/run-suite.sh --jobs 2` → **`wall=730s` (~12 min 10 s)** contra ~29 min sequencial (~2,4× mais rápido), com `42s` de boot do w2 + `w1 (A B cnpj)` em `457s` + `w2 (F D E C base)` em `641s` + `G` isolado no `w1` em `~47s` + teardown limpo do w2.
-  - Resultado: **53/56** flows consolidados VERDES ([suite-jobs-20261201-191234.tsv](../.runs/suite-jobs-20261201-191234.tsv)) + **3/3** faults de `G` VERDES (**56/59 total**; 100% dos flows commitados na branch passaram; as 3 falhas em `w1/A` ocorreram em flows pré-existentes não commitados).
+  - Resultado: **53/56** flows consolidados VERDES (`.runs/suite-jobs-20261201-191234.tsv`, local) + **3/3** faults de `G` VERDES (**56/59 total**; 100% dos flows commitados na branch passaram; as 3 falhas em `w1/A` ocorreram em flows pré-existentes não commitados).
   - Gargalo observado: `w2` (`641s`) levou `184s` a mais que `w1` (`457s`); rebalancear os grupos entre workers ou rodar `--jobs 3` deve cortar mais ~1,5–3 min.
 
 ### Calibrações e ajustes descobertos na validação

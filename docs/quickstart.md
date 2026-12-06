@@ -24,7 +24,8 @@ bash e2e-maestro/scripts/db-seed.sh --reset
 
 # 4. Subir proxy leve (porta 8086 -> API 8085) e Flutter Web (http://localhost:3000)
 bash e2e-maestro/scripts/proxy-start.sh
-bash e2e-maestro/scripts/web-start.sh
+bash e2e-maestro/scripts/web-start.sh                   # usa FRONT_DIR do .env
+# bash e2e-maestro/scripts/web-start.sh --ref origin/feature/x   # worktree temporário na ref (web-stop remove)
 # Para testar tela de setup/auth (401/409):
 # bash e2e-maestro/scripts/web-start.sh --no-dev-key
 
@@ -41,7 +42,7 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # Lote numa única invocação do Maestro (amortiza JVM/browser; grava .runs/grupos-<grupo>.tsv):
 # bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml f24_new_order_from_delivered.yaml
 # Uso: run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>
-# Suíte completa por lotes (base + A..G + cnpj + ocom) ou grupos escolhidos:
+# Suíte completa por lotes (base + A..G + cnpj + ocom + ocomoff) ou grupos escolhidos:
 # bash e2e-maestro/scripts/run-suite.sh            # todos os grupos
 # bash e2e-maestro/scripts/run-suite.sh base A F G # grupos específicos
 # bash e2e-maestro/scripts/run-suite.sh ocom        # operação comercial da OS (WORKS-17)

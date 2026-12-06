@@ -127,7 +127,8 @@ if [[ "$DB_UP" == "true" ]]; then
     HAS_API_KEYS="$(e2e_psql -tAc "SELECT to_regclass('public.api_keys') IS NOT NULL;" 2>/dev/null || echo "f")"
     if [[ "$HAS_API_KEYS" == "t" ]]; then
       KEY_HASH="$(printf '%s' "$E2E_ADMIN_API_KEY" | sha256sum | awk '{print $1}')"
-      KEY_ROW="$(e2e_psql -tAc "SELECT client_name || '|' || role || '|' || active FROM api_keys WHERE key_value = '$KEY_HASH' LIMIT 1;" 2>/dev/null || true)"
+      # boolean concatenado com texto vira true/false (não t/f): normaliza com CASE.
+      KEY_ROW="$(e2e_psql -tAc "SELECT client_name || '|' || role || '|' || CASE WHEN active THEN 't' ELSE 'f' END FROM api_keys WHERE key_value = '$KEY_HASH' LIMIT 1;" 2>/dev/null || true)"
       if [[ -n "$KEY_ROW" ]]; then
         IFS='|' read -r k_client k_role k_active <<< "$KEY_ROW"
         if [[ "$k_active" == "t" ]]; then
@@ -150,17 +151,17 @@ if check_managed_process "API" "$RUNS_DIR/api.pid" "$E2E_API_PORT" "bash e2e-mae
   API_RUNNING=true
 fi
 
-API_SOURCE_DIR=""
-if [[ -f "$RUNS_DIR/api.worktree" ]]; then
-  API_SOURCE_DIR="$(sed -n '2p' "$RUNS_DIR/api.worktree")"
-elif [[ -n "${API_DIR:-}" && -d "${API_DIR:-}" ]]; then
-  API_SOURCE_DIR="$API_DIR"
-fi
-if [[ -n "$API_SOURCE_DIR" && -d "$API_SOURCE_DIR" ]] && git -C "$API_SOURCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  API_BRANCH="$(git -C "$API_SOURCE_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")"
-  API_SHA="$(git -C "$API_SOURCE_DIR" rev-parse --short HEAD 2>/dev/null || echo "?")"
-  echo "[INFO] API source: $API_SOURCE_DIR ($API_BRANCH @ $API_SHA)"
-fi
+# SHA em uso: worktree do --ref (api.worktree/web.worktree) ou HEAD do checkout padrão.
+print_component_sha() {
+  local label="$1" comp="$2" info
+  info="$(component_sha "$comp")"
+  if [[ -n "$info" ]]; then
+    echo "[INFO] $label em uso: ${info%% *} (${info#* })"
+  else
+    echo "[INFO] $label em uso: indisponível (sem worktree --ref e repo '$(component_repo "$comp")' vazio, inexistente ou fora do git)"
+  fi
+}
+print_component_sha "API" api
 
 if [[ "$API_RUNNING" == "true" ]]; then
   HEALTH_BODY="$(curl -fsS --max-time 3 "http://127.0.0.1:$E2E_API_PORT/actuator/health" 2>/dev/null || true)"
@@ -197,6 +198,7 @@ if [[ "$BACKEND_ONLY" == "false" ]]; then
     fi
   fi
 
+  print_component_sha "Front" web
   WEB_RUNNING=false
   if check_managed_process "Flutter Web" "$RUNS_DIR/web.pid" "$E2E_WEB_PORT" "bash e2e-maestro/scripts/web-start.sh"; then
     WEB_RUNNING=true

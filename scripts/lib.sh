@@ -153,6 +153,99 @@ wait_port_free() {
   fi
 }
 
+# --- Ref da API / do front (api-start.sh --ref, web-start.sh --ref) ---------------
+# api-start.sh/web-start.sh --ref gravam "$RUNS_DIR/<api|web>.worktree" (linha 1: repo
+# base, linha 2: worktree detached, linha 3: SHA; a origem completa da API para religar
+# fica em $RUNS_DIR/api.source). É a fonte da verdade sobre a ref em que o
+# componente desta stack roda; api-stop.sh/web-stop.sh apagam o arquivo e o worktree.
+
+# Repo base do componente (api -> API_DIR, web -> FRONT_DIR).
+component_repo() {
+  case "$1" in
+    api) printf '%s\n' "${API_DIR:-}" ;;
+    web) printf '%s\n' "${FRONT_DIR:-}" ;;
+  esac
+}
+
+# Resolve <ref> em <repo> para um nome que `git worktree add --detach` aceita.
+# Tenta a ref como veio e origin/<ref> (branch só remota). Quando as duas existem com
+# SHAs diferentes (branch local atrasada ou adiantada), usa origin/<ref> e avisa no
+# stderr: a matriz nunca roda código velho em silêncio. Imprime o nome resolvido;
+# retorna 1 se nada resolver.
+resolve_git_ref() {
+  local ref="$1" repo="$2" local_sha remote_sha
+  [[ -n "$repo" && -d "$repo" ]] || return 1
+  local_sha="$(git -C "$repo" rev-parse --verify --quiet "${ref}^{commit}" 2>/dev/null || true)"
+  remote_sha="$(git -C "$repo" rev-parse --verify --quiet "origin/${ref}^{commit}" 2>/dev/null || true)"
+  if [[ -n "$local_sha" && -n "$remote_sha" && "$local_sha" != "$remote_sha" ]]; then
+    echo "[ref] AVISO: '$ref' local (${local_sha:0:12}) difere de 'origin/$ref' (${remote_sha:0:12}) em $repo; usando origin/$ref." >&2
+    printf 'origin/%s\n' "$ref"
+  elif [[ -n "$local_sha" ]]; then
+    printf '%s\n' "$ref"
+  elif [[ -n "$remote_sha" ]]; then
+    printf 'origin/%s\n' "$ref"
+  else
+    return 1
+  fi
+}
+
+# SHA do commit de <ref> em <repo> (vazio se não resolver).
+git_ref_sha() {
+  git -C "$2" rev-parse --verify --quiet "${1}^{commit}" 2>/dev/null || true
+}
+
+# Imprime "<sha> <worktree>" do componente (api|web) desta stack ($RUNS_DIR) quando
+# ele subiu com --ref; não imprime nada quando subiu sem ref.
+component_running_ref() {
+  local f="$RUNS_DIR/$1.worktree" wt sha
+  [[ -f "$f" ]] || return 0
+  wt="$(sed -n '2p' "$f")"
+  [[ -n "$wt" && -d "$wt" ]] || return 0
+  sha="$(git -C "$wt" rev-parse HEAD 2>/dev/null || true)"
+  [[ -n "$sha" ]] && printf '%s %s\n' "$sha" "$wt"
+  return 0
+}
+
+# SHA em uso pelo componente: o do worktree (--ref) ou o HEAD do checkout padrão
+# (api: API_DIR, web: FRONT_DIR). Imprime "<sha> <origem>".
+component_sha() {
+  local comp="$1" running repo sha
+  running="$(component_running_ref "$comp")"
+  if [[ -n "$running" ]]; then
+    printf '%s worktree:%s\n' "${running%% *}" "$(basename "${running#* }")"
+    return 0
+  fi
+  repo="$(component_repo "$comp")"
+  # API_DIR/FRONT_DIR vazio ou inexistente: nada (o doctor mostra "indisponível").
+  [[ -n "$repo" && -d "$repo" ]] || return 0
+  sha="$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)"
+  [[ -n "$sha" ]] && printf '%s checkout:%s(%s)\n' "$sha" "$repo" "$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  return 0
+}
+
+# Confere se o componente (api|web) desta stack roda no commit <want_sha> (de <ref>).
+# Retorna 1 com mensagem quando roda em outra ref ou sem ref.
+check_component_ref() {
+  local comp="$1" label="$2" ref="$3" want_sha="$4" running sha wt name
+  name="API"; [[ "$comp" == web ]] && name="front"
+  running="$(component_running_ref "$comp")"
+  if [[ -z "$running" ]]; then
+    echo "[ref] ERRO $label: $name no ar SEM --ref (checkout de $(component_repo "$comp")), mas foi pedido --ref '$ref' (${want_sha:0:12})." >&2
+    return 1
+  fi
+  sha="${running%% *}"; wt="${running#* }"
+  if [[ "$sha" != "$want_sha" ]]; then
+    echo "[ref] ERRO $label: $name no ar em ${sha:0:12} (worktree ${wt##*/}), mas foi pedido --ref '$ref' (${want_sha:0:12})." >&2
+    return 1
+  fi
+  echo "[ref] $label: $name já na ref '$ref' (${sha:0:12})."
+}
+
+# Versão do Flyway aplicada no banco desta stack (maior version com success).
+flyway_version() {
+  e2e_psql -tAc "SELECT COALESCE(MAX(version::int)::text, '') FROM flyway_schema_history WHERE success AND version ~ '^[0-9]+$';" 2>/dev/null || true
+}
+
 # Força o estado da sessão do Fake WAHA (POST /_mock/state). E2E_WAHA_START_STATUS
 # sozinho não basta: a sessão do mock nasce inexistente (exists=false/STOPPED).
 waha_mock_apply_status() {
