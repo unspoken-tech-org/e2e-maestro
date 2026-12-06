@@ -136,18 +136,25 @@ component_repo() {
 }
 
 # Resolve <ref> em <repo> para um nome que `git worktree add --detach` aceita.
-# Tenta a ref como veio e depois origin/<ref> (branch só remota). Imprime o nome
-# resolvido; retorna 1 se nada resolver.
+# Tenta a ref como veio e origin/<ref> (branch só remota). Quando as duas existem com
+# SHAs diferentes (branch local atrasada ou adiantada), usa origin/<ref> e avisa no
+# stderr: a matriz nunca roda código velho em silêncio. Imprime o nome resolvido;
+# retorna 1 se nada resolver.
 resolve_git_ref() {
-  local ref="$1" repo="$2" cand
+  local ref="$1" repo="$2" local_sha remote_sha
   [[ -n "$repo" && -d "$repo" ]] || return 1
-  for cand in "$ref" "origin/$ref"; do
-    if git -C "$repo" rev-parse --verify --quiet "${cand}^{commit}" >/dev/null 2>&1; then
-      printf '%s\n' "$cand"
-      return 0
-    fi
-  done
-  return 1
+  local_sha="$(git -C "$repo" rev-parse --verify --quiet "${ref}^{commit}" 2>/dev/null || true)"
+  remote_sha="$(git -C "$repo" rev-parse --verify --quiet "origin/${ref}^{commit}" 2>/dev/null || true)"
+  if [[ -n "$local_sha" && -n "$remote_sha" && "$local_sha" != "$remote_sha" ]]; then
+    echo "[ref] AVISO: '$ref' local (${local_sha:0:12}) difere de 'origin/$ref' (${remote_sha:0:12}) em $repo; usando origin/$ref." >&2
+    printf 'origin/%s\n' "$ref"
+  elif [[ -n "$local_sha" ]]; then
+    printf '%s\n' "$ref"
+  elif [[ -n "$remote_sha" ]]; then
+    printf 'origin/%s\n' "$ref"
+  else
+    return 1
+  fi
 }
 
 # SHA do commit de <ref> em <repo> (vazio se não resolver).
