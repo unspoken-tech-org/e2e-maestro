@@ -75,7 +75,7 @@ Nos 53 flows únicos com `commands.json` registrados em `2026-12-01`:
 | **T3.2** | F3 | Enxugar os 3 flows mais pesados (`accessories`, `orders_filters`, `customer_notes`) | **Média** | T3.1 | `flows/f24_new_order_accessories.yaml`, `flows/f24_orders_filters.yaml`, `flows/onda2_customer_notes.yaml` |
 | **T3.3** | F3 | Auditar e remover `assertNotVisible` redundantes | **Baixa** | — | `flows/*.yaml` (somente onde há assert positivo imediato) |
 | **T4.1** | F4 | Parametrizar `E2E_RUNS_DIR` em todos os scripts + helper de DB por worker | **Média** | — | `scripts/lib.sh`, `scripts/api.sh`, `scripts/run-flows.sh`, `scripts/proxy-*.sh`, `scripts/db-create-worker.sh` |
-| **T4.2** | F4 | Suporte a URL/porta dinâmica do Flutter Web por worker | **Média** | T4.1 | `flows/subflows/open_order.yaml`, `flows/subflows/open_devices.yaml`, `scripts/run-flow.sh` |
+| **T4.2** | F4 | Suporte a URL/porta dinâmica do Flutter Web por worker | **Média** | T4.1 | `flows/subflows/open_order.yaml`, `scripts/run-flow.sh` |
 | **T4.3** | F4 | Orquestrador paralelo (`run-suite.sh --jobs N`, `workers-up.sh` / `workers-down.sh`) | **Alta** | T4.1, T4.2 | `scripts/run-suite.sh`, `scripts/workers-up.sh`, `scripts/workers-down.sh` |
 | **T5.1** | F5 | Adicionar grupo `smoke` no `run-suite.sh` e matriz de impacto em `AGENTS.md` | **Baixa** | — | `scripts/run-suite.sh`, `AGENTS.md` |
 | **T6.1** | F6 | Eliminar `psql` por requisição em `scripts/api.sh` | **Baixa** | — | `scripts/api.sh` |
@@ -191,7 +191,7 @@ Nos 53 flows únicos com `commands.json` registrados em `2026-12-01`:
 #### `T4.2` — Suporte a URL/porta dinâmica do Flutter Web por worker
 - **Dificuldade:** Média
 - **Dependências:** `T4.1`
-- **Arquivos:** `flows/subflows/open_order.yaml`, `flows/subflows/open_devices.yaml`, `scripts/run-flow.sh`
+- **Arquivos:** `flows/subflows/open_order.yaml`, `scripts/run-flow.sh`
 - **O que fazer:**
   1. Verificar se o Maestro 2.13 suporta `${E2E_WEB_URL}` no cabeçalho `url:` dos YAMLs.
   2. Se suportar: parametrizar `url:` e `openLink:` com default `http://localhost:3000` e repassar `-e E2E_WEB_URL=http://localhost:$E2E_WEB_PORT` em `run-flow.sh`.

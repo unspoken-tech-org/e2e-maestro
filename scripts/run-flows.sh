@@ -8,7 +8,7 @@
 #   - status e duração por flow (commands.json é a métrica canônica).
 #
 # Uso: bash e2e-maestro/scripts/run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>
-# Ex.: bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml happy_device_details.yaml
+# Ex.: bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml f24_new_order_from_delivered.yaml
 set -uo pipefail
 E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
