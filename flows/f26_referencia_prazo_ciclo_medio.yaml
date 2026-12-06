@@ -5,8 +5,7 @@ url: http://localhost:3000
 # 90 dias, sem contagem de OSs. Detalhe da OS: nota "Ciclo médio para <tipo>: X dias".
 # Massa: db/scenarios/works17_operacao_comercial.sh (Lia Comercial). Com o aparelho
 # 6 da base fora do PRONTO, os ciclos são: geral 4,7 dias; Celular 3,0; Notebook 8,0.
-# O front arredonda para dias inteiros (RepairCycleMetrics.formatDays / RepairCycleNote):
-# geral 4,7 -> "5 dias", Celular 3,0 -> "3 dias".
+# WORKS-29: a UI arredonda os dias para inteiro ("5 dias", "3 dias", "8 dias").
 - runFlow:
     file: subflows/open_customer_detail.yaml
     env:

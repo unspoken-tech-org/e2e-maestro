@@ -1,33 +1,48 @@
 url: http://localhost:3000
 ---
 # Feature 26 — Operação comercial da OS (8.19): templates de mensagem e notificações.
-# 1) Configurações -> Mensagens: template editável, chips de variável removíveis (× → id `<campo>.chip.<i>.<chave>`),
-#    inserção de variável, prévia e salvar; ao final restaura o texto padrão.
-# 2) Nova OS: checkbox "Enviar confirmação por WhatsApp" + seletor de telefone.
-# 3) Detalhe da OS -> PRONTO: modal com badges/variáveis, confirmação, e a aba
-#    Contatos atualizada com o badge "Falha no envio" (provider no-op do E2E) e o
-#    fallback manual "Marcar como enviado"; contato automático SENT mostra "Automático".
-# Massa: db/scenarios/works17_operacao_comercial.sh (Mila Comercial/aparelho Notebook
-# sem OS; OS de Lia com contato automático SENT).
+# 1) Configurações -> Mensagens (SERVICE_ORDER_CREATED): com WhatsApp desconectado
+#    (provider noop do E2E) a tela mostra o aviso de bloqueio. O corpo traz chips
+#    inline de variável; o × do chip (`...body.chip.0.cliente`) remove a variável e
+#    a barra "Inserir variável" (`...placeholder.cliente`) a reinsere. O flow edita
+#    o texto, confere a prévia, salva, reabre a tela (a prévia mantém o texto salvo)
+#    e restaura o padrão.
+# 2) Nova OS (Mila Comercial, aparelho Notebook sem OS): o checkbox "Enviar
+#    confirmação por WhatsApp" fica visível e bloqueado com o aviso "WhatsApp
+#    desconectado", e o seletor de telefone (`newOrder.notifyPhone`) não aparece.
+#    A OS é aberta e chega ao detalhe.
+# 3) Detalhe da OS -> PRONTO: modal "Marcar OS como Pronto" bloqueado (aviso de
+#    WhatsApp desconectado, sem seletor de telefone, prévia nem "editar mensagem");
+#    o flow confirma. Aba Contatos: OS nova mostra "Não foram encontrados contatos";
+#    a OS de Lia com contato automático SENT mostra o badge "Automático".
+# Massa: db/scenarios/works17_operacao_comercial.sh (Mila Comercial com aparelho
+# Notebook sem OS; OS EM_ANDAMENTO de Lia com contato automático SENT).
 - runFlow: subflows/boot_home.yaml
 # ---------------------------------------------------------------------------
 # Configurações -> Mensagens
 # ---------------------------------------------------------------------------
-# A tela de Configurações é acessível pelo menu "Sistema e Conta" do shell novo;
-# o deep link evita depender do popup no fluxo E2E.
+# A tela de Configurações é acessível pelo botão "Sistema e Conta" do shell novo;
+# o deep link evita navegar até ele no fluxo E2E.
 - openLink: "http://localhost:3000/#/settings"
 - extendedWaitUntil:
     visible:
       id: "settings.messages.SERVICE_ORDER_CREATED.card"
     timeout: 15000
 - assertVisible: "Mensagens"
+# WORKS-26: sem WhatsApp conectado (provider noop do E2E), a tela mostra o aviso
+# de bloqueio (`settings.messages.whatsapp.blockedNotice`).
+- assertVisible:
+    id: "settings.messages.whatsapp.blockedNotice"
 - assertVisible:
     id: "settings.messages.SERVICE_ORDER_CREATED.body"
 - assertVisible:
     id: "settings.messages.SERVICE_ORDER_CREATED.preview"
+# WORKS-40: cada variável é um chip inline; o × do chip expõe a área de toque
+# `<campo>.chip.<índice>.<variável>` e a barra "Inserir variável" abaixo do campo
+# reinsere a variável no texto.
 - assertVisible:
     id: "settings.messages.SERVICE_ORDER_CREATED.body.chip.0.cliente"
-# Remove o badge "cliente" (×) e o insere de novo pela lista de variáveis.
+# Remove o chip "cliente" (×) e o insere de novo pela barra de variáveis.
 - tapOn:
     id: "settings.messages.SERVICE_ORDER_CREATED.body.chip.0.cliente"
 - extendedWaitUntil:
@@ -53,8 +68,8 @@ url: http://localhost:3000
     direction: DOWN
 - tapOn:
     id: "settings.messages.SERVICE_ORDER_CREATED.save"
-# Prova de persistência sem depender do snackbar: reabrir a tela recarrega o
-# template da API e a prévia mantém o texto salvo.
+# Prova de persistência sem depender do snackbar: voltar à home e reabrir a tela
+# recarrega o template da API, e a prévia mantém o texto salvo.
 - openLink: "http://localhost:3000/#/home"
 - extendedWaitUntil:
     visible:
@@ -116,26 +131,24 @@ url: http://localhost:3000
             id: "newOrder.problemInput"
           timeout: 15000
 - assertVisible: "Passo 3 — Dados da Ordem de Serviço"
+# WORKS-24/25/26: template habilitado pelo cenário + WhatsApp em noop/desconectado
+# => o checkbox continua visível, mas bloqueado, com o aviso; o seletor de
+# telefone (newOrder.notifyPhone) não é oferecido enquanto o envio está bloqueado.
 - assertVisible:
     id: "newOrder.notifyCustomer"
 - assertVisible:
+    id: "newOrder.notifyBlocked"
+- assertVisible: ".*WhatsApp desconectado.*"
+- assertNotVisible:
     id: "newOrder.notifyPhone"
-# Desmarcar esconde o seletor de telefone; remarcar o traz de volta.
-- tapOn:
-    id: "newOrder.notifyCustomer"
-- extendedWaitUntil:
-    notVisible:
-      id: "newOrder.notifyPhone"
-    timeout: 5000
-- tapOn:
-    id: "newOrder.notifyCustomer"
-- extendedWaitUntil:
-    visible:
-      id: "newOrder.notifyPhone"
-    timeout: 5000
 - tapOn:
     id: "newOrder.problemInput"
 - inputText: "Não liga ao apertar o botão"
+- scrollUntilVisible:
+    element:
+      id: "newOrder.submitOrderButton"
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: "newOrder.submitOrderButton"
 - extendedWaitUntil:
@@ -150,7 +163,7 @@ url: http://localhost:3000
       id: "orderDetails.status"
     timeout: 15000
 # ---------------------------------------------------------------------------
-# Detalhe da OS -> PRONTO: modal com variáveis e confirmação
+# Detalhe da OS -> PRONTO: modal bloqueado pelo mesmo gate (WORKS-25)
 # ---------------------------------------------------------------------------
 - tapOn:
     id: "orderDetails.status"
@@ -166,39 +179,21 @@ url: http://localhost:3000
 - assertVisible:
     id: "orderDetails.readyNotification.notifyCustomer"
 - assertVisible:
+    id: "orderDetails.readyNotification.notifyBlocked"
+- assertVisible: ".*WhatsApp desconectado.*"
+- assertNotVisible:
     id: "orderDetails.readyNotification.notifyPhone"
-- assertVisible:
+- assertNotVisible:
     id: "orderDetails.readyNotification.preview"
-- assertVisible: ".*Mila Comercial.*"
-- assertVisible: ".*pronto para retirada.*"
-# Edição pontual: badges removíveis e inserção de variável (só para este envio).
-- tapOn:
+- assertNotVisible:
     id: "orderDetails.readyNotification.editMessage"
-- extendedWaitUntil:
-    visible:
-      id: "orderDetails.readyNotification.messageInput"
-    timeout: 10000
-- assertVisible:
-    id: "orderDetails.readyNotification.messageInput.chip.0.cliente"
-- tapOn:
-    id: "orderDetails.readyNotification.placeholder.saldo"
-- extendedWaitUntil:
-    visible:
-      id: "orderDetails.readyNotification.messageInput.chip.4.saldo"
-    timeout: 5000
-- tapOn:
-    id: "orderDetails.readyNotification.messageInput.chip.4.saldo"
-- extendedWaitUntil:
-    notVisible:
-      id: "orderDetails.readyNotification.messageInput.chip.4.saldo"
-    timeout: 5000
 - tapOn:
     id: "orderDetails.readyNotification.confirm"
 - extendedWaitUntil:
     notVisible:
       id: "orderDetails.readyNotification.confirm"
     timeout: 20000
-# Aba Contatos: o envio automático falhou (provider no-op do E2E) e pede fallback manual.
+# Sem envio automático, a OS nova não ganha contato na aba Contatos.
 - scrollUntilVisible:
     element:
       id: "orderDetails.tab.contacts"
@@ -207,38 +202,7 @@ url: http://localhost:3000
 - tapOn:
     id: "orderDetails.tab.contacts"
 - extendedWaitUntil:
-    visible:
-      id: "orderDetails.contact.failedBadge.*"
-    timeout: 20000
-- assertVisible: ".*Falha no envio.*"
-- assertVisible:
-    id: "orderDetails.contact.sendWhatsApp.*"
-- assertVisible:
-    id: "orderDetails.contact.markSent.*"
-# A criação com o checkbox marcado também gera um envio automático que falha;
-# cada toque confirma um dos cards (o primeiro em ordem de leitura).
-- tapOn:
-    id: "orderDetails.contact.markSent.*"
-- extendedWaitUntil:
-    visible: "Marcar como enviado"
-    timeout: 10000
-- tapOn:
-    id: "orderDetails.contact.markSentDialog.*.confirm"
-- extendedWaitUntil:
-    visible:
-      id: "orderDetails.contact.markSent.*"
-    timeout: 20000
-- tapOn:
-    id: "orderDetails.contact.markSent.*"
-- extendedWaitUntil:
-    visible: "Marcar como enviado"
-    timeout: 10000
-- tapOn:
-    id: "orderDetails.contact.markSentDialog.*.confirm"
-# Todos os alertas de falha somem dos cards (viram envio manual).
-- extendedWaitUntil:
-    notVisible:
-      id: "orderDetails.contact.failedBadge.*"
+    visible: "Não foram encontrados contatos.*"
     timeout: 20000
 # Contato automático enviado (SENT) mostra o badge "Automático".
 - runFlow:
