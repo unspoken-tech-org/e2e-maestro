@@ -17,7 +17,8 @@ Este guia orienta como planejar, criar e manter a massa SQL em `e2e-maestro/db/s
 Antes de escrever ou rodar um flow E2E, mapeie os dados necessários nas 3 categorias:
 
 ### A. Caminho Feliz (Happy Path)
-- Cadastros completos com relacionamentos válidos (`customers` + `phones` + `brands_models_types` + `technicians` + `devices`).
+- Cadastros completos com relacionamentos válidos (`customers` + `phones` + `brands_models_types` + `technicians` + `customer_devices` + `service_orders`).
+- Aparelho físico (`customer_devices`) sempre criado antes da OS: desde a V26 `service_orders.id_customer_device` é `NOT NULL` e o trigger da V20 não existe mais, então toda massa de OS insere o aparelho primeiro e aponta para ele.
 - Cobertura de todos os status de domínio (`NOVO`, `EM_ANDAMENTO`, `AGUARDANDO`, `APROVADO`, `NAO_APROVADO`, `PRONTO`, `ENTREGUE`, `DESCARTADO`).
 - Pagamentos válidos (`taxa_orcamento`, `servicos`) e contatos registrados (`ligacao`, `mensagem`, `whatsapp`, `pessoalmente`).
 
