@@ -1,0 +1,90 @@
+url: http://localhost:3000
+---
+# Feature 27 — Legibilidade (WORKS-54/55/56/57): seletor de tamanho da fonte em
+# Configurações. O card fica no topo da tela (`/settings`) com 4 presets
+# (90/100/112/125%) e o botão "Restaurar padrão" só existe quando a escala
+# escolhida != 100%.
+#
+# Prova, sem depender de pixel nem do texto do botão:
+#   1) card + 4 opções visíveis e "Restaurar padrão" AUSENTE no estado padrão;
+#   2) escolher "Grande" (112%) faz o reset aparecer;
+#   3) a escolha sobrevive a sair e voltar para Configurações;
+#   4) "Restaurar padrão" volta a 100% (o reset desaparece), sem vazar estado.
+- runFlow: subflows/boot_home.yaml
+# A tela de Configurações é acessível pelo menu "Sistema e Conta" do shell novo;
+# o deep link evita depender do popup no fluxo E2E (mesmo padrão de f26).
+- openLink: "http://localhost:3000/#/settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings.fontScale.card"
+    timeout: 15000
+# Guarda de estado sujo: a preferência vive no secure storage (`ui_font_scale`)
+# e `web-start.sh` só apaga credenciais, então uma execução anterior interrompida
+# no meio deixaria a escala != 100% e quebraria a asserção do estado inicial.
+- runFlow:
+    when:
+      visible:
+        id: "settings.fontScale.reset"
+    commands:
+      - tapOn:
+          id: "settings.fontScale.reset"
+- extendedWaitUntil:
+    notVisible:
+      id: "settings.fontScale.reset"
+    timeout: 5000
+# Estado padrão: card, 4 presets visíveis e nenhum botão de restaurar.
+# `WsCard` não expõe o título "Tamanho da fonte" como texto na árvore de
+# semântica (só o `identifier`), então o estado é provado pelos `id:`.
+- assertVisible:
+    id: "settings.fontScale.option.compact"
+- assertVisible:
+    id: "settings.fontScale.option.standard"
+- assertVisible:
+    id: "settings.fontScale.option.large"
+- assertVisible:
+    id: "settings.fontScale.option.extra_large"
+- assertNotVisible:
+    id: "settings.fontScale.reset"
+# Escolhe "Grande 112%": a escala passa a diferir do padrão e o reset aparece.
+- tapOn:
+    id: "settings.fontScale.option.large"
+- extendedWaitUntil:
+    visible:
+      id: "settings.fontScale.reset"
+    timeout: 5000
+# Estado mantido ao trocar de tela e voltar (o controller é do app, não da página).
+- openLink: "http://localhost:3000/#/home"
+- extendedWaitUntil:
+    visible:
+      id: "home.newOrder"
+    timeout: 15000
+- openLink: "http://localhost:3000/#/settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings.fontScale.card"
+    timeout: 15000
+- assertVisible:
+    id: "settings.fontScale.reset"
+# Restaura o padrão: o reset desaparece e os presets continuam disponíveis.
+- tapOn:
+    id: "settings.fontScale.reset"
+- extendedWaitUntil:
+    notVisible:
+      id: "settings.fontScale.reset"
+    timeout: 10000
+- assertVisible:
+    id: "settings.fontScale.option.standard"
+# Confirma que o reset persistiu depois de sair e voltar (não deixa 112% para
+# os próximos flows da suíte).
+- openLink: "http://localhost:3000/#/home"
+- extendedWaitUntil:
+    visible:
+      id: "home.newOrder"
+    timeout: 15000
+- openLink: "http://localhost:3000/#/settings"
+- extendedWaitUntil:
+    visible:
+      id: "settings.fontScale.card"
+    timeout: 15000
+- assertNotVisible:
+    id: "settings.fontScale.reset"

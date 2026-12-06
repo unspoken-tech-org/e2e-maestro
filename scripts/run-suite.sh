@@ -22,7 +22,7 @@
 #   - log por worker em .runs/suite-w<k>.log; resumo consolidado lê os grupos-*.tsv de
 #     cada worker e o total de falhas (exit) soma as falhas de todos.
 #
-# Grupos disponíveis: base, legacy, A, B, C, D, E, F, G, cnpj, ocom, smoke
+# Grupos disponíveis: base, legacy, A, B, C, D, E, F, G, cnpj, ocom, legib, smoke
 # `smoke` fica fora do default (SELECTED abaixo) de propósito: são flows já cobertos
 # pelos lotes A/C/F/cnpj e rodá-lo junto duplicaria cada um deles.
 # Os smokes onda2_* ficam fora do `base`: os lotes A–F cobrem o mesmo (U1–U5 do
@@ -126,6 +126,12 @@ OCOM_FLOWS=(
   f26_templates_notificacoes.yaml
 )
 
+# Legibilidade (WORKS-54..57): seletor de tamanho da fonte em Configurações.
+# Independe de massa específica: roda sobre o seed base (`none`), como `base`.
+LEGIB_FLOWS=(
+  f27_tamanho_fonte_configuracoes.yaml
+)
+
 # Smoke de sanidade (T5.1): poucos flows de alta cobertura, agrupados por lote em
 # `<cenario.sh>:<flow>` — cada flow exige o cenário do grupo onde ele já vive.
 SMOKE_BATCHES=(
@@ -137,7 +143,7 @@ SMOKE_BATCHES=(
 )
 
 if [[ "${1:-}" == "--list" ]]; then
-  echo "Grupos: base legacy A B C D E F G cnpj ocom smoke"
+  echo "Grupos: base legacy A B C D E F G cnpj ocom legib smoke"
   echo "smoke: ${SMOKE_BATCHES[*]}"
   exit 0
 fi
@@ -148,7 +154,7 @@ ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --list)
-      echo "Grupos: base legacy A B C D E F G cnpj ocom smoke"
+      echo "Grupos: base legacy A B C D E F G cnpj ocom legib smoke"
       echo "smoke: ${SMOKE_BATCHES[*]}"
       exit 0
       ;;
@@ -167,7 +173,7 @@ fi
 
 # Não usar GROUPS: é variável especial do bash (grupos do usuário) e ignora atribuição.
 if [[ ${#ARGS[@]} -eq 0 ]]; then
-  SELECTED=(base A B C D E F cnpj ocom G)
+  SELECTED=(base A B C D E F cnpj ocom legib G)
 else
   SELECTED=("${ARGS[@]}")
 fi
@@ -207,6 +213,7 @@ run_group() {
     F|f)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_f onda2_lote_f.sh "${LOTE_F_FLOWS[@]}" ;;
     cnpj|CNPJ) bash "$E2E_ROOT/scripts/run-flows.sh" cnpj w2f2_cnpj.sh "${CNPJ_FLOWS[@]}" ;;
     ocom|OCOM) bash "$E2E_ROOT/scripts/run-flows.sh" ocom works17_operacao_comercial.sh "${OCOM_FLOWS[@]}" ;;
+    legib|LEGIB) bash "$E2E_ROOT/scripts/run-flows.sh" legib none "${LEGIB_FLOWS[@]}" ;;
     smoke)
       local s_fails=0 batch scen flow
       for batch in "${SMOKE_BATCHES[@]}"; do
@@ -270,6 +277,7 @@ group_tsv_names() {
     F|f) echo lote_f ;;
     cnpj|CNPJ) echo cnpj ;;
     ocom|OCOM) echo ocom ;;
+    legib|LEGIB) echo legib ;;
     smoke)
       for g in "${SMOKE_BATCHES[@]}"; do g="${g#*:}"; echo "smoke_${g%.yaml}"; done ;;
   esac
@@ -286,6 +294,7 @@ group_weight() {
     E|e) echo 40 ;;
     cnpj|CNPJ) echo 30 ;;
     ocom|OCOM) echo 45 ;;
+    legib|LEGIB) echo 15 ;;
     C|c) echo 20 ;;
     base) echo 10 ;;
     *) echo 5 ;;

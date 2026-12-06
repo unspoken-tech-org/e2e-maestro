@@ -10,6 +10,7 @@
 | CNPJ / Gênero | `cnpj` |
 | Lista de OS / Filtros / Busca / Dashboard | `F` |
 | Operações comerciais de OS (alertas, ciclo médio, WhatsApp, templates) | `ocom` |
+| Legibilidade / tamanho da fonte em Configurações | `legib` |
 | Proxy / Falhas 502 | `G` |
 | Sanity check rápido (excluído da suíte padrão) | `smoke` |
 
