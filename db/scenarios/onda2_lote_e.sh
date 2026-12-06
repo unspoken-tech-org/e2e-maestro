@@ -71,12 +71,12 @@ order_parts "$(order_new_device "$TATIANE_CUSTOMER" "Galaxy A40" null null null)
 TATIANE_TARGET_ORDER=$ORDER_ID
 TATIANE_TARGET_DEVICE=$DEVICE_ID
 status "$TATIANE_TARGET_ORDER" ENTREGUE
-sql "update devices set entry_date = now() - interval '65 days', departure_date = now() - interval '60 days', closed_at = now() - interval '60 days' where id = $TATIANE_TARGET_ORDER"
+sql "update service_orders set entry_date = now() - interval '65 days', departure_date = now() - interval '60 days', closed_at = now() - interval '60 days' where id = $TATIANE_TARGET_ORDER"
 order_parts "$(order_new_device "$TATIANE_CUSTOMER" "Galaxy A40" '"Fita azul"' '"SN-E2E-45"' '"Risco na lateral"')"
 TATIANE_SOURCE_ORDER=$ORDER_ID
 TATIANE_SOURCE_DEVICE=$DEVICE_ID
 status "$TATIANE_SOURCE_ORDER" ENTREGUE
-sql "update devices set entry_date = now() - interval '15 days', departure_date = now() - interval '10 days', closed_at = now() - interval '10 days' where id = $TATIANE_SOURCE_ORDER"
+sql "update service_orders set entry_date = now() - interval '15 days', departure_date = now() - interval '10 days', closed_at = now() - interval '10 days' where id = $TATIANE_SOURCE_ORDER"
 printf 'TATIANE_CUSTOMER=%s\nTATIANE_TARGET_DEVICE=%s\nTATIANE_TARGET_ORDER=%s\nTATIANE_SOURCE_DEVICE=%s\nTATIANE_SOURCE_ORDER=%s\n' \
   "$TATIANE_CUSTOMER" "$TATIANE_TARGET_DEVICE" "$TATIANE_TARGET_ORDER" "$TATIANE_SOURCE_DEVICE" "$TATIANE_SOURCE_ORDER" >>"$out"
 
@@ -86,12 +86,12 @@ order_parts "$(order_new_device "$URSULA_CUSTOMER" "Galaxy A50" null null null)"
 URSULA_DEVICE_A=$DEVICE_ID
 URSULA_ORDER_A=$ORDER_ID
 status "$URSULA_ORDER_A" EM_ANDAMENTO
-sql "update devices set entry_date = now() - interval '10 days' where id = $URSULA_ORDER_A"
+sql "update service_orders set entry_date = now() - interval '10 days' where id = $URSULA_ORDER_A"
 order_parts "$(order_new_device "$URSULA_CUSTOMER" "Galaxy A50" null null null)"
 URSULA_DEVICE_B=$DEVICE_ID
 URSULA_ORDER_B=$ORDER_ID
 status "$URSULA_ORDER_B" EM_ANDAMENTO
-sql "update devices set entry_date = now() - interval '5 days' where id = $URSULA_ORDER_B"
+sql "update service_orders set entry_date = now() - interval '5 days' where id = $URSULA_ORDER_B"
 printf 'URSULA_CUSTOMER=%s\nURSULA_DEVICE_A=%s\nURSULA_ORDER_A=%s\nURSULA_DEVICE_B=%s\nURSULA_ORDER_B=%s\n' \
   "$URSULA_CUSTOMER" "$URSULA_DEVICE_A" "$URSULA_ORDER_A" "$URSULA_DEVICE_B" "$URSULA_ORDER_B" >>"$out"
 
@@ -101,12 +101,12 @@ order_parts "$(order_new_device "$VERA_CUSTOMER" "Galaxy A60" '"Azul"' null null
 VERA_DEVICE_A=$DEVICE_ID
 VERA_ORDER_A=$ORDER_ID
 status "$VERA_ORDER_A" ENTREGUE
-sql "update devices set entry_date = now() - interval '40 days', departure_date = now() - interval '35 days', closed_at = now() - interval '35 days' where id = $VERA_ORDER_A"
+sql "update service_orders set entry_date = now() - interval '40 days', departure_date = now() - interval '35 days', closed_at = now() - interval '35 days' where id = $VERA_ORDER_A"
 order_parts "$(order_new_device "$VERA_CUSTOMER" "Galaxy A60" '"Verde"' null null)"
 VERA_DEVICE_B=$DEVICE_ID
 VERA_ORDER_B=$ORDER_ID
 status "$VERA_ORDER_B" ENTREGUE
-sql "update devices set entry_date = now() - interval '20 days', departure_date = now() - interval '15 days', closed_at = now() - interval '15 days' where id = $VERA_ORDER_B"
+sql "update service_orders set entry_date = now() - interval '20 days', departure_date = now() - interval '15 days', closed_at = now() - interval '15 days' where id = $VERA_ORDER_B"
 printf 'VERA_CUSTOMER=%s\nVERA_DEVICE_A=%s\nVERA_ORDER_A=%s\nVERA_DEVICE_B=%s\nVERA_ORDER_B=%s\n' \
   "$VERA_CUSTOMER" "$VERA_DEVICE_A" "$VERA_ORDER_A" "$VERA_DEVICE_B" "$VERA_ORDER_B" >>"$out"
 
@@ -116,12 +116,12 @@ order_parts "$(order_new_device "$WILLIAM_CUSTOMER" "Galaxy A70" null null null)
 WILLIAM_DEVICE_A=$DEVICE_ID
 WILLIAM_ORDER_A=$ORDER_ID
 status "$WILLIAM_ORDER_A" ENTREGUE
-sql "update devices set entry_date = now() - interval '40 days', departure_date = now() - interval '35 days', closed_at = now() - interval '35 days' where id = $WILLIAM_ORDER_A"
+sql "update service_orders set entry_date = now() - interval '40 days', departure_date = now() - interval '35 days', closed_at = now() - interval '35 days' where id = $WILLIAM_ORDER_A"
 order_parts "$(order_new_device "$WILLIAM_CUSTOMER" "Galaxy A70" null null null)"
 WILLIAM_DEVICE_B=$DEVICE_ID
 WILLIAM_ORDER_B=$ORDER_ID
 status "$WILLIAM_ORDER_B" ENTREGUE
-sql "update devices set entry_date = now() - interval '20 days', departure_date = now() - interval '15 days', closed_at = now() - interval '15 days' where id = $WILLIAM_ORDER_B"
+sql "update service_orders set entry_date = now() - interval '20 days', departure_date = now() - interval '15 days', closed_at = now() - interval '15 days' where id = $WILLIAM_ORDER_B"
 WILLIAM_GROUP="$WILLIAM_CUSTOMER-$WILLIAM_DEVICE_A"_"$WILLIAM_DEVICE_B"
 printf 'WILLIAM_CUSTOMER=%s\nWILLIAM_DEVICE_A=%s\nWILLIAM_ORDER_A=%s\nWILLIAM_DEVICE_B=%s\nWILLIAM_ORDER_B=%s\nWILLIAM_GROUP=%s\n' \
   "$WILLIAM_CUSTOMER" "$WILLIAM_DEVICE_A" "$WILLIAM_ORDER_A" "$WILLIAM_DEVICE_B" "$WILLIAM_ORDER_B" "$WILLIAM_GROUP" >>"$out"
@@ -132,7 +132,7 @@ order_parts "$(order_new_device "$XAVIER_CUSTOMER" "Galaxy A80" null null null)"
 XAVIER_DEVICE=$DEVICE_ID
 XAVIER_OLD_ORDER=$ORDER_ID
 status "$XAVIER_OLD_ORDER" ENTREGUE
-sql "update devices set entry_date = now() - interval '35 days', departure_date = now() - interval '30 days', closed_at = now() - interval '30 days' where id = $XAVIER_OLD_ORDER"
+sql "update service_orders set entry_date = now() - interval '35 days', departure_date = now() - interval '30 days', closed_at = now() - interval '30 days' where id = $XAVIER_OLD_ORDER"
 order_parts "$(order_existing_device "$XAVIER_DEVICE" "Voltou com falha")"
 XAVIER_CURRENT_ORDER=$ORDER_ID
 status "$XAVIER_CURRENT_ORDER" EM_ANDAMENTO

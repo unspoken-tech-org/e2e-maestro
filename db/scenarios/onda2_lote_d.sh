@@ -30,7 +30,7 @@ add() { # prefixo nome telefone modelo status_intermediario status_final warrant
   oid=$(jget 'd["id"]' <<<"$so")
   dev=$(jget 'd["customerDeviceId"] if "customerDeviceId" in d else d["customerDevice"]["id"]' <<<"$so")
   # entrada há 10 dias para dar espaço às correções de data
-  sql "update devices set entry_date = now() - interval '10 days' where id = $oid"
+  sql "update service_orders set entry_date = now() - interval '10 days' where id = $oid"
   for st in $5 $6; do
     [[ "$st" == "-" ]] && continue
     api PATCH "/v1/service-orders/$oid/status" "{\"status\":\"$st\"}" >/dev/null
@@ -43,11 +43,11 @@ add() { # prefixo nome telefone modelo status_intermediario status_final warrant
 
 add ANA     "Ana Lote D"     11977770001 "Moto G10" EM_ANDAMENTO ENTREGUE    90
 add BRUNO   "Bruno Lote D"   11977770002 "Moto G20" EM_ANDAMENTO ENTREGUE    90
-sql "update devices set entry_date = now() - interval '205 days', departure_date = now() - interval '200 days',
+sql "update service_orders set entry_date = now() - interval '205 days', departure_date = now() - interval '200 days',
   closed_at = now() - interval '200 days' where id = $LAST_ORDER"
 add CARLA   "Carla Lote D"   11977770003 "Moto G30" PRONTO       DESCARTADO  90
 add DIEGO   "Diego Lote D"   11977770004 "Moto G40" EM_ANDAMENTO ENTREGUE    90
-sql "update devices set departure_date = now() - interval '5 days', closed_at = now() - interval '5 days' where id = $LAST_ORDER"
+sql "update service_orders set departure_date = now() - interval '5 days', closed_at = now() - interval '5 days' where id = $LAST_ORDER"
 add EDU     "Edu Lote D"     11977770005 "Moto G50" EM_ANDAMENTO -           90
 add FLAVIA  "Flavia Lote D"  11977770006 "Moto G60" EM_ANDAMENTO ENTREGUE    30
 add GABRIEL "Gabriel Lote D" 11977770007 "Moto G70" PRONTO       DESCARTADO  90
@@ -57,14 +57,14 @@ printf 'HELENA_NEXT_ORDER=%s\n' "$next" >>"$out"
 
 # R33 (lado permitido): pagamento real em OS ENTREGUE exige valor do serviço definido.
 add IARA    "Iara Lote D"    11977770012 "Moto E20" EM_ANDAMENTO ENTREGUE    90
-sql "update devices set service_value = 150.00 where id = $LAST_ORDER"
+sql "update service_orders set service_value = 150.00 where id = $LAST_ORDER"
 # R22 via contato: registrar contato com status ENTREGUE abre o modal de garantia.
 add JOANA   "Joana Lote D"   11977770013 "Moto E30" EM_ANDAMENTO -           90
 
 # R41 (API) — desfazer encerramento após a janela de 4h deve responder
 # 409 service-order.undo-window-expired (literal da API desde 6117339).
 add RONALDO "Ronaldo Lote D" 11977770009 "Moto G90" EM_ANDAMENTO ENTREGUE 90
-sql "update devices set departure_date = now() - interval '5 hours', closed_at = now() - interval '5 hours' where id = $LAST_ORDER"
+sql "update service_orders set departure_date = now() - interval '5 hours', closed_at = now() - interval '5 hours' where id = $LAST_ORDER"
 code=$(curl -s -o "$RUNS_DIR/scenario-api-body" -w '%{http_code}' -X POST \
   "http://127.0.0.1:${E2E_API_PORT}/v1/service-orders/$LAST_ORDER/undo-close" \
   -H "Authorization: Bearer $(cat "$RUNS_DIR/scenario-api-token")" -H 'Content-Type: application/json')
