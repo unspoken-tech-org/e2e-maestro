@@ -43,7 +43,7 @@ if [[ -z "${1:-}" || $ALL -eq 1 ]]; then
   done
 fi
 
-unset E2E_RUNS_DIR E2E_DB_NAME E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_STORAGE_NAMESPACE
+unset E2E_RUNS_DIR E2E_DB_NAME E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_STORAGE_NAMESPACE E2E_WAHA_PORT
 
 down_worker() {
   local k="$1"
@@ -54,6 +54,9 @@ down_worker() {
     bash "$SCRIPTS/web-stop.sh"   || true
     bash "$SCRIPTS/proxy-stop.sh" || true
     bash "$SCRIPTS/api-stop.sh"   || true
+    # Fake WAHA do grupo ocom (waha-group.sh), se tiver ficado de pé.
+    if [[ -f "$E2E_RUNS_DIR/waha.pid" ]]; then bash "$SCRIPTS/waha-mock-stop.sh" || true; fi
+    rm -f "$E2E_RUNS_DIR/waha-group.state"
     local busy=()
     for port in "$E2E_WEB_PORT" "$E2E_PROXY_PORT" "$E2E_API_PORT"; do
       if python3 -c "import socket, sys; s=socket.socket(); s.settimeout(1); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1])))==0 else 1)" "$port"; then

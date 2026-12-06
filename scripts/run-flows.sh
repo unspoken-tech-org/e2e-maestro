@@ -8,7 +8,7 @@
 #   - status e duração por flow (commands.json é a métrica canônica).
 #
 # Uso: bash e2e-maestro/scripts/run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>
-# Ex.: bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml happy_device_details.yaml
+# Ex.: bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml f24_new_order_from_delivered.yaml
 set -uo pipefail
 E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -34,11 +34,15 @@ RESULTS="$RUNS_DIR/grupos-${GROUP}.tsv"
 
 echo "### GRUPO $GROUP — cenário: $SCEN (batch)"
 
-bash "$E2E_ROOT/scripts/db-seed.sh" --reset || { echo "SEED_FAIL"; exit 90; }
+# Falhas fora dos flows também viram linha no TSV (status VERMELHO): o run-suite.sh
+# as conta como NOVA mesmo quando outro lote do grupo tem só falhas KNOWN.
+mark_fail() { printf '%s\tVERMELHO\t-\n' "$1" >>"$RESULTS"; }
+
+bash "$E2E_ROOT/scripts/db-seed.sh" --reset || { echo "SEED_FAIL"; mark_fail SEED_FAIL; exit 90; }
 if [[ "$SCEN" != "none" ]]; then
   SCEN_PATH="$SCEN"
   [[ -f "$SCEN_PATH" ]] || SCEN_PATH="$E2E_ROOT/db/scenarios/$SCEN"
-  bash "$SCEN_PATH" || { echo "SCENARIO_FAIL $SCEN"; exit 91; }
+  bash "$SCEN_PATH" || { echo "SCENARIO_FAIL $SCEN"; mark_fail SCENARIO_FAIL; exit 91; }
 fi
 
 FLOWS=()
@@ -49,6 +53,7 @@ for flow in "$@"; do
   [[ -f "$cand" ]] || cand="$E2E_ROOT/flows/$flow.yaml"
   if [[ ! -f "$cand" ]]; then
     echo "FLOW_NOT_FOUND $flow" >&2
+    mark_fail FLOW_NOT_FOUND
     exit 93
   fi
   cand="$(cd "$(dirname "$cand")" && pwd)/$(basename "$cand")"
@@ -145,6 +150,7 @@ fails=$(awk -F'\t' '$2 != "VERDE" {n++} END {print n+0}' "$RESULTS")
 echo "### GRUPO $GROUP — wall flows: ${wall}s — maestro exit: ${rc} — falhas: $fails"
 if [[ $rc -ne 0 && $fails -eq 0 ]]; then
   echo "### AVISO: Maestro retornou $rc sem flow marcado como falha; veja $LOG" >&2
+  mark_fail MAESTRO_FAIL
   exit "$rc"
 fi
 exit "$fails"

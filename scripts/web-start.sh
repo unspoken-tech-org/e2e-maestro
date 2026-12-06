@@ -3,6 +3,7 @@ set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
 TARGET_DIR=""
+GIT_REF=""
 USE_DEV_KEY="true"
 CUSTOM_API_KEY=""
 RESET_STORAGE="true"
@@ -18,6 +19,11 @@ while [[ $# -gt 0 ]]; do
       if [[ $# -lt 2 ]]; then echo "[web] --dev-key exige um valor." >&2; exit 2; fi
       USE_DEV_KEY="true"
       CUSTOM_API_KEY="$2"
+      shift 2
+      ;;
+    --ref)
+      if [[ $# -lt 2 || -z "$2" ]]; then echo "[web] --ref exige um valor (branch, tag ou commit)." >&2; exit 2; fi
+      GIT_REF="$2"
       shift 2
       ;;
     --keep-storage)
@@ -40,9 +46,9 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-TARGET_DIR="${TARGET_DIR:-$FRONT_DIR}"
 PID_FILE="$RUNS_DIR/web.pid"
 LOG_FILE="$RUNS_DIR/web.log"
+WORKTREE_FILE="$RUNS_DIR/web.worktree"
 
 if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
   echo "[web] já está rodando (pid=$(cat "$PID_FILE")). Rode web-stop.sh primeiro." >&2
@@ -51,6 +57,50 @@ fi
 
 if port_in_use "$E2E_WEB_PORT"; then
   echo "[web] porta $E2E_WEB_PORT já está ocupada." >&2
+  exit 1
+fi
+
+# Uso: web-start.sh [--ref <ref>] [diretório]. Sem nada: FRONT_DIR do .env.
+# --ref cria um worktree detached da ref (em $RUNS_DIR/worktrees/front-<ref>, prefixo
+# para não colidir com o worktree da API na mesma ref) e roda o front de lá;
+# web-stop.sh remove o worktree.
+cleanup_worktree() {
+  if [[ -f "$WORKTREE_FILE" ]]; then
+    local base_repo wt_dir
+    base_repo="$(sed -n '1p' "$WORKTREE_FILE")"
+    wt_dir="$(sed -n '2p' "$WORKTREE_FILE")"
+    if [[ -n "$wt_dir" && -d "$wt_dir" ]]; then
+      git -C "$base_repo" worktree remove --force "$wt_dir" 2>/dev/null || rm -rf "$wt_dir"
+      echo "[web] worktree temporário removido ($wt_dir)." >&2
+    fi
+    rm -f "$WORKTREE_FILE"
+  fi
+}
+
+# Worktree registrado por um start anterior que não passou pelo stop (crash,
+# kill): remove a worktree de fato, não só o arquivo, antes de subir de novo.
+cleanup_worktree
+
+if [[ -n "$GIT_REF" ]]; then
+  BASE_REPO="${TARGET_DIR:-$FRONT_DIR}"
+  SAFE_REF="${GIT_REF//[^a-zA-Z0-9._-]/_}"
+  WT_DIR="$RUNS_DIR/worktrees/front-$SAFE_REF"
+  mkdir -p "$RUNS_DIR/worktrees"
+  if [[ -d "$WT_DIR" ]]; then
+    git -C "$BASE_REPO" worktree remove --force "$WT_DIR" 2>/dev/null || rm -rf "$WT_DIR"
+  fi
+  echo "[web] criando worktree temporário para ref '$GIT_REF' em $WT_DIR..."
+  git -C "$BASE_REPO" worktree add --detach "$WT_DIR" "$GIT_REF"
+  TARGET_DIR="$WT_DIR"
+  printf '%s\n%s\n' "$BASE_REPO" "$WT_DIR" > "$WORKTREE_FILE"
+else
+  TARGET_DIR="${TARGET_DIR:-$FRONT_DIR}"
+fi
+
+
+if [[ ! -f "$TARGET_DIR/pubspec.yaml" ]]; then
+  echo "[web] pubspec.yaml não encontrado em: $TARGET_DIR" >&2
+  cleanup_worktree
   exit 1
 fi
 
@@ -69,6 +119,7 @@ if [[ "$USE_DEV_KEY" == "true" ]]; then
   KEY_TO_USE="${CUSTOM_API_KEY:-${E2E_ADMIN_API_KEY:-}}"
   if [[ -z "$KEY_TO_USE" ]]; then
     echo "[web] E2E_ADMIN_API_KEY não definido em .env (use --no-dev-key ou configure .env)." >&2
+    cleanup_worktree
     exit 1
   fi
   DART_DEFINES+=("--dart-define=DEV_API_KEY=$KEY_TO_USE")
@@ -94,6 +145,7 @@ for i in $(seq 1 "$TIMEOUT_SEC"); do
     echo "[web] processo encerrou prematuramente. Últimas linhas do log:" >&2
     tail -n 60 "$LOG_FILE" >&2
     rm -f "$PID_FILE"
+    cleanup_worktree
     exit 1
   fi
   if grep -q "is being served at" "$LOG_FILE" 2>/dev/null && curl -fsS "http://localhost:$E2E_WEB_PORT" >/dev/null 2>&1; then
@@ -105,5 +157,6 @@ done
 
 echo "[web] timeout após ${TIMEOUT_SEC}s aguardando servidor Flutter Web. Encerrando processo e exibindo log:" >&2
 stop_process_group "$PID_FILE" "web" >&2
+cleanup_worktree
 tail -n 60 "$LOG_FILE" >&2
 exit 1

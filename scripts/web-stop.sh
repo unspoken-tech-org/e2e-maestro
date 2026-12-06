@@ -4,3 +4,13 @@ source "$(dirname "$0")/lib.sh"
 
 stop_process_group "$RUNS_DIR/web.pid" "web"
 wait_port_free "$E2E_WEB_PORT" "web"
+
+if [[ -f "$RUNS_DIR/web.worktree" ]]; then
+  BASE_REPO="$(sed -n '1p' "$RUNS_DIR/web.worktree")"
+  WT_DIR="$(sed -n '2p' "$RUNS_DIR/web.worktree")"
+  if [[ -n "$WT_DIR" && -d "$WT_DIR" ]]; then
+    git -C "$BASE_REPO" worktree remove --force "$WT_DIR" 2>/dev/null || rm -rf "$WT_DIR"
+    echo "[web] worktree temporário removido ($WT_DIR)."
+  fi
+  rm -f "$RUNS_DIR/web.worktree"
+fi

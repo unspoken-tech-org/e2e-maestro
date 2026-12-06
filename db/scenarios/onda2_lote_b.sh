@@ -24,7 +24,7 @@ add_case() { # prefixo nome telefone modelo revisao(true|false) [dias_atras] [pa
   dev=$(jget 'd["customerDeviceId"] if "customerDeviceId" in d else d["customerDevice"]["id"]' <<<"$so")
   api PATCH "/v1/service-orders/$origin/status" '{"status":"ENTREGUE"}' >/dev/null
   if [[ -n ${6:-} ]]; then
-    bash "$S/sql.sh" "update devices set entry_date = now() - interval '$(($6 + 5)) days',
+    bash "$S/sql.sh" "update service_orders set entry_date = now() - interval '$(($6 + 5)) days',
       departure_date = now() - interval '$6 days', closed_at = now() - interval '$6 days' where id = $origin" >/dev/null
   fi
   local rev_fields=""

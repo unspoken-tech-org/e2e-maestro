@@ -7,8 +7,6 @@ flows:
   - smoke_customers
   - edge_customer_legacy_empty
   - sad_customer_register_validation
-  - happy_device_details
-  - regression_revision_entregue
   - onda2_home_dashboard
   - onda2_orders_list_search
   - onda2_order_details_decision13

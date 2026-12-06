@@ -75,7 +75,7 @@ Nos 53 flows únicos com `commands.json` registrados em `2026-12-01`:
 | **T3.2** | F3 | Enxugar os 3 flows mais pesados (`accessories`, `orders_filters`, `customer_notes`) | **Média** | T3.1 | `flows/f24_new_order_accessories.yaml`, `flows/f24_orders_filters.yaml`, `flows/onda2_customer_notes.yaml` |
 | **T3.3** | F3 | Auditar e remover `assertNotVisible` redundantes | **Baixa** | — | `flows/*.yaml` (somente onde há assert positivo imediato) |
 | **T4.1** | F4 | Parametrizar `E2E_RUNS_DIR` em todos os scripts + helper de DB por worker | **Média** | — | `scripts/lib.sh`, `scripts/api.sh`, `scripts/run-flows.sh`, `scripts/proxy-*.sh`, `scripts/db-create-worker.sh` |
-| **T4.2** | F4 | Suporte a URL/porta dinâmica do Flutter Web por worker | **Média** | T4.1 | `flows/subflows/open_order.yaml`, `flows/subflows/open_devices.yaml`, `scripts/run-flow.sh` |
+| **T4.2** | F4 | Suporte a URL/porta dinâmica do Flutter Web por worker | **Média** | T4.1 | `flows/subflows/open_order.yaml`, `scripts/run-flow.sh` |
 | **T4.3** | F4 | Orquestrador paralelo (`run-suite.sh --jobs N`, `workers-up.sh` / `workers-down.sh`) | **Alta** | T4.1, T4.2 | `scripts/run-suite.sh`, `scripts/workers-up.sh`, `scripts/workers-down.sh` |
 | **T5.1** | F5 | Adicionar grupo `smoke` no `run-suite.sh` e matriz de impacto em `AGENTS.md` | **Baixa** | — | `scripts/run-suite.sh`, `AGENTS.md` |
 | **T6.1** | F6 | Eliminar `psql` por requisição em `scripts/api.sh` | **Baixa** | — | `scripts/api.sh` |
@@ -191,7 +191,7 @@ Nos 53 flows únicos com `commands.json` registrados em `2026-12-01`:
 #### `T4.2` — Suporte a URL/porta dinâmica do Flutter Web por worker
 - **Dificuldade:** Média
 - **Dependências:** `T4.1`
-- **Arquivos:** `flows/subflows/open_order.yaml`, `flows/subflows/open_devices.yaml`, `scripts/run-flow.sh`
+- **Arquivos:** `flows/subflows/open_order.yaml`, `scripts/run-flow.sh`
 - **O que fazer:**
   1. Verificar se o Maestro 2.13 suporta `${E2E_WEB_URL}` no cabeçalho `url:` dos YAMLs.
   2. Se suportar: parametrizar `url:` e `openLink:` com default `http://localhost:3000` e repassar `-e E2E_WEB_URL=http://localhost:$E2E_WEB_PORT` em `run-flow.sh`.
@@ -283,7 +283,7 @@ Nos 53 flows únicos com `commands.json` registrados em `2026-12-01`:
 
 - **Parcial (`base cnpj`):** `bash e2e-maestro/scripts/run-suite.sh --jobs 2 base cnpj` → **6/6 flows VERDES (`falhas=0`)**, `w1` (`cnpj`, `:8085/:8086/:3000/workshop_db`) e `w2` (`base`, `:8095/:8096/:3002/workshop_db_w2`) em paralelo, `wall=126s` (42 s de boot do w2 + 84 s de execução simultânea; antes de `c6de8e0` era `132s`), teardown limpo do w2.
 - **Suíte completa (`base A B C D E F G cnpj`):** `bash e2e-maestro/scripts/run-suite.sh --jobs 2` → **`wall=730s` (~12 min 10 s)** contra ~29 min sequencial (~2,4× mais rápido), com `42s` de boot do w2 + `w1 (A B cnpj)` em `457s` + `w2 (F D E C base)` em `641s` + `G` isolado no `w1` em `~47s` + teardown limpo do w2.
-  - Resultado: **53/56** flows consolidados VERDES ([suite-jobs-20261201-191234.tsv](../.runs/suite-jobs-20261201-191234.tsv)) + **3/3** faults de `G` VERDES (**56/59 total**; 100% dos flows commitados na branch passaram; as 3 falhas em `w1/A` ocorreram em flows pré-existentes não commitados).
+  - Resultado: **53/56** flows consolidados VERDES (`.runs/suite-jobs-20261201-191234.tsv`, local) + **3/3** faults de `G` VERDES (**56/59 total**; 100% dos flows commitados na branch passaram; as 3 falhas em `w1/A` ocorreram em flows pré-existentes não commitados).
   - Gargalo observado: `w2` (`641s`) levou `184s` a mais que `w1` (`457s`); rebalancear os grupos entre workers ou rodar `--jobs 3` deve cortar mais ~1,5–3 min.
 
 ### Calibrações e ajustes descobertos na validação

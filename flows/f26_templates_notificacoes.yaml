@@ -1,22 +1,24 @@
 url: http://localhost:3000
 ---
-# Feature 26 — Operação comercial da OS (8.19): templates de mensagem e notificações.
-# 1) Configurações -> Mensagens (SERVICE_ORDER_CREATED): com WhatsApp desconectado
-#    (provider noop do E2E) a tela mostra o aviso de bloqueio. O corpo traz chips
-#    inline de variável; o × do chip (`...body.chip.0.cliente`) remove a variável e
-#    a barra "Inserir variável" (`...placeholder.cliente`) a reinsere. O flow edita
-#    o texto, confere a prévia, salva, reabre a tela (a prévia mantém o texto salvo)
-#    e restaura o padrão.
-# 2) Nova OS (Mila Comercial, aparelho Notebook sem OS): o checkbox "Enviar
-#    confirmação por WhatsApp" fica visível e bloqueado com o aviso "WhatsApp
-#    desconectado", e o seletor de telefone (`newOrder.notifyPhone`) não aparece.
-#    A OS é aberta e chega ao detalhe.
-# 3) Detalhe da OS -> PRONTO: modal "Marcar OS como Pronto" bloqueado (aviso de
-#    WhatsApp desconectado, sem seletor de telefone, prévia nem "editar mensagem");
-#    o flow confirma. Aba Contatos: OS nova mostra "Não foram encontrados contatos";
-#    a OS de Lia com contato automático SENT mostra o badge "Automático".
+# Feature 26 — Operação comercial da OS (8.19): templates de mensagem e notificações
+# com o WhatsApp CONECTADO. Exige a API com WAHA apontando para o Fake WAHA do
+# worker em sessão WORKING: o grupo `ocom` do run-suite.sh faz isso sozinho
+# (scripts/waha-group.sh up/down); avulso, rode `waha-group.sh up` antes do
+# run-flow.sh e `waha-group.sh down` depois.
+# 1) Configurações -> Mensagens: status da conexão "conectado" (sem o aviso de
+#    bloqueio). O corpo traz chips inline de variável; o × do chip
+#    (`...body.chip.0.cliente`) remove a variável e a barra "Inserir variável"
+#    (`...placeholder.cliente`) a reinsere. O flow edita o texto, confere a prévia,
+#    salva, reabre a tela (a prévia mantém o texto salvo) e restaura o padrão.
+# 2) Nova OS (Mila Comercial, aparelho Notebook sem OS): checkbox "Enviar
+#    confirmação por WhatsApp" habilitado com seletor de telefone; desmarcar esconde
+#    o seletor e remarcar o traz de volta. A OS é aberta com o envio marcado.
+# 3) Detalhe da OS -> PRONTO: modal com prévia, seletor de telefone e edição pontual
+#    (chips + "Inserir variável"); confirma com envio. Aba Contatos: os dois envios
+#    (abertura e PRONTO) entregues pelo Fake WAHA mostram o badge "Automático", sem
+#    "Falha no envio".
 # Massa: db/scenarios/works17_operacao_comercial.sh (Mila Comercial com aparelho
-# Notebook sem OS; OS EM_ANDAMENTO de Lia com contato automático SENT).
+# Notebook sem OS; templates SERVICE_ORDER_CREATED/READY habilitados).
 - runFlow: subflows/boot_home.yaml
 # ---------------------------------------------------------------------------
 # Configurações -> Mensagens
@@ -29,9 +31,15 @@ url: http://localhost:3000
       id: "settings.messages.SERVICE_ORDER_CREATED.card"
     timeout: 15000
 - assertVisible: "Mensagens"
-# WORKS-26: sem WhatsApp conectado (provider noop do E2E), a tela mostra o aviso
-# de bloqueio (`settings.messages.whatsapp.blockedNotice`).
+# Sessão WORKING no Fake WAHA: o card de conexão mostra o status e o botão de
+# desconectar; o aviso de bloqueio dos templates não aparece.
+- extendedWaitUntil:
+    visible:
+      id: "settings.messages.whatsapp.disconnect"
+    timeout: 15000
 - assertVisible:
+    id: "settings.messages.whatsapp.status"
+- assertNotVisible:
     id: "settings.messages.whatsapp.blockedNotice"
 - assertVisible:
     id: "settings.messages.SERVICE_ORDER_CREATED.body"
@@ -131,16 +139,23 @@ url: http://localhost:3000
             id: "newOrder.problemInput"
           timeout: 15000
 - assertVisible: "Passo 3 — Dados da Ordem de Serviço"
-# WORKS-24/25/26: template habilitado pelo cenário + WhatsApp em noop/desconectado
-# => o checkbox continua visível, mas bloqueado, com o aviso; o seletor de
-# telefone (newOrder.notifyPhone) não é oferecido enquanto o envio está bloqueado.
 - assertVisible:
     id: "newOrder.notifyCustomer"
 - assertVisible:
-    id: "newOrder.notifyBlocked"
-- assertVisible: ".*WhatsApp desconectado.*"
-- assertNotVisible:
     id: "newOrder.notifyPhone"
+# Desmarcar esconde o seletor de telefone; remarcar o traz de volta.
+- tapOn:
+    id: "newOrder.notifyCustomer"
+- extendedWaitUntil:
+    notVisible:
+      id: "newOrder.notifyPhone"
+    timeout: 5000
+- tapOn:
+    id: "newOrder.notifyCustomer"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.notifyPhone"
+    timeout: 5000
 - tapOn:
     id: "newOrder.problemInput"
 - inputText: "Não liga ao apertar o botão"
@@ -163,7 +178,7 @@ url: http://localhost:3000
       id: "orderDetails.status"
     timeout: 15000
 # ---------------------------------------------------------------------------
-# Detalhe da OS -> PRONTO: modal bloqueado pelo mesmo gate (WORKS-25)
+# Detalhe da OS -> PRONTO: modal com variáveis e confirmação
 # ---------------------------------------------------------------------------
 - tapOn:
     id: "orderDetails.status"
@@ -179,21 +194,40 @@ url: http://localhost:3000
 - assertVisible:
     id: "orderDetails.readyNotification.notifyCustomer"
 - assertVisible:
-    id: "orderDetails.readyNotification.notifyBlocked"
-- assertVisible: ".*WhatsApp desconectado.*"
-- assertNotVisible:
     id: "orderDetails.readyNotification.notifyPhone"
-- assertNotVisible:
+- assertVisible:
     id: "orderDetails.readyNotification.preview"
-- assertNotVisible:
+- assertVisible: ".*Mila Comercial.*"
+- assertVisible: ".*pronto para retirada.*"
+# Edição pontual (só para este envio): chips removíveis e inserção de variável.
+- tapOn:
     id: "orderDetails.readyNotification.editMessage"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.readyNotification.messageInput"
+    timeout: 10000
+- assertVisible:
+    id: "orderDetails.readyNotification.messageInput.chip.0.cliente"
+- tapOn:
+    id: "orderDetails.readyNotification.placeholder.saldo"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.readyNotification.messageInput.chip.4.saldo"
+    timeout: 5000
+- tapOn:
+    id: "orderDetails.readyNotification.messageInput.chip.4.saldo"
+- extendedWaitUntil:
+    notVisible:
+      id: "orderDetails.readyNotification.messageInput.chip.4.saldo"
+    timeout: 5000
 - tapOn:
     id: "orderDetails.readyNotification.confirm"
 - extendedWaitUntil:
     notVisible:
       id: "orderDetails.readyNotification.confirm"
     timeout: 20000
-# Sem envio automático, a OS nova não ganha contato na aba Contatos.
+# Aba Contatos: com a sessão WORKING o Fake WAHA aceita o sendText e os dois envios
+# (abertura da OS e PRONTO) ficam como contato automático SENT.
 - scrollUntilVisible:
     element:
       id: "orderDetails.tab.contacts"
@@ -202,9 +236,14 @@ url: http://localhost:3000
 - tapOn:
     id: "orderDetails.tab.contacts"
 - extendedWaitUntil:
-    visible: "Não foram encontrados contatos.*"
+    visible:
+      id: "orderDetails.contact.automatedBadge.*"
     timeout: 20000
-# Contato automático enviado (SENT) mostra o badge "Automático".
+- assertVisible: ".*Automático.*"
+- assertNotVisible:
+    id: "orderDetails.contact.failedBadge.*"
+- assertNotVisible: ".*Falha no envio.*"
+# Contato automático SENT da massa (OS de Lia) também mostra o badge "Automático".
 - runFlow:
     file: subflows/nav_order.yaml
     env:

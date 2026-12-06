@@ -45,9 +45,9 @@ order_parts() { # json
 
 set_status() { api PATCH "/v1/service-orders/$1/status" "{\"status\":\"$2\"}" >/dev/null; }
 set_urgency() { api PATCH "/v1/service-orders/$1/urgency" "{\"urgency\":$2}" >/dev/null; }
-set_entry() { sql "update devices set entry_date = now() - interval '$2 days' where id = $1"; }
+set_entry() { sql "update service_orders set entry_date = now() - interval '$2 days' where id = $1"; }
 close_dates() { # orderId entryDaysAgo departureDaysAgo
-  sql "update devices set entry_date = now() - interval '$2 days', departure_date = now() - interval '$3 days', closed_at = now() - interval '$3 days' where id = $1"
+  sql "update service_orders set entry_date = now() - interval '$2 days', departure_date = now() - interval '$3 days', closed_at = now() - interval '$3 days' where id = $1"
 }
 
 # ---------------------------------------------------------------------------
@@ -212,11 +212,11 @@ printf 'VANESSA_CUSTOMER=%s\nVANESSA_QUERY=Vanessa Lote F\nVANESSA_ORDER_13=%s\n
 # ---------------------------------------------------------------------------
 # Totais derivados (rodar no fim, depois de todos os lotes da massa)
 # ---------------------------------------------------------------------------
-# R49 esperado: só revisões abertas (mesma regra de deviceStatistics.sql).
-R49_OPEN_REVISIONS=$(sqlq "select count(*) from devices where is_revision and device_status not in ('ENTREGUE','DESCARTADO')")
+# R49 esperado: só revisões abertas (mesma regra de serviceorder/statistics.sql).
+R49_OPEN_REVISIONS=$(sqlq "select count(*) from service_orders where is_revision and device_status not in ('ENTREGUE','DESCARTADO')")
 # Diagnóstico: total bruto de revisões (inclui encerradas) — é o que o filtro
 # `revision` da listagem devolve hoje; o flow exige que a listagem iguale o card.
-R49_ALL_REVISIONS=$(sqlq "select count(*) from devices where is_revision")
+R49_ALL_REVISIONS=$(sqlq "select count(*) from service_orders where is_revision")
 printf 'R49_OPEN_REVISIONS=%s\nR49_ALL_REVISIONS=%s\n' "$R49_OPEN_REVISIONS" "$R49_ALL_REVISIONS" >>"$out"
 
 # R50 — rótulos do date range picker (1º dia do mês até hoje) e quantas das

@@ -29,7 +29,7 @@ add_simple() { # prefixo nome telefone modelo status warranty_json(90|null)
     api PATCH "/v1/service-orders/$oid/status" "{\"status\":\"$5\"}" >/dev/null
   fi
   if [[ "$6" == "null" ]]; then
-    bash "$S/sql.sh" "update devices set warranty_days = null where id = $oid" >/dev/null
+    bash "$S/sql.sh" "update service_orders set warranty_days = null where id = $oid" >/dev/null
   fi
   printf '%s_CUSTOMER=%s\n%s_DEVICE=%s\n%s_ORDER=%s\n%s_ORDER_CODE=OS-%04d\n' \
     "$1" "$cid" "$1" "$dev" "$1" "$oid" "$1" "$oid" >>"$out"
@@ -44,7 +44,7 @@ add_two_orders() { # prefixo nome telefone modelo origin_days_ago second_status 
   dev=$(jget 'd["customerDeviceId"] if "customerDeviceId" in d else d["customerDevice"]["id"]' <<<"$so")
   api PATCH "/v1/service-orders/$origin/status" '{"status":"ENTREGUE"}' >/dev/null
   if [[ -n "$5" && "$5" != "0" ]]; then
-    bash "$S/sql.sh" "update devices set entry_date = now() - interval '$(($5 + 5)) days',
+    bash "$S/sql.sh" "update service_orders set entry_date = now() - interval '$(($5 + 5)) days',
       departure_date = now() - interval '$5 days', closed_at = now() - interval '$5 days' where id = $origin" >/dev/null
   fi
   [[ "$8" == "true" ]] && rev_fields=",\"revision\":true,\"originOrderId\":$origin"
