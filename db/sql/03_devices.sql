@@ -1,6 +1,6 @@
 -- 03_devices.sql
 -- Ordens de serviço (service_orders), aparelhos físicos (customer_devices), pagamentos,
--- contatos e histórico cobrindo todos os 8 status de DeviceStatusEnum, flags (urgência,
+-- contatos e histórico cobrindo todos os 8 status de ServiceOrderStatusEnum, flags (urgência,
 -- revisão), pagamentos parciais/quitados e contatos feitos/pendentes (schema V26 / WORKS-51).
 --
 -- Desde a V26 a OS não guarda mais cliente, tipo/marca/modelo nem cores: esses dados vivem no

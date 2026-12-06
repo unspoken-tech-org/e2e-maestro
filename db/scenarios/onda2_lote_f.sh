@@ -212,7 +212,7 @@ printf 'VANESSA_CUSTOMER=%s\nVANESSA_QUERY=Vanessa Lote F\nVANESSA_ORDER_13=%s\n
 # ---------------------------------------------------------------------------
 # Totais derivados (rodar no fim, depois de todos os lotes da massa)
 # ---------------------------------------------------------------------------
-# R49 esperado: só revisões abertas (mesma regra de deviceStatistics.sql).
+# R49 esperado: só revisões abertas (mesma regra de serviceorder/statistics.sql).
 R49_OPEN_REVISIONS=$(sqlq "select count(*) from service_orders where is_revision and device_status not in ('ENTREGUE','DESCARTADO')")
 # Diagnóstico: total bruto de revisões (inclui encerradas) — é o que o filtro
 # `revision` da listagem devolve hoje; o flow exige que a listagem iguale o card.
