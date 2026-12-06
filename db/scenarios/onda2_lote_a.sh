@@ -32,7 +32,7 @@ add_case() { # prefixo nome telefone modelo [status_final] [dias_atras]
   dev=$(jget 'd["customerDeviceId"] if "customerDeviceId" in d else d["customerDevice"]["id"]' <<<"$so")
   if [[ -n ${5:-} ]]; then status "$os" "$5"; fi
   if [[ -n ${6:-} ]]; then
-    bash "$S/sql.sh" "update devices set entry_date = now() - interval '$(($6 + 5)) days',
+    bash "$S/sql.sh" "update service_orders set entry_date = now() - interval '$(($6 + 5)) days',
       departure_date = now() - interval '$6 days', closed_at = now() - interval '$6 days' where id = $os" >/dev/null
   fi
   printf '%s_CUSTOMER=%s\n%s_ORDER=%s\n%s_DEVICE=%s\n%s_CPF=%s\n' "$1" "$cid" "$1" "$os" "$1" "$dev" "$1" "$cpf" >>"$out"
