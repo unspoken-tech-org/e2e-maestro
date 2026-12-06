@@ -1,7 +1,7 @@
 url: http://localhost:3000
 ---
 # Feature 26 — Operação comercial da OS (8.19): templates de mensagem e notificações.
-# 1) Configurações -> Mensagens: template editável, badges de variável removíveis (×),
+# 1) Configurações -> Mensagens: template editável, chips de variável removíveis (× → id `<campo>.chip.<i>.<chave>`),
 #    inserção de variável, prévia e salvar; ao final restaura o texto padrão.
 # 2) Nova OS: checkbox "Enviar confirmação por WhatsApp" + seletor de telefone.
 # 3) Detalhe da OS -> PRONTO: modal com badges/variáveis, confirmação, e a aba
@@ -26,19 +26,19 @@ url: http://localhost:3000
 - assertVisible:
     id: "settings.messages.SERVICE_ORDER_CREATED.preview"
 - assertVisible:
-    id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+    id: "settings.messages.SERVICE_ORDER_CREATED.body.chip.0.cliente"
 # Remove o badge "cliente" (×) e o insere de novo pela lista de variáveis.
 - tapOn:
-    id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+    id: "settings.messages.SERVICE_ORDER_CREATED.body.chip.0.cliente"
 - extendedWaitUntil:
     notVisible:
-      id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+      id: "settings.messages.SERVICE_ORDER_CREATED.body.chip.0.cliente"
     timeout: 5000
 - tapOn:
     id: "settings.messages.SERVICE_ORDER_CREATED.placeholder.cliente"
 - extendedWaitUntil:
     visible:
-      id: "settings.messages.SERVICE_ORDER_CREATED.body.badge.0.cliente"
+      id: "settings.messages.SERVICE_ORDER_CREATED.body.chip.0.cliente"
     timeout: 5000
 # Edita o texto e salva; a prévia ao vivo acompanha.
 - tapOn:
@@ -179,18 +179,18 @@ url: http://localhost:3000
       id: "orderDetails.readyNotification.messageInput"
     timeout: 10000
 - assertVisible:
-    id: "orderDetails.readyNotification.messageInput.badge.0.cliente"
+    id: "orderDetails.readyNotification.messageInput.chip.0.cliente"
 - tapOn:
     id: "orderDetails.readyNotification.placeholder.saldo"
 - extendedWaitUntil:
     visible:
-      id: "orderDetails.readyNotification.messageInput.badge.4.saldo"
+      id: "orderDetails.readyNotification.messageInput.chip.4.saldo"
     timeout: 5000
 - tapOn:
-    id: "orderDetails.readyNotification.messageInput.badge.4.saldo"
+    id: "orderDetails.readyNotification.messageInput.chip.4.saldo"
 - extendedWaitUntil:
     notVisible:
-      id: "orderDetails.readyNotification.messageInput.badge.4.saldo"
+      id: "orderDetails.readyNotification.messageInput.chip.4.saldo"
     timeout: 5000
 - tapOn:
     id: "orderDetails.readyNotification.confirm"

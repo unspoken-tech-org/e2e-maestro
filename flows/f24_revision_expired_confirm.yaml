@@ -44,6 +44,12 @@ url: http://localhost:3000
 - tapOn:
     id: "newOrder.problemInput"
 - inputText: "Tela trincada de novo"
+# Em 1920x1400 o botão de enviar fica abaixo da dobra com o bloco de revisão aberto.
+- scrollUntilVisible:
+    element:
+      id: "newOrder.submitOrderButton"
+    direction: DOWN
+    timeout: 10000
 - tapOn:
     id: "newOrder.submitOrderButton"
 - extendedWaitUntil:

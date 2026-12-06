@@ -1,1 +1,2 @@
 flow	motivo	WORKS-id	expira
+f26_templates_notificacoes	checkbox de notificação da Nova OS/PRONTO exige sessão WhatsApp conectada; o Fake WAHA (WORKS-33) só existe em feature/operacao-comercial-os e o provider noop devolve DISABLED. Ids de chip (body.chip.*) já corrigidos	WORKS-58	2027-01-06
