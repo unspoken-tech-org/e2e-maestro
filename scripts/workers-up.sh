@@ -7,6 +7,17 @@
 #   bash e2e-maestro/scripts/workers-up.sh <N>          # N = 1..3 (1 = só checa o Worker 1)
 #   bash e2e-maestro/scripts/workers-up.sh --check <k>  # sai 0 se o worker k está saudável
 #   bash e2e-maestro/scripts/workers-up.sh --env <k>    # imprime os `export` do worker k
+#   bash e2e-maestro/scripts/workers-up.sh --ref <ref> <N>          # API dos workers na <ref>
+#   bash e2e-maestro/scripts/workers-up.sh --ref <ref> --verify-ref [k]  # exit 0 se a API
+#        do worker k (sem k: a stack do ambiente atual) está no ar na <ref>
+#
+# --ref <ref> (fallback: E2E_API_REF; a flag vence): cada worker que ESTE comando subir
+# roda `api-start.sh --ref <ref>` (worktree detached da ref em $E2E_RUNS_DIR/worktrees).
+# A ref valida antes de subir qualquer coisa (tenta <ref> e origin/<ref> no API_DIR).
+# Worker (inclusive o w1, que nunca é subido aqui) já saudável em outra ref ou sem ref
+# = erro, sem reaproveitar; na mesma ref (mesmo commit) é reaproveitado. A ref de cada
+# stack vem do `$E2E_RUNS_DIR/api.worktree` gravado pelo api-start.sh. --check continua
+# checando só a saúde. Sem --ref nem E2E_API_REF: comportamento original.
 #
 # Isolamento por worker k (k=1 é a stack padrão, compatível com o quickstart):
 #   E2E_RUNS_DIR          .runs            | .runs/w<k>
@@ -29,7 +40,7 @@ SCRIPTS="$E2E_ROOT/scripts"
 MAX_WORKERS=3
 
 usage() {
-  sed -n 2,10p "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n 2,21p "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -114,19 +125,80 @@ ensure_component() {
   bash "$@"
 }
 
+# Confere a ref da API do worker k (sem k: a stack do ambiente do chamador) contra
+# $API_REF/$API_SHA. Subshell: lib.sh lê o E2E_RUNS_DIR do worker.
+verify_worker_ref() {
+  local k="${1:-}"
+  (
+    [[ -n "$k" ]] && eval "$(worker_env "$k")"
+    # shellcheck disable=SC1091
+    source "$SCRIPTS/lib.sh"
+    local label="${k:+w$k}"; label="${label:-stack ${RUNS_DIR#"$E2E_ROOT"/}}"
+    if ! api_healthy "$E2E_API_PORT"; then
+      echo "[ref] ERRO $label: API :$E2E_API_PORT fora do ar; não dá para conferir a ref." >&2
+      exit 1
+    fi
+    check_api_ref "$label" "$API_REF" "$API_SHA"
+  )
+}
+
+# Valida --ref/E2E_API_REF no repo da API e preenche API_REF (nome resolvido) e API_SHA.
+resolve_ref() {
+  local out
+  out="$(
+    # shellcheck disable=SC1091
+    source "$SCRIPTS/lib.sh" >/dev/null
+    if ! r="$(resolve_api_ref "$REQ_REF")"; then
+      echo "[workers] ERRO: ref '$REQ_REF' não existe em ${API_DIR:-API_DIR (indefinido)} (nem como origin/$REQ_REF). Rode git fetch no repo da API ou corrija a ref." >&2
+      exit 2
+    fi
+    printf '%s %s\n' "$r" "$(api_ref_sha "$r")"
+  )" || exit 2
+  API_REF="${out%% *}"; API_SHA="${out#* }"
+  if [[ "$API_REF" != "$REQ_REF" ]]; then
+    echo "[workers] ref '$REQ_REF' resolvida como '$API_REF' (${API_SHA:0:12})."
+  else
+    echo "[workers] ref '$API_REF' (${API_SHA:0:12})."
+  fi
+}
+
 up_worker() {
   K="$1"
   (
     eval "$(worker_env "$K")"
     mkdir -p "$E2E_RUNS_DIR"
-    echo "[workers] === w$K: db=$E2E_DB_NAME api=:$E2E_API_PORT proxy=:$E2E_PROXY_PORT web=:$E2E_WEB_PORT runs=${E2E_RUNS_DIR#"$E2E_ROOT"/} ==="
+    echo "[workers] === w$K: db=$E2E_DB_NAME api=:$E2E_API_PORT proxy=:$E2E_PROXY_PORT web=:$E2E_WEB_PORT runs=${E2E_RUNS_DIR#"$E2E_ROOT"/}${API_REF:+ ref=$API_REF} ==="
     bash "$SCRIPTS/db-create-worker.sh" "$E2E_DB_NAME" | grep -v '^\[db-create-worker\] para usar' || true
-    ensure_component api   "$E2E_API_PORT"   api_healthy   "$SCRIPTS/api-start.sh"
+    if [[ -n "$API_REF" ]]; then
+      # Workers já saudáveis foram conferidos antes (pré-checagem): aqui só sobe.
+      ensure_component api "$E2E_API_PORT" api_healthy "$SCRIPTS/api-start.sh" --ref "$API_REF"
+      verify_worker_ref "$K" >/dev/null || exit 1
+    else
+      ensure_component api "$E2E_API_PORT" api_healthy "$SCRIPTS/api-start.sh"
+    fi
     ensure_component proxy "$E2E_PROXY_PORT" proxy_healthy "$SCRIPTS/proxy-start.sh"
     ensure_component web   "$E2E_WEB_PORT"   web_healthy   "$SCRIPTS/web-start.sh"
     echo "[workers] w$K pronto."
   )
 }
+
+# --ref pode vir em qualquer posição; o resto segue posicional.
+REQ_REF="${E2E_API_REF:-}"
+POS=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --ref)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "[workers] ERRO: --ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      REQ_REF="$2"; shift 2 ;;
+    --ref=*)
+      REQ_REF="${1#--ref=}"
+      [[ -n "$REQ_REF" ]] || { echo "[workers] ERRO: --ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      shift ;;
+    *) POS+=("$1"); shift ;;
+  esac
+done
+set -- "${POS[@]}"
+API_REF=""; API_SHA=""
 
 [[ $# -ge 1 ]] || usage
 case "$1" in
@@ -137,6 +209,11 @@ case "$1" in
   --check)
     [[ $# -eq 2 ]] || usage
     validate_k "$2"; worker_healthy "$2"; exit $? ;;
+  --verify-ref)
+    [[ $# -le 2 && -n "$REQ_REF" ]] || usage
+    [[ $# -eq 2 ]] && validate_k "$2"
+    resolve_ref
+    verify_worker_ref "${2:-}"; exit $? ;;
 esac
 [[ $# -eq 1 ]] || usage
 N="$1"
@@ -146,7 +223,23 @@ validate_k "$N"
 # vazar para a stack: cada worker recebe a tabela completa via worker_env.
 unset E2E_RUNS_DIR E2E_DB_NAME E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_STORAGE_NAMESPACE
 
+# Com --ref: valida a ref e confere TODA stack já de pé (w1 + workers saudáveis) antes
+# de subir qualquer coisa — sem meia matriz subida quando um worker está na ref errada.
+[[ -n "$REQ_REF" ]] && resolve_ref
 report_w1
+if [[ -n "$API_REF" ]]; then
+  ref_errors=0
+  verify_worker_ref 1 || ref_errors=1
+  for ((k = 2; k <= N; k++)); do
+    if ( eval "$(worker_env "$k")"; api_healthy "$E2E_API_PORT" ); then
+      verify_worker_ref "$k" || ref_errors=1
+    fi
+  done
+  if (( ref_errors != 0 )); then
+    echo "[workers] ERRO: stack(s) acima rodando em outra ref. Nada foi subido nem derrubado. Worker k>=2: workers-down.sh --only <k>. w1: api-stop.sh \&\& api-start.sh --ref $API_REF." >&2
+    exit 1
+  fi
+fi
 start=$(date +%s)
 for ((k = 2; k <= N; k++)); do
   up_worker "$k"

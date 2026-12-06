@@ -121,3 +121,58 @@ wait_port_free() {
     echo "[$label] AVISO: porta $port ainda está ocupada." >&2
   fi
 }
+
+# --- Ref da API (api-start.sh --ref) ---------------------------------------------
+# api-start.sh --ref grava "$RUNS_DIR/api.worktree" (linha 1: repo base, linha 2:
+# worktree detached). Essa é a fonte da verdade sobre a ref em que a API desta stack
+# roda; api-stop.sh apaga o arquivo junto com o worktree.
+
+# Resolve <ref> no repo da API para um nome que `git worktree add --detach` aceita.
+# Tenta a ref como veio e depois origin/<ref> (branch só remota). Imprime o nome
+# resolvido; retorna 1 se nada resolver.
+resolve_api_ref() {
+  local ref="$1" repo="${2:-${API_DIR:-}}" cand
+  [[ -n "$repo" && -d "$repo" ]] || return 1
+  for cand in "$ref" "origin/$ref"; do
+    if git -C "$repo" rev-parse --verify --quiet "${cand}^{commit}" >/dev/null 2>&1; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# SHA do commit de <ref> no repo da API (vazio se não resolver).
+api_ref_sha() {
+  local ref="$1" repo="${2:-${API_DIR:-}}"
+  git -C "$repo" rev-parse --verify --quiet "${ref}^{commit}" 2>/dev/null || true
+}
+
+# Imprime "<sha> <worktree>" da API desta stack ($RUNS_DIR) quando ela subiu com
+# --ref; não imprime nada quando subiu sem ref (checkout de API_DIR).
+api_running_ref() {
+  local f="$RUNS_DIR/api.worktree" wt sha
+  [[ -f "$f" ]] || return 0
+  wt="$(sed -n '2p' "$f")"
+  [[ -n "$wt" && -d "$wt" ]] || return 0
+  sha="$(git -C "$wt" rev-parse HEAD 2>/dev/null || true)"
+  [[ -n "$sha" ]] && printf '%s %s\n' "$sha" "$wt"
+  return 0
+}
+
+# Confere se a API desta stack roda no commit <want_sha> (de <ref>). Retorna 1 com
+# mensagem quando roda em outra ref ou sem ref. <label> identifica a stack (ex.: w2).
+check_api_ref() {
+  local label="$1" ref="$2" want_sha="$3" running sha wt
+  running="$(api_running_ref)"
+  if [[ -z "$running" ]]; then
+    echo "[ref] ERRO $label: API no ar SEM --ref (checkout de ${API_DIR:-API_DIR}), mas foi pedido --ref '$ref' (${want_sha:0:12})." >&2
+    return 1
+  fi
+  sha="${running%% *}"; wt="${running#* }"
+  if [[ "$sha" != "$want_sha" ]]; then
+    echo "[ref] ERRO $label: API no ar em ${sha:0:12} (worktree ${wt##*/}), mas foi pedido --ref '$ref' (${want_sha:0:12})." >&2
+    return 1
+  fi
+  echo "[ref] $label: API já na ref '$ref' (${sha:0:12})."
+}

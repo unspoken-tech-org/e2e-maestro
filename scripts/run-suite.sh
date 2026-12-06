@@ -10,6 +10,14 @@
 #   bash e2e-maestro/scripts/run-suite.sh ocom               # operação comercial da OS (WORKS-17)
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 2           # suíte completa em 2 workers paralelos
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 3 A D F     # grupos escolhidos em até 3 workers
+#   bash e2e-maestro/scripts/run-suite.sh --jobs 2 --ref feature/x A F  # API de todos na ref
+#
+# --ref <ref> (fallback: E2E_API_REF; a flag vence): garante a matriz inteira na mesma
+# ref da API. Valida a ref antes de subir qualquer coisa; repassa `--ref` ao
+# workers-up.sh (workers que este comando subir usam `api-start.sh --ref <ref>`); recusa
+# (exit != 0, sem rodar flows) se o w1 ou um worker já de pé roda outra ref ou sem ref.
+# O w1 nunca é subido/derrubado aqui: suba-o com `api-start.sh --ref <ref>`. Em --jobs 1
+# confere a stack do ambiente atual. O front (web-start) não é afetado.
 #
 # --jobs N (1..3, default 1 = comportamento sequencial de sempre):
 #   - garante os workers 2..N no ar via workers-up.sh (stacks isoladas: DB/portas/.runs/w<k>);
@@ -137,6 +145,7 @@ fi
 
 JOBS=1
 KEEP_WORKERS="${E2E_KEEP_WORKERS:-0}"
+API_REF="${E2E_API_REF:-}"
 ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -150,12 +159,38 @@ while [[ $# -gt 0 ]]; do
       JOBS="$2"; shift 2 ;;
     --jobs=*) JOBS="${1#--jobs=}"; shift ;;
     --keep-workers) KEEP_WORKERS=1; shift ;;
+    --ref)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "--ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      API_REF="$2"; shift 2 ;;
+    --ref=*)
+      API_REF="${1#--ref=}"
+      [[ -n "$API_REF" ]] || { echo "--ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      shift ;;
     *) ARGS+=("$1"); shift ;;
   esac
 done
 if [[ ! "$JOBS" =~ ^[1-3]$ ]]; then
   echo "--jobs inválido: '$JOBS' (use 1, 2 ou 3)." >&2
   exit 2
+fi
+
+# Ref da API: falha cedo (ref inexistente ou stack de pé em outra ref), antes de subir
+# qualquer worker ou rodar flows. Em --jobs 1 confere a stack do ambiente atual; em
+# paralelo confere o w1 aqui e o workers-up.sh confere/sobe os demais.
+REF_ARGS=()
+if [[ -n "$API_REF" ]]; then
+  REF_ARGS=(--ref "$API_REF")
+  if [[ "$JOBS" -eq 1 ]]; then
+    bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref || {
+      echo "[suite] ERRO: --ref '$API_REF' recusado (veja acima); nenhum flow rodou." >&2
+      exit 2
+    }
+  else
+    bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref 1 || {
+      echo "[suite] ERRO: --ref '$API_REF' recusado (veja acima); nenhum worker subiu e nenhum flow rodou." >&2
+      exit 2
+    }
+  fi
 fi
 
 # Não usar GROUPS: é variável especial do bash (grupos do usuário) e ignora atribuição.
@@ -340,6 +375,18 @@ if (( NEED >= 2 )); then
   done
 fi
 
+# Com --ref: workers já saudáveis em outra ref são recusados aqui, antes de o trap de
+# cleanup existir (eles não foram subidos por este comando e não podem ser derrubados).
+if [[ -n "$API_REF" ]] && (( NEED >= 2 )); then
+  for ((k = 2; k <= NEED; k++)); do
+    [[ " ${STARTED[*]} " == *" $k "* ]] && continue
+    bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref "$k" || {
+      echo "[suite] ERRO: w$k já está de pé em outra ref; nada foi subido e nenhum flow rodou." >&2
+      exit 2
+    }
+  done
+fi
+
 PIDS=()
 cleanup() {
   local pid k
@@ -365,7 +412,7 @@ trap cleanup EXIT
 trap on_signal INT TERM
 
 if (( NEED >= 2 )); then
-  bash "$E2E_ROOT/scripts/workers-up.sh" "$NEED" || {
+  bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" "$NEED" || {
     echo "[suite] ERRO: workers-up.sh $NEED falhou." >&2
     exit 1
   }
@@ -384,6 +431,8 @@ for k in "${ACTIVE[@]}"; do
   (
     eval "$env_lines"
     export E2E_SUITE_RESULT_FILE="${RESULT_FILE[$k]}"
+    # A ref já foi conferida/aplicada pelo orquestrador; o filho (--jobs 1) não reconfere.
+    unset E2E_API_REF
     exec setsid bash "$E2E_ROOT/scripts/run-suite.sh" --jobs 1 ${W[k]}
   ) >"${LOG_FILE[$k]}" 2>&1 &
   PIDS+=("$!")

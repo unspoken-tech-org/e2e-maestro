@@ -127,7 +127,8 @@ if [[ "$DB_UP" == "true" ]]; then
     HAS_API_KEYS="$(e2e_psql -tAc "SELECT to_regclass('public.api_keys') IS NOT NULL;" 2>/dev/null || echo "f")"
     if [[ "$HAS_API_KEYS" == "t" ]]; then
       KEY_HASH="$(printf '%s' "$E2E_ADMIN_API_KEY" | sha256sum | awk '{print $1}')"
-      KEY_ROW="$(e2e_psql -tAc "SELECT client_name || '|' || role || '|' || active FROM api_keys WHERE key_value = '$KEY_HASH' LIMIT 1;" 2>/dev/null || true)"
+      # boolean concatenado com texto vira true/false (não t/f): normaliza com CASE.
+      KEY_ROW="$(e2e_psql -tAc "SELECT client_name || '|' || role || '|' || CASE WHEN active THEN 't' ELSE 'f' END FROM api_keys WHERE key_value = '$KEY_HASH' LIMIT 1;" 2>/dev/null || true)"
       if [[ -n "$KEY_ROW" ]]; then
         IFS='|' read -r k_client k_role k_active <<< "$KEY_ROW"
         if [[ "$k_active" == "t" ]]; then
