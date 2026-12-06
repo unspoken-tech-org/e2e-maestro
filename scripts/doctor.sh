@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# Diagnóstico read-only da stack E2E (DB, Flyway, seed, API key, API, Proxy, Web).
+# Nunca altera estado e nunca chama /api/auth/token (preserva token_version da sessão web).
+#
+# Uso:
+#   bash e2e-maestro/scripts/doctor.sh
+#   bash e2e-maestro/scripts/doctor.sh --backend-only
+#   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_API_PORT=8095 \
+#     E2E_PROXY_PORT=8096 E2E_WEB_PORT=3002 bash e2e-maestro/scripts/doctor.sh
+set -euo pipefail
+
+# shellcheck source=lib.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+
+BACKEND_ONLY=false
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --backend-only)
+      BACKEND_ONLY=true
+      shift
+      ;;
+    -h|--help)
+      sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *)
+      echo "Flag desconhecida: $1 (use --backend-only ou --help)" >&2
+      exit 2
+      ;;
+  esac
+done
+
+PASS_COUNT=0
+WARN_COUNT=0
+FAIL_COUNT=0
+
+ok()   { echo "[OK]   $*"; PASS_COUNT=$((PASS_COUNT + 1)); }
+warn() { echo "[WARN] $*"; WARN_COUNT=$((WARN_COUNT + 1)); }
+fail() { echo "[FAIL] $*"; FAIL_COUNT=$((FAIL_COUNT + 1)); }
+
+check_managed_process() {
+  local label="$1"
+  local pid_file="$2"
+  local port="$3"
+  local start_hint="$4"
+
+  if [[ -f "$pid_file" ]]; then
+    local pid
+    pid="$(cat "$pid_file")"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      if port_in_use "$port"; then
+        ok "$label rodando (pid=$pid, porta :$port)"
+        return 0
+      else
+        fail "$label com processo vivo (pid=$pid), mas porta :$port não está escutando"
+        return 1
+      fi
+    else
+      fail "$label com PID obsoleto em $pid_file (pid=${pid:-vazio}); limpe/reinicie com: $start_hint"
+      return 1
+    fi
+  fi
+
+  if port_in_use "$port"; then
+    warn "$label escutando na porta :$port sem $pid_file (instância externa a $RUNS_DIR)"
+    return 0
+  fi
+
+  fail "$label não está rodando na porta :$port (inicie com: $start_hint)"
+  return 1
+}
+
+echo "=== e2e-maestro doctor (read-only) ==="
+echo "RUNS_DIR=$RUNS_DIR | DB=$E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME | API=:$E2E_API_PORT | PROXY=:$E2E_PROXY_PORT | WEB=:$E2E_WEB_PORT"
+
+# 1) Configuração local (.env e chave admin)
+if [[ -f "$E2E_ROOT/.env" ]]; then
+  ok "configuração carregada de e2e-maestro/.env"
+else
+  warn "e2e-maestro/.env não encontrado (usando fallback .env.example)"
+fi
+
+if [[ -n "${E2E_ADMIN_API_KEY:-}" ]]; then
+  ok "E2E_ADMIN_API_KEY configurada no ambiente/.env"
+else
+  fail "E2E_ADMIN_API_KEY não definida em e2e-maestro/.env"
+fi
+
+# 2) PostgreSQL + Flyway + Seed + Auth read-only
+DB_UP=false
+if e2e_psql -tAc "SELECT 1;" >/dev/null 2>&1; then
+  ok "PostgreSQL acessível em $E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME"
+  DB_UP=true
+else
+  fail "PostgreSQL inacessível em $E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME (inicie com: bash e2e-maestro/scripts/db-up.sh)"
+fi
+
+if [[ "$DB_UP" == "true" ]]; then
+  HAS_FLYWAY="$(e2e_psql -tAc "SELECT to_regclass('public.flyway_schema_history') IS NOT NULL;" 2>/dev/null || echo "f")"
+  if [[ "$HAS_FLYWAY" == "t" ]]; then
+    DB_MIGRATION="$(e2e_psql -tAc "SELECT COALESCE((SELECT version FROM flyway_schema_history WHERE success = true AND version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1), '0');" 2>/dev/null || echo "0")"
+    META_MSG=""
+    if [[ -f "$E2E_ROOT/db/metadata.env" ]]; then
+      # shellcheck source=/dev/null
+      source "$E2E_ROOT/db/metadata.env"
+      if [[ -n "${LAST_MIGRATION:-}" && "$DB_MIGRATION" != "$LAST_MIGRATION" ]]; then
+        warn "Flyway em V${DB_MIGRATION}, diferente de db/metadata.env (${PROD_TAG:-?}/V${LAST_MIGRATION})"
+      else
+        ok "Flyway em V${DB_MIGRATION} (alinhado com db/metadata.env)"
+      fi
+    else
+      ok "Flyway em V${DB_MIGRATION}"
+    fi
+  else
+    fail "tabela flyway_schema_history ausente (suba a API primeiro para aplicar migrations)"
+  fi
+
+  HAS_SEED="$(e2e_psql -tAc "SELECT CASE WHEN to_regclass('public.types') IS NOT NULL AND to_regclass('public.customers') IS NOT NULL THEN (EXISTS (SELECT 1 FROM types LIMIT 1) OR EXISTS (SELECT 1 FROM customers LIMIT 1)) ELSE false END;" 2>/dev/null || echo "f")"
+  if [[ "$HAS_SEED" == "t" ]]; then
+    ok "seed base presente no banco"
+  else
+    fail "seed base ausente (rode: bash e2e-maestro/scripts/db-seed.sh --reset)"
+  fi
+
+  if [[ -n "${E2E_ADMIN_API_KEY:-}" ]]; then
+    HAS_API_KEYS="$(e2e_psql -tAc "SELECT to_regclass('public.api_keys') IS NOT NULL;" 2>/dev/null || echo "f")"
+    if [[ "$HAS_API_KEYS" == "t" ]]; then
+      KEY_HASH="$(printf '%s' "$E2E_ADMIN_API_KEY" | sha256sum | awk '{print $1}')"
+      KEY_ROW="$(e2e_psql -tAc "SELECT client_name || '|' || role || '|' || active FROM api_keys WHERE key_value = '$KEY_HASH' LIMIT 1;" 2>/dev/null || true)"
+      if [[ -n "$KEY_ROW" ]]; then
+        IFS='|' read -r k_client k_role k_active <<< "$KEY_ROW"
+        if [[ "$k_active" == "t" ]]; then
+          ok "E2E_ADMIN_API_KEY válida no banco (read-only: client='${k_client}', role=${k_role})"
+        else
+          fail "E2E_ADMIN_API_KEY encontrada em api_keys, mas inativa (client='${k_client}')"
+        fi
+      else
+        fail "E2E_ADMIN_API_KEY não encontrada em api_keys (rode: bash e2e-maestro/scripts/db-seed.sh --reset)"
+      fi
+    else
+      fail "tabela api_keys ausente no banco"
+    fi
+  fi
+fi
+
+# 3) API Spring Boot
+API_RUNNING=false
+if check_managed_process "API" "$RUNS_DIR/api.pid" "$E2E_API_PORT" "bash e2e-maestro/scripts/api-start.sh"; then
+  API_RUNNING=true
+fi
+
+API_SOURCE_DIR=""
+if [[ -f "$RUNS_DIR/api.worktree" ]]; then
+  API_SOURCE_DIR="$(sed -n '2p' "$RUNS_DIR/api.worktree")"
+elif [[ -n "${API_DIR:-}" && -d "${API_DIR:-}" ]]; then
+  API_SOURCE_DIR="$API_DIR"
+fi
+if [[ -n "$API_SOURCE_DIR" && -d "$API_SOURCE_DIR" ]] && git -C "$API_SOURCE_DIR" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  API_BRANCH="$(git -C "$API_SOURCE_DIR" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "?")"
+  API_SHA="$(git -C "$API_SOURCE_DIR" rev-parse --short HEAD 2>/dev/null || echo "?")"
+  echo "[INFO] API source: $API_SOURCE_DIR ($API_BRANCH @ $API_SHA)"
+fi
+
+if [[ "$API_RUNNING" == "true" ]]; then
+  HEALTH_BODY="$(curl -fsS --max-time 3 "http://127.0.0.1:$E2E_API_PORT/actuator/health" 2>/dev/null || true)"
+  if [[ "$HEALTH_BODY" == *'"status":"UP"'* || "$HEALTH_BODY" == *'"status": "UP"'* ]]; then
+    ok "API /actuator/health respondeu UP"
+  else
+    fail "API /actuator/health não respondeu UP em http://127.0.0.1:$E2E_API_PORT/actuator/health"
+  fi
+fi
+
+# 4) Proxy e Flutter Web (pulados com --backend-only)
+if [[ "$BACKEND_ONLY" == "false" ]]; then
+  PROXY_RUNNING=false
+  if check_managed_process "Proxy" "$RUNS_DIR/proxy.pid" "$E2E_PROXY_PORT" "bash e2e-maestro/scripts/proxy-start.sh"; then
+    PROXY_RUNNING=true
+  fi
+
+  PROXY_MODE="pass"
+  if [[ -f "$RUNS_DIR/proxy.mode" ]]; then
+    PROXY_MODE="$(tr -d '[:space:]' < "$RUNS_DIR/proxy.mode")"
+  fi
+  if [[ "$PROXY_MODE" != "pass" ]]; then
+    fail "Proxy preso em modo '$PROXY_MODE' (restaure com: bash e2e-maestro/scripts/proxy-mode.sh pass)"
+  elif [[ "$PROXY_RUNNING" == "true" ]]; then
+    ok "Proxy em modo 'pass'"
+  fi
+
+  if [[ "$PROXY_RUNNING" == "true" && "$PROXY_MODE" == "pass" ]]; then
+    PROXY_HEALTH="$(curl -fsS --max-time 3 "http://127.0.0.1:$E2E_PROXY_PORT/actuator/health" 2>/dev/null || true)"
+    if [[ "$PROXY_HEALTH" == *'"status":"UP"'* || "$PROXY_HEALTH" == *'"status": "UP"'* ]]; then
+      ok "Proxy encaminhando /actuator/health -> API UP"
+    else
+      fail "Proxy não encaminhou /actuator/health em http://127.0.0.1:$E2E_PROXY_PORT/actuator/health"
+    fi
+  fi
+
+  WEB_RUNNING=false
+  if check_managed_process "Flutter Web" "$RUNS_DIR/web.pid" "$E2E_WEB_PORT" "bash e2e-maestro/scripts/web-start.sh"; then
+    WEB_RUNNING=true
+  fi
+
+  if [[ "$WEB_RUNNING" == "true" ]]; then
+    if curl -fsS --max-time 3 -o /dev/null "http://localhost:$E2E_WEB_PORT" 2>/dev/null; then
+      if [[ -f "$RUNS_DIR/web.log" ]] && ! grep -q "is being served at" "$RUNS_DIR/web.log" 2>/dev/null; then
+        warn "Flutter Web responde HTTP em :$E2E_WEB_PORT, mas web.log ainda não registra 'is being served at'"
+      else
+        ok "Flutter Web pronto em http://localhost:$E2E_WEB_PORT"
+      fi
+    else
+      fail "Flutter Web não respondeu HTTP 200 em http://localhost:$E2E_WEB_PORT"
+    fi
+  fi
+else
+  echo "[INFO] --backend-only ativo: checks de Proxy e Flutter Web ignorados."
+fi
+
+echo "=== resumo: ${PASS_COUNT} OK, ${WARN_COUNT} WARN, ${FAIL_COUNT} FAIL ==="
+if (( FAIL_COUNT > 0 )); then
+  exit 1
+fi
+exit 0

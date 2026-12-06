@@ -7,6 +7,7 @@ Decoupled Maestro + Flutter Web E2E suite against the real `workshop_rest_api` a
 Run from the workspace root (`workshop-fe-be`):
 
 - Validate scripts & flows: `bash e2e-maestro/scripts/check-e2e.sh`
+- Check stack readiness (read-only): `bash e2e-maestro/scripts/doctor.sh [--backend-only]`
 - Quick sanity (5 high-coverage flows): `bash e2e-maestro/scripts/run-suite.sh smoke`
 - Run groups / parallel workers: `bash e2e-maestro/scripts/run-suite.sh [--jobs 2] <groups>`
 - Run a single flow (always via wrapper): `bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/<flow>.yaml`

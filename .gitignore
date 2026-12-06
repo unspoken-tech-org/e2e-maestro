@@ -3,4 +3,5 @@
 
 # Artefatos de execução (logs, PIDs, worktrees temporários, relatórios Maestro)
 .runs/
+.evidence/
 __pycache__/

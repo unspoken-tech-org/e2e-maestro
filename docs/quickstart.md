@@ -28,6 +28,11 @@ bash e2e-maestro/scripts/web-start.sh
 # Para testar tela de setup/auth (401/409):
 # bash e2e-maestro/scripts/web-start.sh --no-dev-key
 
+# 4.5. Conferir saúde da stack (read-only; não incrementa token_version)
+bash e2e-maestro/scripts/doctor.sh
+# Para validação apenas da API (sem proxy/web):
+# bash e2e-maestro/scripts/doctor.sh --backend-only
+
 # 5. Rodar flows Maestro (sempre SEQUENCIAL — usa --no-ansi e viewport base 1920x1400)
 bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # Override de viewport on-the-fly (WxH ou preset: tall, fhd, desktop, tablet, mobile):
