@@ -122,16 +122,24 @@ wait_port_free() {
   fi
 }
 
-# --- Ref da API (api-start.sh --ref) ---------------------------------------------
-# api-start.sh --ref grava "$RUNS_DIR/api.worktree" (linha 1: repo base, linha 2:
-# worktree detached). Essa é a fonte da verdade sobre a ref em que a API desta stack
-# roda; api-stop.sh apaga o arquivo junto com o worktree.
+# --- Ref da API / do front (api-start.sh --ref, web-start.sh --ref) ---------------
+# api-start.sh/web-start.sh --ref gravam "$RUNS_DIR/<api|web>.worktree" (linha 1: repo
+# base, linha 2: worktree detached). É a fonte da verdade sobre a ref em que o
+# componente desta stack roda; api-stop.sh/web-stop.sh apagam o arquivo e o worktree.
 
-# Resolve <ref> no repo da API para um nome que `git worktree add --detach` aceita.
+# Repo base do componente (api -> API_DIR, web -> FRONT_DIR).
+component_repo() {
+  case "$1" in
+    api) printf '%s\n' "${API_DIR:-}" ;;
+    web) printf '%s\n' "${FRONT_DIR:-}" ;;
+  esac
+}
+
+# Resolve <ref> em <repo> para um nome que `git worktree add --detach` aceita.
 # Tenta a ref como veio e depois origin/<ref> (branch só remota). Imprime o nome
 # resolvido; retorna 1 se nada resolver.
-resolve_api_ref() {
-  local ref="$1" repo="${2:-${API_DIR:-}}" cand
+resolve_git_ref() {
+  local ref="$1" repo="$2" cand
   [[ -n "$repo" && -d "$repo" ]] || return 1
   for cand in "$ref" "origin/$ref"; do
     if git -C "$repo" rev-parse --verify --quiet "${cand}^{commit}" >/dev/null 2>&1; then
@@ -142,16 +150,15 @@ resolve_api_ref() {
   return 1
 }
 
-# SHA do commit de <ref> no repo da API (vazio se não resolver).
-api_ref_sha() {
-  local ref="$1" repo="${2:-${API_DIR:-}}"
-  git -C "$repo" rev-parse --verify --quiet "${ref}^{commit}" 2>/dev/null || true
+# SHA do commit de <ref> em <repo> (vazio se não resolver).
+git_ref_sha() {
+  git -C "$2" rev-parse --verify --quiet "${1}^{commit}" 2>/dev/null || true
 }
 
-# Imprime "<sha> <worktree>" da API desta stack ($RUNS_DIR) quando ela subiu com
-# --ref; não imprime nada quando subiu sem ref (checkout de API_DIR).
-api_running_ref() {
-  local f="$RUNS_DIR/api.worktree" wt sha
+# Imprime "<sha> <worktree>" do componente (api|web) desta stack ($RUNS_DIR) quando
+# ele subiu com --ref; não imprime nada quando subiu sem ref.
+component_running_ref() {
+  local f="$RUNS_DIR/$1.worktree" wt sha
   [[ -f "$f" ]] || return 0
   wt="$(sed -n '2p' "$f")"
   [[ -n "$wt" && -d "$wt" ]] || return 0
@@ -160,19 +167,40 @@ api_running_ref() {
   return 0
 }
 
-# Confere se a API desta stack roda no commit <want_sha> (de <ref>). Retorna 1 com
-# mensagem quando roda em outra ref ou sem ref. <label> identifica a stack (ex.: w2).
-check_api_ref() {
-  local label="$1" ref="$2" want_sha="$3" running sha wt
-  running="$(api_running_ref)"
+# SHA em uso pelo componente: o do worktree (--ref) ou o HEAD do checkout padrão
+# (api: API_DIR, web: FRONT_DIR). Imprime "<sha> <origem>".
+component_sha() {
+  local comp="$1" running repo sha
+  running="$(component_running_ref "$comp")"
+  if [[ -n "$running" ]]; then
+    printf '%s worktree:%s\n' "${running%% *}" "$(basename "${running#* }")"
+    return 0
+  fi
+  repo="$(component_repo "$comp")"
+  sha="$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)"
+  [[ -n "$sha" ]] && printf '%s checkout:%s(%s)\n' "$sha" "$repo" "$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)"
+  return 0
+}
+
+# Confere se o componente (api|web) desta stack roda no commit <want_sha> (de <ref>).
+# Retorna 1 com mensagem quando roda em outra ref ou sem ref.
+check_component_ref() {
+  local comp="$1" label="$2" ref="$3" want_sha="$4" running sha wt name
+  name="API"; [[ "$comp" == web ]] && name="front"
+  running="$(component_running_ref "$comp")"
   if [[ -z "$running" ]]; then
-    echo "[ref] ERRO $label: API no ar SEM --ref (checkout de ${API_DIR:-API_DIR}), mas foi pedido --ref '$ref' (${want_sha:0:12})." >&2
+    echo "[ref] ERRO $label: $name no ar SEM --ref (checkout de $(component_repo "$comp")), mas foi pedido --ref '$ref' (${want_sha:0:12})." >&2
     return 1
   fi
   sha="${running%% *}"; wt="${running#* }"
   if [[ "$sha" != "$want_sha" ]]; then
-    echo "[ref] ERRO $label: API no ar em ${sha:0:12} (worktree ${wt##*/}), mas foi pedido --ref '$ref' (${want_sha:0:12})." >&2
+    echo "[ref] ERRO $label: $name no ar em ${sha:0:12} (worktree ${wt##*/}), mas foi pedido --ref '$ref' (${want_sha:0:12})." >&2
     return 1
   fi
-  echo "[ref] $label: API já na ref '$ref' (${sha:0:12})."
+  echo "[ref] $label: $name já na ref '$ref' (${sha:0:12})."
+}
+
+# Versão do Flyway aplicada no banco desta stack (maior version com success).
+flyway_version() {
+  e2e_psql -tAc "SELECT COALESCE(MAX(version::int)::text, '') FROM flyway_schema_history WHERE success AND version ~ '^[0-9]+$';" 2>/dev/null || true
 }

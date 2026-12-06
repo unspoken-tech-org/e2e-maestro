@@ -17,7 +17,10 @@
 # workers-up.sh (workers que este comando subir usam `api-start.sh --ref <ref>`); recusa
 # (exit != 0, sem rodar flows) se o w1 ou um worker já de pé roda outra ref ou sem ref.
 # O w1 nunca é subido/derrubado aqui: suba-o com `api-start.sh --ref <ref>`. Em --jobs 1
-# confere a stack do ambiente atual. O front (web-start) não é afetado.
+# confere a stack do ambiente atual.
+# --front-ref <ref> (fallback: E2E_FRONT_REF): mesma semântica para o front
+# (web-start.sh --ref). Em --jobs N>=2 o workers-up.sh também compara a versão do
+# Flyway dos workers com a do w1 e aborta antes do primeiro flow se divergir.
 #
 # --jobs N (1..3, default 1 = comportamento sequencial de sempre):
 #   - garante os workers 2..N no ar via workers-up.sh (stacks isoladas: DB/portas/.runs/w<k>);
@@ -146,6 +149,7 @@ fi
 JOBS=1
 KEEP_WORKERS="${E2E_KEEP_WORKERS:-0}"
 API_REF="${E2E_API_REF:-}"
+FRONT_REF="${E2E_FRONT_REF:-}"
 ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -166,6 +170,13 @@ while [[ $# -gt 0 ]]; do
       API_REF="${1#--ref=}"
       [[ -n "$API_REF" ]] || { echo "--ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
       shift ;;
+    --front-ref)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "--front-ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      FRONT_REF="$2"; shift 2 ;;
+    --front-ref=*)
+      FRONT_REF="${1#--front-ref=}"
+      [[ -n "$FRONT_REF" ]] || { echo "--front-ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      shift ;;
     *) ARGS+=("$1"); shift ;;
   esac
 done
@@ -178,16 +189,17 @@ fi
 # qualquer worker ou rodar flows. Em --jobs 1 confere a stack do ambiente atual; em
 # paralelo confere o w1 aqui e o workers-up.sh confere/sobe os demais.
 REF_ARGS=()
-if [[ -n "$API_REF" ]]; then
-  REF_ARGS=(--ref "$API_REF")
+[[ -n "$API_REF" ]] && REF_ARGS+=(--ref "$API_REF")
+[[ -n "$FRONT_REF" ]] && REF_ARGS+=(--front-ref "$FRONT_REF")
+if (( ${#REF_ARGS[@]} > 0 )); then
   if [[ "$JOBS" -eq 1 ]]; then
     bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref || {
-      echo "[suite] ERRO: --ref '$API_REF' recusado (veja acima); nenhum flow rodou." >&2
+      echo "[suite] ERRO: ${REF_ARGS[*]} recusado (veja acima); nenhum flow rodou." >&2
       exit 2
     }
   else
     bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref 1 || {
-      echo "[suite] ERRO: --ref '$API_REF' recusado (veja acima); nenhum worker subiu e nenhum flow rodou." >&2
+      echo "[suite] ERRO: ${REF_ARGS[*]} recusado (veja acima); nenhum worker subiu e nenhum flow rodou." >&2
       exit 2
     }
   fi
@@ -377,7 +389,7 @@ fi
 
 # Com --ref: workers já saudáveis em outra ref são recusados aqui, antes de o trap de
 # cleanup existir (eles não foram subidos por este comando e não podem ser derrubados).
-if [[ -n "$API_REF" ]] && (( NEED >= 2 )); then
+if (( ${#REF_ARGS[@]} > 0 && NEED >= 2 )); then
   for ((k = 2; k <= NEED; k++)); do
     [[ " ${STARTED[*]} " == *" $k "* ]] && continue
     bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref "$k" || {
@@ -432,7 +444,7 @@ for k in "${ACTIVE[@]}"; do
     eval "$env_lines"
     export E2E_SUITE_RESULT_FILE="${RESULT_FILE[$k]}"
     # A ref já foi conferida/aplicada pelo orquestrador; o filho (--jobs 1) não reconfere.
-    unset E2E_API_REF
+    unset E2E_API_REF E2E_FRONT_REF
     exec setsid bash "$E2E_ROOT/scripts/run-suite.sh" --jobs 1 ${W[k]}
   ) >"${LOG_FILE[$k]}" 2>&1 &
   PIDS+=("$!")

@@ -24,7 +24,8 @@ bash e2e-maestro/scripts/db-seed.sh --reset
 
 # 4. Subir proxy leve (porta 8086 -> API 8085) e Flutter Web (http://localhost:3000)
 bash e2e-maestro/scripts/proxy-start.sh
-bash e2e-maestro/scripts/web-start.sh
+bash e2e-maestro/scripts/web-start.sh                   # usa FRONT_DIR do .env
+# bash e2e-maestro/scripts/web-start.sh --ref origin/feature/x   # worktree temporário na ref (web-stop remove)
 # Para testar tela de setup/auth (401/409):
 # bash e2e-maestro/scripts/web-start.sh --no-dev-key
 
