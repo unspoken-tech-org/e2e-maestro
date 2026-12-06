@@ -71,10 +71,16 @@ print(f"OK: {len(files)} YAML flows valid")
 PY
 
 echo "4b) Checking flows/known-failures.tsv (header, WORKS-id, expira, flow existente)..."
-python3 - "$E2E_ROOT/flows" <<'PY' || fail=1
+# Branch atual (E2E_CHECK_BRANCH > GITHUB_HEAD_REF > git): entrada cuja WORKS-id é a WI
+# da branch (*WORKS-<n>*) gera WARN, não falha — a quarentena é da própria tarefa.
+CHECK_BRANCH="${E2E_CHECK_BRANCH:-${GITHUB_HEAD_REF:-$(git -C "$E2E_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || true)}}"
+python3 - "$E2E_ROOT/flows" "$CHECK_BRANCH" <<'PY' || fail=1
 import datetime, os, re, sys
 
 flows_dir = sys.argv[1]
+branch = sys.argv[2] if len(sys.argv) > 2 else ""
+m = re.search(r"WORKS-(\d+)", branch, re.IGNORECASE)
+branch_wi = f"WORKS-{m.group(1)}" if m else None
 path = os.path.join(flows_dir, "known-failures.tsv")
 if not os.path.exists(path):
     print("FAIL: flows/known-failures.tsv ausente (mantenha ao menos o cabeçalho)")
@@ -106,6 +112,8 @@ for n, line in enumerate(lines[1:], start=2):
     if not re.fullmatch(r"WORKS-\d+", works):
         print(f"FAIL: known-failures.tsv:{n}: WORKS-id ausente/inválido '{works}' (ex.: WORKS-58)")
         errors += 1
+    elif branch_wi and works.upper() == branch_wi:
+        print(f"WARN: known-failures.tsv:{n}: '{flow}' está em quarentena pela WI da branch atual ({branch_wi}, branch '{branch}'): corrija o flow nesta tarefa antes do merge")
     try:
         exp = datetime.date.fromisoformat(expira)
     except ValueError:
