@@ -32,6 +32,10 @@
 #   - log por worker em .runs/suite-w<k>.log; resumo consolidado lê os grupos-*.tsv de
 #     cada worker e o total de falhas (exit) soma as falhas de todos.
 #
+# Falhas conhecidas (quarentena): flows listados em flows/known-failures.tsv (flow,
+# motivo, WORKS-id, expira YYYY-MM-DD; entrada vencida não vale) que falharem saem
+# como KNOWN no resumo, separados das NOVA. O exit conta só as NOVA.
+#
 # Grupos disponíveis: base, A, B, C, D, E, F, G, cnpj, ocom, smoke
 # `smoke` fica fora do default (SELECTED abaixo) de propósito: são flows já cobertos
 # pelos lotes A/C/F/cnpj e rodá-lo junto duplicaria cada um deles.
@@ -214,6 +218,77 @@ fi
 
 TOTAL_FAILS=0
 
+# Nome do grupos-<nome>.tsv gravado por run-flows.sh para cada grupo da suíte.
+group_tsv_names() {
+  local g
+  case "$1" in
+    base) echo base ;;
+    A|a) echo lote_a ;;
+    B|b) echo lote_b ;;
+    C|c) echo lote_c ;;
+    D|d) echo lote_d ;;
+    E|e) echo lote_e ;;
+    F|f) echo lote_f ;;
+    cnpj|CNPJ) echo cnpj ;;
+    ocom|OCOM) echo ocom ;;
+    smoke)
+      for g in "${SMOKE_BATCHES[@]}"; do g="${g#*:}"; echo "smoke_${g%.yaml}"; done ;;
+  esac
+}
+
+# --- Falhas conhecidas (flows/known-failures.tsv) ---------------------------------
+KNOWN_FILE="$E2E_ROOT/flows/known-failures.tsv"
+TODAY="$(date +%F)"
+KNOWN_FLOWS=()
+if [[ -f "$KNOWN_FILE" ]]; then
+  # Só entradas não vencidas (expira >= hoje); nome sem diretório nem .yaml.
+  mapfile -t KNOWN_FLOWS < <(awk -F'\t' -v today="$TODAY" 'NR > 1 && $1 != "" && $1 !~ /^#/ && $4 >= today { f = $1; sub(/^.*\//, "", f); sub(/\.yaml$/, "", f); print f }' "$KNOWN_FILE")
+fi
+is_known() {
+  local f
+  for f in "${KNOWN_FLOWS[@]}"; do [[ "$f" == "$1" ]] && return 0; done
+  return 1
+}
+
+# Classifica as falhas do grupo <g> (rc=<rc>) lendo os grupos-*.tsv em <dir>.
+# Imprime "<novas> <conhecidas>". Grupo que falhou sem flow marcado (seed, cenário,
+# crash, G) conta o rc inteiro como NOVA. Com <out>, anexa "g flow status classe dur".
+classify_group() {
+  local g="$1" rc="$2" dir="$3" out="${4:-}" nf=0 nk=0 bad=0 name tsv flow status dur cls
+  while read -r name; do
+    [[ -n "$name" ]] || continue
+    tsv="$dir/grupos-$name.tsv"
+    [[ -f "$tsv" ]] || continue
+    while IFS=$'\t' read -r flow status dur; do
+      [[ -n "$flow" ]] || continue
+      cls="OK"
+      if [[ "$status" != "VERDE" ]]; then
+        bad=$((bad + 1))
+        if is_known "$flow"; then cls="KNOWN"; nk=$((nk + 1)); else cls="NOVA"; nf=$((nf + 1)); fi
+      fi
+      [[ -n "$out" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$g" "$flow" "$status" "$cls" "$dur" >>"$out"
+    done <"$tsv"
+  done < <(group_tsv_names "$g")
+  if (( rc != 0 && bad == 0 )); then nf=$rc; fi
+  echo "$nf $nk"
+}
+
+# Lista os flows NOVA/KNOWN de um arquivo "g flow status classe dur" (prefixo opcional).
+print_flow_classes() {
+  local file="$1" cls
+  for cls in NOVA KNOWN; do
+    if awk -F'\t' -v c="$cls" '$4 == c { found = 1 } END { exit !found }' "$file" 2>/dev/null; then
+      echo "  flows $cls:"
+      awk -F'\t' -v c="$cls" '$4 == c { printf "    - %s/%s (%s, %s)\n", $1, $2, $3, $5 }' "$file"
+    fi
+  done
+}
+
+STAMP=$(date +%Y%m%d-%H%M%S)
+SUITE_RUNS_DIR="$(bash -c 'source "$1" >/dev/null; printf "%s" "$RUNS_DIR"' _ "$E2E_ROOT/scripts/lib.sh")"
+KNOWN_TOTAL=0
+RED_GROUPS=()
+
 run_fault() {
   local name="$1" mode="$2" scen="$3" flow="$4" prepare="${5:-reset}"
   echo "### FAULT $name — proxy=$mode — cenário=$scen — banco=$prepare"
@@ -270,48 +345,37 @@ run_group() {
 }
 
 run_sequential() {
-  local g rc
+  local g rc nf nk result_file flows_file
+  # Filho do orquestrador paralelo grava onde ele pediu; execução avulsa grava a sua.
+  result_file="${E2E_SUITE_RESULT_FILE:-$SUITE_RUNS_DIR/suite-result-$STAMP.tsv}"
+  flows_file="$SUITE_RUNS_DIR/suite-flows-$STAMP.tsv"
+  [[ -n "${E2E_SUITE_RESULT_FILE:-}" ]] || : >"$result_file"
+  : >"$flows_file"
   for g in "${SELECTED[@]}"; do
     run_group "$g"
     rc=$?
-    if [[ $rc -ne 0 ]]; then
-      TOTAL_FAILS=$((TOTAL_FAILS + rc))
-    fi
-    # Resultado por grupo para o orquestrador paralelo (--jobs N) consolidar sem
-    # depender do exit code (limitado a 0..255).
-    if [[ -n "${E2E_SUITE_RESULT_FILE:-}" ]]; then
-      printf '%s\t%s\n' "$g" "$rc" >>"$E2E_SUITE_RESULT_FILE"
-    fi
+    read -r nf nk < <(classify_group "$g" "$rc" "$SUITE_RUNS_DIR" "$flows_file")
+    TOTAL_FAILS=$((TOTAL_FAILS + nf))
+    KNOWN_TOTAL=$((KNOWN_TOTAL + nk))
+    (( nf > 0 )) && RED_GROUPS+=("$g")
+    # Resultado por grupo (grupo, rc, NOVA, KNOWN) para o orquestrador paralelo e o
+    # resumo, sem depender do exit code (limitado a 0..255).
+    printf '%s\t%s\t%s\t%s\n' "$g" "$rc" "$nf" "$nk" >>"$result_file"
   done
+  SEQ_RESULT_FILE="$result_file"
+  SEQ_FLOWS_FILE="$flows_file"
 }
 
 if [[ "$JOBS" -eq 1 ]]; then
   run_sequential
-  echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) falhas=$TOTAL_FAILS ==="
+  print_flow_classes "$SEQ_FLOWS_FILE"
+  echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) falhas=$TOTAL_FAILS (NOVA) known=$KNOWN_TOTAL ==="
   exit "$TOTAL_FAILS"
 fi
 
 # ---------------------------------------------------------------------------
 # Modo paralelo (--jobs N >= 2)
 # ---------------------------------------------------------------------------
-
-# Nome do grupos-<nome>.tsv gravado por run-flows.sh para cada grupo da suíte.
-group_tsv_names() {
-  local g
-  case "$1" in
-    base) echo base ;;
-    A|a) echo lote_a ;;
-    B|b) echo lote_b ;;
-    C|c) echo lote_c ;;
-    D|d) echo lote_d ;;
-    E|e) echo lote_e ;;
-    F|f) echo lote_f ;;
-    cnpj|CNPJ) echo cnpj ;;
-    ocom|OCOM) echo ocom ;;
-    smoke)
-      for g in "${SMOKE_BATCHES[@]}"; do g="${g#*:}"; echo "smoke_${g%.yaml}"; done ;;
-  esac
-}
 
 # Peso estimado (tempo relativo medido na suíte); ordem decrescente:
 # A, F, D, B, E, cnpj, C, base (smoke por último).
@@ -369,7 +433,6 @@ done
 NEED=${#ACTIVE[@]}
 
 SUITE_START=$(date +%s)
-STAMP=$(date +%Y%m%d-%H%M%S)
 MAIN_RUNS="$E2E_ROOT/.runs"
 mkdir -p "$MAIN_RUNS"
 
@@ -462,29 +525,43 @@ for k in "${ACTIVE[@]}"; do
 done
 PIDS=()
 
-# Soma as falhas por grupo gravadas por cada worker; se o worker não gravou nada
-# (crash antes do 1º grupo), usa o exit code dele (mínimo 1 se ≠ 0).
+# Soma as falhas NOVA por grupo gravadas por cada worker; grupo não reportado
+# (crash) conta 1 falha NOVA e entra no re-run. O consolidado -all (grupo, rc, NOVA,
+# KNOWN) inclui G.
+ALL_RESULT="$MAIN_RUNS/suite-result-$STAMP-all.tsv"
+: >"$ALL_RESULT"
 FAILED_GROUPS=()
+declare -A WKNOWN=()
 for k in "${ACTIVE[@]}"; do
   wf=0
-  seen=0
-  while IFS=$'\t' read -r g rc; do
+  wk=0
+  declare -A SEEN=()
+  while IFS=$'\t' read -r g rc nf nk; do
     [[ -n "$g" ]] || continue
-    seen=$((seen + 1))
-    if [[ "$rc" -ne 0 ]]; then
-      wf=$((wf + rc))
-      FAILED_GROUPS+=("w$k:$g(rc=$rc)")
+    SEEN[$g]=1
+    nf="${nf:-$rc}"; nk="${nk:-0}"
+    printf '%s\t%s\t%s\t%s\n' "$g" "$rc" "$nf" "$nk" >>"$ALL_RESULT"
+    wk=$((wk + nk))
+    if (( nf > 0 )); then
+      wf=$((wf + nf))
+      FAILED_GROUPS+=("w$k:$g(nova=$nf)")
+      RED_GROUPS+=("$g")
     fi
   done <"${RESULT_FILE[$k]}"
-  expected=$(wc -w <<<"${W[k]}")
-  if (( seen < expected )); then
-    missing=$(( expected - seen ))
-    echo "[suite] AVISO w$k: só $seen/$expected grupo(s) reportados (exit=${WRC[$k]}); contando $missing falha(s). Veja ${LOG_FILE[$k]}." >&2
-    wf=$((wf + missing))
-    FAILED_GROUPS+=("w$k:incompleto")
-  fi
+  for g in ${W[k]}; do
+    if [[ -z "${SEEN[$g]:-}" ]]; then
+      echo "[suite] AVISO w$k: grupo $g não reportado (exit=${WRC[$k]}); contando 1 falha NOVA. Veja ${LOG_FILE[$k]}." >&2
+      printf '%s\t%s\t%s\t%s\n' "$g" 1 1 0 >>"$ALL_RESULT"
+      wf=$((wf + 1))
+      FAILED_GROUPS+=("w$k:$g(incompleto)")
+      RED_GROUPS+=("$g")
+    fi
+  done
+  unset SEEN
   WFAILS[$k]=$wf
+  WKNOWN[$k]=$wk
   TOTAL_FAILS=$((TOTAL_FAILS + wf))
+  KNOWN_TOTAL=$((KNOWN_TOTAL + wk))
 done
 
 # G: faults do proxy, isolado no Worker 1 depois que todos os workers terminaram.
@@ -496,17 +573,20 @@ if [[ $RUN_G -eq 1 ]]; then
     run_group G
   )
   G_FAILS=$?
+  printf '%s\t%s\t%s\t%s\n' G "$G_FAILS" "$G_FAILS" 0 >>"$ALL_RESULT"
   if [[ $G_FAILS -ne 0 ]]; then
     TOTAL_FAILS=$((TOTAL_FAILS + G_FAILS))
-    FAILED_GROUPS+=("w1:G(rc=$G_FAILS)")
+    FAILED_GROUPS+=("w1:G(nova=$G_FAILS)")
+    RED_GROUPS+=(G)
   fi
 fi
 
 # Consolidação: lê os grupos-*.tsv de cada worker (só os gravados nesta execução) num
-# TSV único worker/grupo/flow/status/duração.
+# TSV único worker/grupo/flow/status/duração/classe (OK, NOVA ou KNOWN).
 CONSOLIDATED="$MAIN_RUNS/suite-jobs-$STAMP.tsv"
+FLOW_CLASSES="$MAIN_RUNS/suite-flows-$STAMP-all.tsv"
 : >"$CONSOLIDATED"
-FAILED_FLOWS=()
+: >"$FLOW_CLASSES"
 for k in "${ACTIVE[@]}"; do
   for g in ${W[k]}; do
     while read -r tsv_name; do
@@ -515,8 +595,12 @@ for k in "${ACTIVE[@]}"; do
       (( $(stat -c %Y "$tsv") >= SUITE_START )) || continue
       while IFS=$'\t' read -r flow status dur; do
         [[ -n "$flow" ]] || continue
-        printf 'w%s\t%s\t%s\t%s\t%s\n' "$k" "$g" "$flow" "$status" "$dur" >>"$CONSOLIDATED"
-        [[ "$status" == "VERDE" ]] || FAILED_FLOWS+=("w$k/$g/$flow ($status, $dur)")
+        cls="OK"
+        if [[ "$status" != "VERDE" ]]; then
+          if is_known "$flow"; then cls="KNOWN"; else cls="NOVA"; fi
+        fi
+        printf 'w%s\t%s\t%s\t%s\t%s\t%s\n' "$k" "$g" "$flow" "$status" "$dur" "$cls" >>"$CONSOLIDATED"
+        printf 'w%s/%s\t%s\t%s\t%s\t%s\n' "$k" "$g" "$flow" "$status" "$cls" "$dur" >>"$FLOW_CLASSES"
       done <"$tsv"
     done < <(group_tsv_names "$g")
   done
@@ -526,17 +610,14 @@ WALL=$(( $(date +%s) - SUITE_START ))
 echo
 echo "=== RESUMO SUÍTE PARALELA (jobs=$JOBS) ==="
 for k in "${ACTIVE[@]}"; do
-  printf '  w%s: grupos=(%s) falhas=%s exit=%s wall=%ss log=%s\n' \
-    "$k" "${W[k]}" "${WFAILS[$k]}" "${WRC[$k]}" "${WWALL[$k]}" "${LOG_FILE[$k]#"$E2E_ROOT"/}"
+  printf '  w%s: grupos=(%s) nova=%s known=%s exit=%s wall=%ss log=%s\n' \
+    "$k" "${W[k]}" "${WFAILS[$k]}" "${WKNOWN[$k]}" "${WRC[$k]}" "${WWALL[$k]}" "${LOG_FILE[$k]#"$E2E_ROOT"/}"
 done
 [[ $RUN_G -eq 1 ]] && echo "  w1: grupos=(G) falhas=$G_FAILS (isolado, ao final)"
 echo "  flows consolidados: $(wc -l <"$CONSOLIDATED") em ${CONSOLIDATED#"$E2E_ROOT"/}"
-if (( ${#FAILED_FLOWS[@]} > 0 )); then
-  echo "  flows com falha:"
-  printf '    - %s\n' "${FAILED_FLOWS[@]}"
-fi
+print_flow_classes "$FLOW_CLASSES"
 if (( ${#FAILED_GROUPS[@]} > 0 )); then
-  echo "  grupos com falha: ${FAILED_GROUPS[*]}"
+  echo "  grupos com falha NOVA: ${FAILED_GROUPS[*]}"
 fi
-echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) jobs=$JOBS falhas=$TOTAL_FAILS wall=${WALL}s ==="
+echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) jobs=$JOBS falhas=$TOTAL_FAILS (NOVA) known=$KNOWN_TOTAL wall=${WALL}s ==="
 exit "$TOTAL_FAILS"

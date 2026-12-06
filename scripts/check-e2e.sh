@@ -70,6 +70,56 @@ if errors:
 print(f"OK: {len(files)} YAML flows valid")
 PY
 
+echo "4b) Checking flows/known-failures.tsv (header, WORKS-id, expira, flow existente)..."
+python3 - "$E2E_ROOT/flows" <<'PY' || fail=1
+import datetime, os, re, sys
+
+flows_dir = sys.argv[1]
+path = os.path.join(flows_dir, "known-failures.tsv")
+if not os.path.exists(path):
+    print("FAIL: flows/known-failures.tsv ausente (mantenha ao menos o cabeçalho)")
+    sys.exit(1)
+header = ["flow", "motivo", "WORKS-id", "expira"]
+today = datetime.date.today()
+errors = 0
+with open(path, encoding="utf-8") as fh:
+    lines = fh.read().splitlines()
+if not lines or lines[0].split("\t") != header:
+    print("FAIL: known-failures.tsv: cabeçalho deve ser " + "\\t".join(header))
+    sys.exit(1)
+for n, line in enumerate(lines[1:], start=2):
+    if not line.strip() or line.startswith("#"):
+        continue
+    cols = line.split("\t")
+    if len(cols) != 4:
+        print(f"FAIL: known-failures.tsv:{n}: esperadas 4 colunas separadas por TAB, achei {len(cols)}")
+        errors += 1
+        continue
+    flow, motivo, works, expira = (c.strip() for c in cols)
+    name = flow if flow.endswith(".yaml") else flow + ".yaml"
+    if not os.path.isfile(os.path.join(flows_dir, name)):
+        print(f"FAIL: known-failures.tsv:{n}: flow inexistente '{flow}' (caminho relativo a flows/)")
+        errors += 1
+    if not motivo:
+        print(f"FAIL: known-failures.tsv:{n}: motivo vazio")
+        errors += 1
+    if not re.fullmatch(r"WORKS-\d+", works):
+        print(f"FAIL: known-failures.tsv:{n}: WORKS-id ausente/inválido '{works}' (ex.: WORKS-58)")
+        errors += 1
+    try:
+        exp = datetime.date.fromisoformat(expira)
+    except ValueError:
+        print(f"FAIL: known-failures.tsv:{n}: expira inválida '{expira}' (YYYY-MM-DD)")
+        errors += 1
+        continue
+    if exp < today:
+        print(f"FAIL: known-failures.tsv:{n}: entrada vencida em {expira} ('{flow}'): corrija o flow ou renove com motivo")
+        errors += 1
+if errors:
+    sys.exit(1)
+print(f"OK: known-failures.tsv ({len([l for l in lines[1:] if l.strip() and not l.startswith('#')])} entrada(s))")
+PY
+
 if (( fail != 0 )); then
   echo "check-e2e.sh FAILED"
   exit 1
