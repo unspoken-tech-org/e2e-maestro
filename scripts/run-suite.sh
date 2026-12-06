@@ -148,6 +148,104 @@ SMOKE_BATCHES=(
   "w2f2_cnpj.sh:f25_customer_cnpj.yaml"
 )
 
+# Nome do grupos-<nome>.tsv gravado por run-flows.sh para cada grupo da suíte.
+group_tsv_names() {
+  local g
+  case "$1" in
+    base) echo base ;;
+    A|a) echo lote_a ;;
+    B|b) echo lote_b ;;
+    C|c) echo lote_c ;;
+    D|d) echo lote_d ;;
+    E|e) echo lote_e ;;
+    F|f) echo lote_f ;;
+    cnpj|CNPJ) echo cnpj ;;
+    ocom|OCOM) echo ocom ;;
+    smoke)
+      for g in "${SMOKE_BATCHES[@]}"; do g="${g#*:}"; echo "smoke_${g%.yaml}"; done ;;
+  esac
+}
+
+# --- Falhas conhecidas (flows/known-failures.tsv) ---------------------------------
+KNOWN_FILE="${E2E_KNOWN_FAILURES_FILE:-$E2E_ROOT/flows/known-failures.tsv}"
+TODAY="$(date +%F)"
+KNOWN_FLOWS=()
+if [[ -f "$KNOWN_FILE" ]]; then
+  # Só entradas não vencidas (expira >= hoje); nome sem diretório nem .yaml.
+  # flow e expira com trim (como o check-e2e.sh).
+  mapfile -t KNOWN_FLOWS < <(awk -F'\t' -v today="$TODAY" 'NR > 1 { gsub(/^[ \t]+|[ \t]+$/, "", $1); gsub(/^[ \t]+|[ \t]+$/, "", $4) } NR > 1 && $1 != "" && $1 !~ /^#/ && $4 >= today { f = $1; sub(/^.*\//, "", f); sub(/\.yaml$/, "", f); print f }' "$KNOWN_FILE")
+fi
+is_known() {
+  local f
+  for f in "${KNOWN_FLOWS[@]}"; do [[ "$f" == "$1" ]] && return 0; done
+  return 1
+}
+
+# Classifica as falhas do grupo <g> (rc=<rc>) lendo os grupos-*.tsv em <dir>.
+# Imprime "<novas> <conhecidas>". run-flows.sh grava linha VERMELHO também para
+# SEED_FAIL/SCENARIO_FAIL/FLOW_NOT_FOUND/MAESTRO_FAIL, que nunca são KNOWN. Sem
+# nenhuma linha marcada (crash, G sem TSV): rc>=90 (seed/cenário) conta 1 NOVA, senão
+# o rc. rc<90 maior que as linhas marcadas soma o excedente como NOVA. Com <out>,
+# anexa "g flow status classe dur" (classe OK, NOVA, KNOWN ou OK_KNOWN = flow em
+# quarentena que passou).
+classify_group() {
+  local g="$1" rc="$2" dir="$3" out="${4:-}" nf=0 nk=0 bad=0 name tsv flow status dur cls
+  while read -r name; do
+    [[ -n "$name" ]] || continue
+    tsv="$dir/grupos-$name.tsv"
+    [[ -f "$tsv" ]] || continue
+    while IFS=$'\t' read -r flow status dur; do
+      [[ -n "$flow" ]] || continue
+      cls="OK"
+      if [[ "$status" != "VERDE" ]]; then
+        bad=$((bad + 1))
+        if is_known "$flow"; then cls="KNOWN"; nk=$((nk + 1)); else cls="NOVA"; nf=$((nf + 1)); fi
+      elif is_known "$flow"; then
+        cls="OK_KNOWN"
+        echo "[quarentena] $flow passou: remova de known-failures.tsv" >&2
+      fi
+      [[ -n "$out" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$g" "$flow" "$status" "$cls" "$dur" >>"$out"
+    done <"$tsv"
+  done < <(group_tsv_names "$g")
+  if (( rc != 0 && bad == 0 )); then
+    nf=$(( rc >= 90 ? 1 : rc ))
+  elif (( rc > bad && rc < 90 )); then
+    nf=$(( nf + rc - bad ))
+  fi
+  echo "$nf $nk"
+}
+
+# Comando pronto para re-rodar só os grupos com falha NOVA.
+print_rerun() {
+  local file="$1" jobs_arg=""
+  (( JOBS > 1 )) && jobs_arg=" --jobs $JOBS"
+  echo "  re-rodar só os vermelhos:"
+  echo "    bash $E2E_ROOT/scripts/run-suite.sh$jobs_arg${REF_ARGS[*]:+ ${REF_ARGS[*]}} --rerun-failed $file"
+}
+
+# Lista os flows NOVA/KNOWN de um arquivo "g flow status classe dur" (prefixo opcional).
+print_flow_classes() {
+  local file="$1" cls
+  for cls in NOVA KNOWN; do
+    if awk -F'\t' -v c="$cls" '$4 == c { found = 1 } END { exit !found }' "$file" 2>/dev/null; then
+      echo "  flows $cls:"
+      awk -F'\t' -v c="$cls" '$4 == c { printf "    - %s/%s (%s, %s)\n", $1, $2, $3, $5 }' "$file"
+    fi
+  done
+  awk -F'\t' '$4 == "OK_KNOWN" { printf "  [quarentena] %s passou: remova de known-failures.tsv\n", $2 }' "$file" 2>/dev/null
+}
+
+# Exit limitado a 0..255 (o total de NOVA pode passar disso).
+suite_exit() { exit $(( TOTAL_FAILS > 255 ? 255 : TOTAL_FAILS )); }
+
+
+# `RUN_SUITE_SOURCE_ONLY=1 source run-suite.sh` carrega só as funções acima (teste
+# scripts/test-classify.sh), sem parsear argumentos nem rodar nada.
+if [[ "${RUN_SUITE_SOURCE_ONLY:-0}" == "1" ]]; then
+  # shellcheck disable=SC2317 # exit só quando executado em vez de sourced
+  return 0 2>/dev/null || exit 0
+fi
+
 if [[ "${1:-}" == "--list" ]]; then
   echo "Grupos: base A B C D E F G cnpj ocom smoke"
   echo "smoke: ${SMOKE_BATCHES[*]}"
@@ -241,80 +339,6 @@ fi
 
 TOTAL_FAILS=0
 
-# Nome do grupos-<nome>.tsv gravado por run-flows.sh para cada grupo da suíte.
-group_tsv_names() {
-  local g
-  case "$1" in
-    base) echo base ;;
-    A|a) echo lote_a ;;
-    B|b) echo lote_b ;;
-    C|c) echo lote_c ;;
-    D|d) echo lote_d ;;
-    E|e) echo lote_e ;;
-    F|f) echo lote_f ;;
-    cnpj|CNPJ) echo cnpj ;;
-    ocom|OCOM) echo ocom ;;
-    smoke)
-      for g in "${SMOKE_BATCHES[@]}"; do g="${g#*:}"; echo "smoke_${g%.yaml}"; done ;;
-  esac
-}
-
-# --- Falhas conhecidas (flows/known-failures.tsv) ---------------------------------
-KNOWN_FILE="$E2E_ROOT/flows/known-failures.tsv"
-TODAY="$(date +%F)"
-KNOWN_FLOWS=()
-if [[ -f "$KNOWN_FILE" ]]; then
-  # Só entradas não vencidas (expira >= hoje); nome sem diretório nem .yaml.
-  mapfile -t KNOWN_FLOWS < <(awk -F'\t' -v today="$TODAY" 'NR > 1 && $1 != "" && $1 !~ /^#/ && $4 >= today { f = $1; sub(/^.*\//, "", f); sub(/\.yaml$/, "", f); print f }' "$KNOWN_FILE")
-fi
-is_known() {
-  local f
-  for f in "${KNOWN_FLOWS[@]}"; do [[ "$f" == "$1" ]] && return 0; done
-  return 1
-}
-
-# Classifica as falhas do grupo <g> (rc=<rc>) lendo os grupos-*.tsv em <dir>.
-# Imprime "<novas> <conhecidas>". Grupo que falhou sem flow marcado (seed, cenário,
-# crash, G) conta o rc inteiro como NOVA. Com <out>, anexa "g flow status classe dur".
-classify_group() {
-  local g="$1" rc="$2" dir="$3" out="${4:-}" nf=0 nk=0 bad=0 name tsv flow status dur cls
-  while read -r name; do
-    [[ -n "$name" ]] || continue
-    tsv="$dir/grupos-$name.tsv"
-    [[ -f "$tsv" ]] || continue
-    while IFS=$'\t' read -r flow status dur; do
-      [[ -n "$flow" ]] || continue
-      cls="OK"
-      if [[ "$status" != "VERDE" ]]; then
-        bad=$((bad + 1))
-        if is_known "$flow"; then cls="KNOWN"; nk=$((nk + 1)); else cls="NOVA"; nf=$((nf + 1)); fi
-      fi
-      [[ -n "$out" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$g" "$flow" "$status" "$cls" "$dur" >>"$out"
-    done <"$tsv"
-  done < <(group_tsv_names "$g")
-  if (( rc != 0 && bad == 0 )); then nf=$rc; fi
-  echo "$nf $nk"
-}
-
-# Comando pronto para re-rodar só os grupos com falha NOVA.
-print_rerun() {
-  local file="$1" jobs_arg=""
-  (( JOBS > 1 )) && jobs_arg=" --jobs $JOBS"
-  echo "  re-rodar só os vermelhos:"
-  echo "    bash $E2E_ROOT/scripts/run-suite.sh$jobs_arg${REF_ARGS[*]:+ ${REF_ARGS[*]}} --rerun-failed $file"
-}
-
-# Lista os flows NOVA/KNOWN de um arquivo "g flow status classe dur" (prefixo opcional).
-print_flow_classes() {
-  local file="$1" cls
-  for cls in NOVA KNOWN; do
-    if awk -F'\t' -v c="$cls" '$4 == c { found = 1 } END { exit !found }' "$file" 2>/dev/null; then
-      echo "  flows $cls:"
-      awk -F'\t' -v c="$cls" '$4 == c { printf "    - %s/%s (%s, %s)\n", $1, $2, $3, $5 }' "$file"
-    fi
-  done
-}
-
 STAMP=$(date +%Y%m%d-%H%M%S)
 SUITE_RUNS_DIR="$(bash -c 'source "$1" >/dev/null; printf "%s" "$RUNS_DIR"' _ "$E2E_ROOT/scripts/lib.sh")"
 KNOWN_TOTAL=0
@@ -404,7 +428,7 @@ if [[ "$JOBS" -eq 1 ]]; then
     print_rerun "$SEQ_RESULT_FILE"
   fi
   echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) falhas=$TOTAL_FAILS (NOVA) known=$KNOWN_TOTAL ==="
-  exit "$TOTAL_FAILS"
+  suite_exit
 fi
 
 # ---------------------------------------------------------------------------
@@ -654,6 +678,8 @@ for k in "${ACTIVE[@]}"; do
         cls="OK"
         if [[ "$status" != "VERDE" ]]; then
           if is_known "$flow"; then cls="KNOWN"; else cls="NOVA"; fi
+        elif is_known "$flow"; then
+          cls="OK_KNOWN"
         fi
         printf 'w%s\t%s\t%s\t%s\t%s\t%s\n' "$k" "$g" "$flow" "$status" "$dur" "$cls" >>"$CONSOLIDATED"
         printf 'w%s/%s\t%s\t%s\t%s\t%s\n' "$k" "$g" "$flow" "$status" "$cls" "$dur" >>"$FLOW_CLASSES"
@@ -679,4 +705,4 @@ if (( ${#RED_GROUPS[@]} > 0 )); then
   print_rerun "$ALL_RESULT"
 fi
 echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) jobs=$JOBS falhas=$TOTAL_FAILS (NOVA) known=$KNOWN_TOTAL wall=${WALL}s ==="
-exit "$TOTAL_FAILS"
+suite_exit
