@@ -395,7 +395,14 @@ run_group() {
         return 92
       fi
       bash "$E2E_ROOT/scripts/run-flows.sh" ocom works17_operacao_comercial.sh "${OCOM_FLOWS[@]}" || o_rc=$?
-      bash "$E2E_ROOT/scripts/waha-group.sh" down || echo "[suite] AVISO: waha-group.sh down falhou; confira a API :${E2E_API_PORT:-?} e o Fake WAHA." >&2
+      if ! bash "$E2E_ROOT/scripts/waha-group.sh" down; then
+        # API possivelmente ainda com WAHA (ou fora do ar): os grupos seguintes dariam
+        # NOVA falso. Marca o ocom vermelho e o run_sequential para por aqui.
+        echo "[suite] ERRO: waha-group.sh down falhou; confira a API :${E2E_API_PORT:-?} e o Fake WAHA (rode down de novo). Grupos restantes deste worker pulados." >&2
+        printf 'WAHA_TEARDOWN_FAIL\tVERMELHO\t-\n' >>"$SUITE_RUNS_DIR/grupos-ocom.tsv"
+        WAHA_TEARDOWN_FAILED=1
+        o_rc=$((o_rc + 1))
+      fi
       WAHA_GROUP_ACTIVE=0
       return "$o_rc"
       ;;
@@ -442,6 +449,7 @@ run_sequential() {
     # Resultado por grupo (grupo, rc, NOVA, KNOWN) para o orquestrador paralelo e o
     # --rerun-failed, sem depender do exit code (limitado a 0..255).
     printf '%s\t%s\t%s\t%s\n' "$g" "$rc" "$nf" "$nk" >>"$result_file"
+    (( WAHA_TEARDOWN_FAILED == 1 )) && break
   done
   SEQ_RESULT_FILE="$result_file"
   SEQ_FLOWS_FILE="$flows_file"
@@ -449,6 +457,7 @@ run_sequential() {
 
 # Desfaz o waha-group.sh up de um ocom interrompido no meio (este processo, --jobs 1).
 WAHA_GROUP_ACTIVE=0
+WAHA_TEARDOWN_FAILED=0
 # shellcheck disable=SC2329 # chamada pelo trap EXIT
 waha_group_cleanup() {
   (( WAHA_GROUP_ACTIVE == 1 )) || return 0

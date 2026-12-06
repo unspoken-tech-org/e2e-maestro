@@ -155,7 +155,8 @@ wait_port_free() {
 
 # --- Ref da API / do front (api-start.sh --ref, web-start.sh --ref) ---------------
 # api-start.sh/web-start.sh --ref gravam "$RUNS_DIR/<api|web>.worktree" (linha 1: repo
-# base, linha 2: worktree detached). É a fonte da verdade sobre a ref em que o
+# base, linha 2: worktree detached, linha 3: SHA; a origem completa da API para religar
+# fica em $RUNS_DIR/api.source). É a fonte da verdade sobre a ref em que o
 # componente desta stack roda; api-stop.sh/web-stop.sh apagam o arquivo e o worktree.
 
 # Repo base do componente (api -> API_DIR, web -> FRONT_DIR).

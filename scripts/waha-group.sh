@@ -39,6 +39,7 @@ waha_up() { curl -fsS --max-time 2 "$MOCK/health" >/dev/null 2>&1; }
 state_has() { [[ -f "$STATE" ]] && grep -q "^$1\(	\|\$\)" "$STATE"; }
 state_get() { awk -F'\t' -v k="$1" '$1 == k { sub(/^[^\t]*\t/, ""); print; exit }' "$STATE"; }
 state_add() { state_has "$1" || printf '%s\n' "$*" | tr ' ' '\t' >>"$STATE"; }
+state_del() { [[ -f "$STATE" ]] || return 0; { grep -v "^$1\(	\|\$\)" "$STATE" || true; } >"$STATE.tmp"; mv "$STATE.tmp" "$STATE"; }
 is_main_runs() { [[ "$(cd "$RUNS_DIR" && pwd -P)" == "$(cd "$E2E_ROOT/.runs" 2>/dev/null && pwd -P)" ]]; }
 watch_alive() {
   local f="$E2E_ROOT/.runs/stack-watch.pid"
@@ -89,6 +90,13 @@ restart_api() { # <com_waha 0|1> <modo> <repo> <dir> <sha>
   curl -fsS --max-time 5 "http://127.0.0.1:$E2E_API_PORT/actuator/health" >/dev/null || return 1
   got="$(sed -n '4p' "$SOURCE_FILE" 2>/dev/null || true)"
   [[ "$got" == "$sha" ]] || { echo "[waha-group] ERRO: API religada em '${got:0:12}', esperado ${sha:0:12}." >&2; return 1; }
+  # O health pode ser de uma API antiga que o api-stop não derrubou (api-start recusa e
+  # o grep acima mascara): exige o marcador coerente com o modo pedido.
+  got="$(cat "$MARKER" 2>/dev/null || true)"
+  if [[ "$with" == 1 && "$got" != "waha $WAHA_URL" ]] || [[ "$with" == 0 && -n "$got" ]]; then
+    echo "[waha-group] ERRO: API :$E2E_API_PORT com marcador '${got:-noop}' após religar (esperado $([[ "$with" == 1 ]] && echo "waha $WAHA_URL" || echo noop))." >&2
+    return 1
+  fi
   echo "[waha-group] API :$E2E_API_PORT de pé em ${sha:0:12} ($kind $dir)."
 }
 
@@ -122,7 +130,14 @@ do_up() {
     state_add watch_paused
     bash "$E2E_ROOT/scripts/stack-watch.sh" stop >/dev/null
   fi
-  # Primeiro registro vence: é a origem sem WAHA para a qual o down volta.
+  # Primeiro registro vence (é a origem sem WAHA para a qual o down volta), salvo se a
+  # API está hoje sem WAHA em outra origem: alguém a trocou depois de um down que falhou,
+  # e o registro velho religaria código antigo.
+  if state_has api_restarted && [[ -z "$(cat "$MARKER" 2>/dev/null)" ]] \
+    && [[ "$(state_get api_restarted | tr '\t' ' ')" != "$src" ]]; then
+    echo "[waha-group] registro api_restarted antigo descartado; API atual: ${src##* }." >&2
+    state_del api_restarted
+  fi
   # shellcheck disable=SC2086
   state_add api_restarted $src
   echo "[waha-group] religando a API :$E2E_API_PORT com WAHA $WAHA_URL (${src##* })..."
@@ -188,10 +203,10 @@ case "$cmd" in
   _up|_down) "do_${cmd#_}" ;;
   status)
     echo "api.whatsapp: $(cat "$MARKER" 2>/dev/null || echo '(noop)')"
-    echo "api.source: $(tr '\n' ' ' <"$SOURCE_FILE" 2>/dev/null || echo '(ausente)')"
+    echo "api.source: $({ tr '\n' ' ' <"$SOURCE_FILE"; } 2>/dev/null || echo '(ausente)')"
     if waha_up; then echo "Fake WAHA: no ar em $WAHA_URL"; else echo "Fake WAHA: fora do ar ($WAHA_URL)"; fi
     if [[ -s "$STATE" ]]; then echo "estado do up:"; cat "$STATE"; fi
     exit 0
     ;;
-  *) sed -n '2,28p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
