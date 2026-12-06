@@ -4,7 +4,6 @@
 # Pré-requisito: db-up, api-start, proxy-start e web-start já no ar.
 # Uso:
 #   bash e2e-maestro/scripts/run-suite.sh                    # roda base + A..G + cnpj + ocom (linha 4)
-#   bash e2e-maestro/scripts/run-suite.sh legacy             # telas legadas: só com front `main` (linhas 1–3/5)
 #   bash e2e-maestro/scripts/run-suite.sh base A F           # roda apenas os grupos escolhidos
 #   bash e2e-maestro/scripts/run-suite.sh smoke              # sanidade rápida (5 flows); fora do default
 #   bash e2e-maestro/scripts/run-suite.sh --list             # lista grupos disponíveis
@@ -22,7 +21,7 @@
 #   - log por worker em .runs/suite-w<k>.log; resumo consolidado lê os grupos-*.tsv de
 #     cada worker e o total de falhas (exit) soma as falhas de todos.
 #
-# Grupos disponíveis: base, legacy, A, B, C, D, E, F, G, cnpj, ocom, smoke
+# Grupos disponíveis: base, A, B, C, D, E, F, G, cnpj, ocom, smoke
 # `smoke` fica fora do default (SELECTED abaixo) de propósito: são flows já cobertos
 # pelos lotes A/C/F/cnpj e rodá-lo junto duplicaria cada um deles.
 # Os smokes onda2_* ficam fora do `base`: os lotes A–F cobrem o mesmo (U1–U5 do
@@ -36,12 +35,6 @@ BASE_FLOWS=(
   edge_customer_legacy_empty.yaml
   sad_customer_register_validation.yaml
   onda2_customer_notes.yaml
-)
-
-# Telas legadas por deep link (U6): só provam algo com o front da `main`.
-LEGACY_FLOWS=(
-  happy_device_details.yaml
-  regression_revision_entregue.yaml
 )
 
 LOTE_A_FLOWS=(
@@ -137,7 +130,7 @@ SMOKE_BATCHES=(
 )
 
 if [[ "${1:-}" == "--list" ]]; then
-  echo "Grupos: base legacy A B C D E F G cnpj ocom smoke"
+  echo "Grupos: base A B C D E F G cnpj ocom smoke"
   echo "smoke: ${SMOKE_BATCHES[*]}"
   exit 0
 fi
@@ -148,7 +141,7 @@ ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --list)
-      echo "Grupos: base legacy A B C D E F G cnpj ocom smoke"
+      echo "Grupos: base A B C D E F G cnpj ocom smoke"
       echo "smoke: ${SMOKE_BATCHES[*]}"
       exit 0
       ;;
@@ -198,7 +191,6 @@ run_group() {
   local g="$1"
   case "$g" in
     base) bash "$E2E_ROOT/scripts/run-flows.sh" base none "${BASE_FLOWS[@]}" ;;
-    legacy) bash "$E2E_ROOT/scripts/run-flows.sh" legacy none "${LEGACY_FLOWS[@]}" ;;
     A|a)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_a onda2_lote_a.sh "${LOTE_A_FLOWS[@]}" ;;
     B|b)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_b onda2_lote_b.sh "${LOTE_B_FLOWS[@]}" ;;
     C|c)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_c onda2_lote_c.sh "${LOTE_C_FLOWS[@]}" ;;
@@ -261,7 +253,6 @@ group_tsv_names() {
   local g
   case "$1" in
     base) echo base ;;
-    legacy) echo legacy ;;
     A|a) echo lote_a ;;
     B|b) echo lote_b ;;
     C|c) echo lote_c ;;
@@ -276,7 +267,7 @@ group_tsv_names() {
 }
 
 # Peso estimado (tempo relativo medido na suíte); ordem decrescente:
-# A, F, D, B, E, cnpj, C, base (legacy/smoke por último).
+# A, F, D, B, E, cnpj, C, base (smoke por último).
 group_weight() {
   case "$1" in
     A|a) echo 80 ;;

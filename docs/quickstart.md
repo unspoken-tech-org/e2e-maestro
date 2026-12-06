@@ -39,7 +39,7 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # bash e2e-maestro/scripts/run-flow.sh --viewport mobile e2e-maestro/flows/smoke_customers.yaml
 # E2E_VIEWPORT=1440x900 bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/
 # Lote numa única invocação do Maestro (amortiza JVM/browser; grava .runs/grupos-<grupo>.tsv):
-# bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml happy_device_details.yaml
+# bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml f24_new_order_from_delivered.yaml
 # Uso: run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>
 # Suíte completa por lotes (base + A..G + cnpj + ocom) ou grupos escolhidos:
 # bash e2e-maestro/scripts/run-suite.sh            # todos os grupos
