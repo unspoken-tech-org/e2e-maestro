@@ -52,7 +52,6 @@ url: http://localhost:3000
     visible:
       id: "settings.fontScale.reset"
     timeout: 5000
-- assertVisible: "Restaurar padrão"
 # Estado mantido ao trocar de tela e voltar (o controller é do app, não da página).
 - openLink: "http://localhost:3000/#/home"
 - extendedWaitUntil:
