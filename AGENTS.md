@@ -20,6 +20,7 @@ Run from the workspace root (`workshop-fe-be`):
 - **Proxy reset:** After changing proxy mode (`502`, `403html`, `403json`, `refresh400`), restore `bash e2e-maestro/scripts/proxy-mode.sh pass`.
 - **Context economy on failures:** Never read raw `.runs/proxy-trace.jsonl`, `maestro.log`, `commands.json`, full `.runs/api.log`, or `.runs/web.log` (only check `web.log` if `web-start.sh` failed to boot). Use `triage.sh` → `trace.sh` → `api-log.sh`.
 - **Suite failures:** Do not abort or auto-fix mid-suite. Finish all requested flows, run lean triage, and report each failure with its likely cause for user decision.
+- **WhatsApp:** Fake WAHA/real WAHA bind only `127.0.0.1:${E2E_WAHA_PORT:-3010}`; real WAHA always with a dev lock (`--whatsapp-redirect-to`/`--whatsapp-allowlist`).
 - **Security & Git:** Never use real QA/PRD keys or commit `.env`/`.runs/`. Follow [workshop-coord/GIT_AND_DEPLOY.md](../workshop-coord/GIT_AND_DEPLOY.md).
 
 ## Read On Demand
@@ -32,5 +33,5 @@ Run from the workspace root (`workshop-fe-be`):
 | manage seed data, Flyway branches, or prod tag ritual | [docs/data-strategy.md](docs/data-strategy.md) |
 | use Maestro CLI/MCP, Flutter Web `<input>`/`Semantics`, or debug flows | [docs/maestro-guide.md](docs/maestro-guide.md) |
 | optimize suite performance or intra-flow navigation | [docs/performance-plan.md](docs/performance-plan.md) |
-| run feature-branch stack, watchdog, or process management | `scripts/stack-up.sh`, `stack-down.sh`, `stack-procs.sh`, `stack-watch.sh` |
+| run feature-branch stack (`stack-up.sh`), watchdog, process management, or WhatsApp via Fake WAHA (`--waha mock`) / real WAHA | [docs/stack-waha.md](docs/stack-waha.md) |
 | commit | [workshop-coord/templates/commits.md](../workshop-coord/templates/commits.md) |

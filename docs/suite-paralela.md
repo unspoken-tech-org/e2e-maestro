@@ -10,6 +10,7 @@
 | CNPJ / Gênero | `cnpj` |
 | Lista de OS / Filtros / Busca / Dashboard | `F` |
 | Operações comerciais de OS (alertas, ciclo médio, WhatsApp, templates) | `ocom` |
+| Templates/notificações com WhatsApp desconectado (bloqueios) | `ocomoff` |
 | Legibilidade / tamanho da fonte em Configurações | `legib` |
 | Proxy / Falhas 502 | `G` |
 | Sanity check rápido (excluído da suíte padrão) | `smoke` |
@@ -19,18 +20,19 @@
 
 `run-suite.sh --jobs N` (N = 1..3; default 1 = sequencial, comportamento original) roda os grupos em até 3 stacks completas no mesmo host. O Worker 1 é a stack do quickstart; os demais compartilham só o container Postgres (`:5545`), cada um com database própria.
 
-| Worker | `E2E_RUNS_DIR` | `E2E_DB_NAME` | API | Proxy | Web | `E2E_STORAGE_NAMESPACE` |
-| --- | --- | --- | --- | --- | --- | --- |
-| w1 | `.runs` | `workshop_db` | 8085 | 8086 | 3000 | `e2e_maestro` |
-| w2 | `.runs/w2` | `workshop_db_w2` | 8095 | 8096 | 3002 | `e2e_maestro_w2` |
-| w3 | `.runs/w3` | `workshop_db_w3` | 8105 | 8106 | 3004 | `e2e_maestro_w3` |
+| Worker | `E2E_RUNS_DIR` | `E2E_DB_NAME` | API | Proxy | Web | Fake WAHA | `E2E_STORAGE_NAMESPACE` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| w1 | `.runs` | `workshop_db` | 8085 | 8086 | 3000 | 3010 | `e2e_maestro` |
+| w2 | `.runs/w2` | `workshop_db_w2` | 8095 | 8096 | 3002 | 3012 | `e2e_maestro_w2` |
+| w3 | `.runs/w3` | `workshop_db_w3` | 8105 | 8106 | 3004 | 3014 | `e2e_maestro_w3` |
 
-Fórmula para k ≥ 2: API `8085+(k-1)*10`, proxy `8086+(k-1)*10`, web `3000+(k-1)*2`. A tabela vive em um lugar só: `bash e2e-maestro/scripts/workers-up.sh --env <k>` imprime os `export` do worker.
+Fórmula para k ≥ 2: API `8085+(k-1)*10`, proxy `8086+(k-1)*10`, web `3000+(k-1)*2`, Fake WAHA (`E2E_WAHA_PORT`) `3010+(k-1)*2`. A tabela vive em um lugar só: `bash e2e-maestro/scripts/workers-up.sh --env <k>` imprime os `export` do worker.
 
 ```bash
 bash e2e-maestro/scripts/workers-up.sh 2          # checa w1 e sobe w2 (idempotente: reaproveita o que já está saudável)
 bash e2e-maestro/scripts/workers-up.sh --check 2  # exit 0 se o w2 está saudável
 bash e2e-maestro/scripts/run-suite.sh --jobs 2    # sobe o que faltar, roda, derruba o que subiu
+bash e2e-maestro/scripts/run-suite.sh --jobs 2 --ref origin/feature/x --front-ref origin/feature/x A F   # matriz inteira na ref da feature
 E2E_KEEP_WORKERS=1 bash e2e-maestro/scripts/run-suite.sh --jobs 2   # (ou --keep-workers) mantém os workers no fim
 bash e2e-maestro/scripts/workers-down.sh          # derruba todos os w<k> (k>=2) achados em .runs/w*
 bash e2e-maestro/scripts/workers-down.sh --only 3 # só o w3
@@ -40,12 +42,16 @@ bash e2e-maestro/scripts/workers-down.sh --all    # w<k> + Worker 1 + Postgres (
 eval "$(bash e2e-maestro/scripts/workers-up.sh --env 2)"; bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 ```
 
+- **Ref da API (`--ref <ref>` ou `E2E_API_REF`; a flag vence)**: `run-suite.sh --jobs N --ref origin/feature/x` e `workers-up.sh --ref origin/feature/x N` fazem cada worker que o comando subir rodar `api-start.sh --ref <ref>` (worktree detached em `$E2E_RUNS_DIR/worktrees`, removido por `api-stop.sh`/`workers-down.sh`). A ref é validada antes de subir qualquer coisa (aceita `<ref>` ou `origin/<ref>` no `API_DIR`; se a branch local e a `origin/<ref>` divergirem, usa a `origin/<ref>` e avisa; rode `git fetch` lá antes). Stack já de pé, inclusive o w1, em outra ref ou sem ref = erro e nenhum flow roda; na mesma ref (mesmo commit) é reaproveitada. O w1 nunca é subido aqui: suba-o com `api-start.sh --ref <ref>`. A ref de cada stack vem de `$E2E_RUNS_DIR/api.worktree`. Conferência avulsa: `workers-up.sh --ref <ref> --verify-ref [k]`. Sem `--ref`, os workers usam o checkout de `API_DIR` (comportamento original). **`--front-ref <ref>`** (fallback `E2E_FRONT_REF`) faz o mesmo para o front (`web-start.sh --ref`, worktree `$E2E_RUNS_DIR/worktrees/front-<ref>`, ref em `web.worktree`). Depois de subir, `workers-up.sh N` compara a versão do Flyway dos w2..N com a do w1 e aborta antes do primeiro flow se divergir (`--check-flyway <N>` avulso). `doctor.sh` imprime o SHA de API e front em uso.
 - **`E2E_RUNS_DIR`**: estado por execução (pids, logs, `proxy-trace.jsonl`, `maestro-out`, `grupos-*.tsv`, `scenario-*.env`). Vindo do ambiente, vence o `.env` (vale também para `E2E_DB_NAME`, portas e `E2E_STORAGE_NAMESPACE`). Triagem de um worker: `E2E_RUNS_DIR=.runs/w2 bash e2e-maestro/scripts/triage.sh`.
 - **`db-create-worker.sh <db_name>`**: cria a database extra (idempotente, nunca faz DROP). O schema nasce no boot da API do worker (Flyway), antes do primeiro `db-seed.sh --reset`.
 - **Flutter Web**: cada worker roda o próprio `flutter run -d web-server` no mesmo `flutter-workshop-front`. `workers-up.sh` sobe os workers **em série** (o `flutter run` pega o startup lock do SDK e roda `pub get`); depois do boot cada instância compila em `.dart_tool/flutter_build/<hash>` próprio (o hash muda com os `--dart-define`, que diferem por worker). Flows apontam para `localhost:3000`; fora do w1 o `run-flow.sh` roda um espelho em `$E2E_RUNS_DIR/flows-mirror` com a porta trocada.
 - **Distribuição**: `G` (faults do proxy) roda sempre por último, isolado, no w1. `--jobs 2` na suíte completa usa a divisão medida w1=`A B cnpj` / w2=`F D E C base`; nos demais casos é round-robin por peso decrescente (`A F D B E cnpj C base`). `smoke` é um grupo único (não é fatiado entre workers).
 - **Interrupção no meio de `--jobs N`**: cancelar o processo pai pode deixar subshells `run-suite.sh`/`maestro` rodando em background no `w1`, causando `db-seed --reset` concorrente na execução seguinte. Antes de re-rodar após cancelamento, limpe órfãos com `pkill -f '[r]un-suite.sh'; pkill -f '[m]aestro-fork/bin/maestro'`.
-- **Resultado**: log por worker em `.runs/suite-w<k>.log`; cada worker grava `suite-result-<ts>.tsv` (grupo + falhas) no seu `E2E_RUNS_DIR`, e o resumo consolidado soma as falhas de todos (+ `G`), lista os flows não-VERDE lidos dos `grupos-*.tsv` desta execução e grava `.runs/suite-jobs-<ts>.tsv` (`worker grupo flow status duração`). Exit = total de falhas, como no modo sequencial.
+- **Resultado**: log por worker em `.runs/suite-w<k>.log`. Cada grupo grava `grupo rc NOVA KNOWN` no `suite-result-<ts>.tsv` do `E2E_RUNS_DIR` do worker; o paralelo consolida em `.runs/suite-result-<ts>-all.tsv` (com `G`) e em `.runs/suite-jobs-<ts>.tsv` (`worker grupo flow status duração classe`, classe `OK`/`NOVA`/`KNOWN`/`OK_KNOWN`). O resumo lista os flows `NOVA` e `KNOWN`, avisa `[quarentena] <flow> passou` e imprime o `--rerun-failed` pronto. Exit = total de falhas `NOVA` (limitado a 255; falha de seed/cenário conta 1).
+- **Falhas conhecidas (`flows/known-failures.tsv`)**: colunas `flow motivo WORKS-id expira` (TAB, `expira` em YYYY-MM-DD). Flow listado que falhar sai como `KNOWN` no resumo, separado de `NOVA`; o exit conta só as `NOVA`. `check-e2e.sh` reprova entrada vencida, sem `WORKS-id` ou com flow inexistente, e emite `WARN` (sem falhar) quando o `WORKS-id` é a WI da branch atual (`*WORKS-<n>*`; `E2E_CHECK_BRANCH` ou `GITHUB_HEAD_REF` sobrescrevem o git). Cada grupo grava `grupo rc NOVA KNOWN` no `suite-result-*.tsv` (o paralelo consolida em `.runs/suite-result-<ts>-all.tsv`, incluindo `G`).
+- **Re-run só dos vermelhos**: `run-suite.sh [--jobs N] [--ref X --front-ref Y] --rerun-failed <suite-result-*.tsv...>` roda de novo só os grupos com falha `NOVA` desses arquivos (um por worker ou o `-all`). Todo resumo com grupo vermelho imprime esse comando pronto.
+- **WhatsApp no grupo `ocom` (Fake WAHA por worker)**: só o grupo `ocom` roda com o WhatsApp automático ligado; os demais (inclusive o `ocomoff`, que cobre os bloqueios com WhatsApp desconectado no mesmo cenário) seguem com o provider `noop` (status `DISABLED`). Antes do grupo, o `run-suite.sh` chama `scripts/waha-group.sh up` no ambiente do worker: sobe o Fake WAHA em `E2E_WAHA_PORT` (porta própria por worker; se já havia um, guarda `status`/`exists` da sessão para restaurar), aplica a sessão `WORKING` e religa a API do worker **no mesmo código**: `api-start.sh` grava em `$E2E_RUNS_DIR/api.source` o modo, o diretório e o SHA de toda API que sobe (inclusive no modo posicional do `stack-up.sh`); com `--ref` a API volta com `--ref <SHA>`, sem ref volta do mesmo diretório só se o HEAD dele ainda for esse SHA. Sem registro confiável o `up` recusa (`WAHA_SETUP_FAIL`, NOVA) em vez de cair no `API_DIR` do `.env`. A API religada usa `WHATSAPP_NOTIFICATIONS_ENABLED=true`, `WHATSAPP_PROVIDER=waha`, `WAHA_BASE_URL=http://127.0.0.1:$E2E_WAHA_PORT` e `WAHA_SESSION`/`WAHA_API_KEY` = `E2E_WAHA_SESSION`/`E2E_WAHA_API_KEY` do `.env`. Na stack padrão com `stack-up.sh --watch`, o watchdog é pausado durante o grupo e retomado no `down` (a API religada fica fora da unidade systemd; o `stack-down` a derruba pelo `api.pid`). Depois do grupo, `waha-group.sh down` religa a API sem WAHA, para o Fake WAHA que o `up` subiu (ou restaura o status anterior) e retoma o watchdog. O estado (`$E2E_RUNS_DIR/waha-group.state`) é cumulativo: `up` nunca o trunca e `down` desfaz tudo o que qualquer `up` anterior fez, mantendo só o que falhou. Ctrl-C/SIGTERM no meio do `ocom` dispara `down` pelo trap do `run-suite.sh` (e o orquestrador `--jobs N` espera os workers e roda `down` nos que ficaram pendentes). Custa dois boots da API (~20 s cada). Flow avulso: `waha-group.sh up`, `run-flow.sh …`, `waha-group.sh down` (`status` mostra o estado).
 - **Cenários que chamam a API** devem usar `http://127.0.0.1:${E2E_API_PORT}` (nunca a porta fixa), senão o worker k bate na API do w1.
 - **CORS por worker**: `api-start.sh` exporta `CORS_ALLOWED_ORIGINS` com `http://localhost:${E2E_WEB_PORT}` e `http://127.0.0.1:${E2E_WEB_PORT}` automaticamente.
 - **Navegação intra-flow e plano de desempenho**: prefira `flows/subflows/nav_{order,new_order_lookup,customer_detail}.yaml` (sem `launchApp`) em navegações intermediárias, mantendo `boot_home`/`open_*` apenas para provas de persistência pós-reload. Histórico completo e medições em [performance-plan.md](./performance-plan.md).

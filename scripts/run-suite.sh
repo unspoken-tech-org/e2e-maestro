@@ -3,14 +3,24 @@
 #
 # Pré-requisito: db-up, api-start, proxy-start e web-start já no ar.
 # Uso:
-#   bash e2e-maestro/scripts/run-suite.sh                    # roda base + A..G + cnpj + ocom (linha 4)
-#   bash e2e-maestro/scripts/run-suite.sh legacy             # telas legadas: só com front `main` (linhas 1–3/5)
+#   bash e2e-maestro/scripts/run-suite.sh                    # roda base + A..G + cnpj + ocom + ocomoff (linha 4)
 #   bash e2e-maestro/scripts/run-suite.sh base A F           # roda apenas os grupos escolhidos
 #   bash e2e-maestro/scripts/run-suite.sh smoke              # sanidade rápida (5 flows); fora do default
 #   bash e2e-maestro/scripts/run-suite.sh --list             # lista grupos disponíveis
 #   bash e2e-maestro/scripts/run-suite.sh ocom               # operação comercial da OS (WORKS-17)
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 2           # suíte completa em 2 workers paralelos
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 3 A D F     # grupos escolhidos em até 3 workers
+#   bash e2e-maestro/scripts/run-suite.sh --jobs 2 --ref feature/x A F  # API de todos na ref
+#
+# --ref <ref> (fallback: E2E_API_REF; a flag vence): garante a matriz inteira na mesma
+# ref da API. Valida a ref antes de subir qualquer coisa; repassa `--ref` ao
+# workers-up.sh (workers que este comando subir usam `api-start.sh --ref <ref>`); recusa
+# (exit != 0, sem rodar flows) se o w1 ou um worker já de pé roda outra ref ou sem ref.
+# O w1 nunca é subido/derrubado aqui: suba-o com `api-start.sh --ref <ref>`. Em --jobs 1
+# confere a stack do ambiente atual.
+# --front-ref <ref> (fallback: E2E_FRONT_REF): mesma semântica para o front
+# (web-start.sh --ref). Em --jobs N>=2 o workers-up.sh também compara a versão do
+# Flyway dos workers com a do w1 e aborta antes do primeiro flow se divergir.
 #
 # --jobs N (1..3, default 1 = comportamento sequencial de sempre):
 #   - garante os workers 2..N no ar via workers-up.sh (stacks isoladas: DB/portas/.runs/w<k>);
@@ -22,7 +32,15 @@
 #   - log por worker em .runs/suite-w<k>.log; resumo consolidado lê os grupos-*.tsv de
 #     cada worker e o total de falhas (exit) soma as falhas de todos.
 #
-# Grupos disponíveis: base, legacy, A, B, C, D, E, F, G, cnpj, ocom, legib, smoke
+# Falhas conhecidas (quarentena): flows listados em flows/known-failures.tsv (flow,
+# motivo, WORKS-id, expira YYYY-MM-DD; entrada vencida não vale) que falharem saem
+# como KNOWN no resumo, separados das NOVA. O exit conta só as NOVA.
+#
+# --rerun-failed <suite-result-*.tsv...> roda de novo só os grupos com falha NOVA
+# gravados nesses arquivos (um por worker ou o consolidado -all). O resumo de toda
+# suíte com grupo vermelho imprime esse comando pronto.
+#
+# Grupos disponíveis: base, A, B, C, D, E, F, G, cnpj, ocom, ocomoff, legib, smoke
 # `smoke` fica fora do default (SELECTED abaixo) de propósito: são flows já cobertos
 # pelos lotes A/C/F/cnpj e rodá-lo junto duplicaria cada um deles.
 # Os smokes onda2_* ficam fora do `base`: os lotes A–F cobrem o mesmo (U1–U5 do
@@ -36,12 +54,6 @@ BASE_FLOWS=(
   edge_customer_legacy_empty.yaml
   sad_customer_register_validation.yaml
   onda2_customer_notes.yaml
-)
-
-# Telas legadas por deep link (U6): só provam algo com o front da `main`.
-LEGACY_FLOWS=(
-  happy_device_details.yaml
-  regression_revision_entregue.yaml
 )
 
 LOTE_A_FLOWS=(
@@ -126,6 +138,11 @@ OCOM_FLOWS=(
   f26_templates_notificacoes.yaml
 )
 
+# Mesmo cenário, WhatsApp desconectado (provider noop): avisos e bloqueios de envio.
+OCOMOFF_FLOWS=(
+  f26_templates_bloqueados.yaml
+)
+
 # Legibilidade (WORKS-54..57): seletor de tamanho da fonte em Configurações.
 # Independe de massa específica: roda sobre o seed base (`none`), como `base`.
 LEGIB_FLOWS=(
@@ -142,19 +159,122 @@ SMOKE_BATCHES=(
   "w2f2_cnpj.sh:f25_customer_cnpj.yaml"
 )
 
+# Nome do grupos-<nome>.tsv gravado por run-flows.sh para cada grupo da suíte.
+group_tsv_names() {
+  local g
+  case "$1" in
+    base) echo base ;;
+    A|a) echo lote_a ;;
+    B|b) echo lote_b ;;
+    C|c) echo lote_c ;;
+    D|d) echo lote_d ;;
+    E|e) echo lote_e ;;
+    F|f) echo lote_f ;;
+    cnpj|CNPJ) echo cnpj ;;
+    ocom|OCOM) echo ocom ;;
+    ocomoff|OCOMOFF) echo ocomoff ;;
+    legib|LEGIB) echo legib ;;
+    smoke)
+      for g in "${SMOKE_BATCHES[@]}"; do g="${g#*:}"; echo "smoke_${g%.yaml}"; done ;;
+  esac
+}
+
+# --- Falhas conhecidas (flows/known-failures.tsv) ---------------------------------
+KNOWN_FILE="${E2E_KNOWN_FAILURES_FILE:-$E2E_ROOT/flows/known-failures.tsv}"
+TODAY="$(date +%F)"
+KNOWN_FLOWS=()
+if [[ -f "$KNOWN_FILE" ]]; then
+  # Só entradas não vencidas (expira >= hoje); nome sem diretório nem .yaml.
+  # flow e expira com trim (como o check-e2e.sh).
+  mapfile -t KNOWN_FLOWS < <(awk -F'\t' -v today="$TODAY" 'NR > 1 { gsub(/^[ \t]+|[ \t]+$/, "", $1); gsub(/^[ \t]+|[ \t]+$/, "", $4) } NR > 1 && $1 != "" && $1 !~ /^#/ && $4 >= today { f = $1; sub(/^.*\//, "", f); sub(/\.yaml$/, "", f); print f }' "$KNOWN_FILE")
+fi
+is_known() {
+  local f
+  for f in "${KNOWN_FLOWS[@]}"; do [[ "$f" == "$1" ]] && return 0; done
+  return 1
+}
+
+# Classifica as falhas do grupo <g> (rc=<rc>) lendo os grupos-*.tsv em <dir>.
+# Imprime "<novas> <conhecidas>". run-flows.sh grava linha VERMELHO também para
+# SEED_FAIL/SCENARIO_FAIL/FLOW_NOT_FOUND/MAESTRO_FAIL, que nunca são KNOWN. Sem
+# nenhuma linha marcada (crash, G sem TSV): rc>=90 (seed/cenário) conta 1 NOVA, senão
+# o rc. rc<90 maior que as linhas marcadas soma o excedente como NOVA. Com <out>,
+# anexa "g flow status classe dur" (classe OK, NOVA, KNOWN ou OK_KNOWN = flow em
+# quarentena que passou).
+classify_group() {
+  local g="$1" rc="$2" dir="$3" out="${4:-}" nf=0 nk=0 bad=0 name tsv flow status dur cls
+  while read -r name; do
+    [[ -n "$name" ]] || continue
+    tsv="$dir/grupos-$name.tsv"
+    [[ -f "$tsv" ]] || continue
+    while IFS=$'\t' read -r flow status dur; do
+      [[ -n "$flow" ]] || continue
+      cls="OK"
+      if [[ "$status" != "VERDE" ]]; then
+        bad=$((bad + 1))
+        if is_known "$flow"; then cls="KNOWN"; nk=$((nk + 1)); else cls="NOVA"; nf=$((nf + 1)); fi
+      elif is_known "$flow"; then
+        cls="OK_KNOWN"
+        echo "[quarentena] $flow passou: remova de known-failures.tsv" >&2
+      fi
+      [[ -n "$out" ]] && printf '%s\t%s\t%s\t%s\t%s\n' "$g" "$flow" "$status" "$cls" "$dur" >>"$out"
+    done <"$tsv"
+  done < <(group_tsv_names "$g")
+  if (( rc != 0 && bad == 0 )); then
+    nf=$(( rc >= 90 ? 1 : rc ))
+  elif (( rc > bad && rc < 90 )); then
+    nf=$(( nf + rc - bad ))
+  fi
+  echo "$nf $nk"
+}
+
+# Comando pronto para re-rodar só os grupos com falha NOVA.
+print_rerun() {
+  local file="$1" jobs_arg=""
+  (( JOBS > 1 )) && jobs_arg=" --jobs $JOBS"
+  echo "  re-rodar só os vermelhos:"
+  echo "    bash $E2E_ROOT/scripts/run-suite.sh$jobs_arg${REF_ARGS[*]:+ ${REF_ARGS[*]}} --rerun-failed $file"
+}
+
+# Lista os flows NOVA/KNOWN de um arquivo "g flow status classe dur" (prefixo opcional).
+print_flow_classes() {
+  local file="$1" cls
+  for cls in NOVA KNOWN; do
+    if awk -F'\t' -v c="$cls" '$4 == c { found = 1 } END { exit !found }' "$file" 2>/dev/null; then
+      echo "  flows $cls:"
+      awk -F'\t' -v c="$cls" '$4 == c { printf "    - %s/%s (%s, %s)\n", $1, $2, $3, $5 }' "$file"
+    fi
+  done
+  awk -F'\t' '$4 == "OK_KNOWN" { printf "  [quarentena] %s passou: remova de known-failures.tsv\n", $2 }' "$file" 2>/dev/null
+}
+
+# Exit limitado a 0..255 (o total de NOVA pode passar disso).
+suite_exit() { exit $(( TOTAL_FAILS > 255 ? 255 : TOTAL_FAILS )); }
+
+
+# `RUN_SUITE_SOURCE_ONLY=1 source run-suite.sh` carrega só as funções acima (teste
+# scripts/test-classify.sh), sem parsear argumentos nem rodar nada.
+if [[ "${RUN_SUITE_SOURCE_ONLY:-0}" == "1" ]]; then
+  # shellcheck disable=SC2317 # exit só quando executado em vez de sourced
+  return 0 2>/dev/null || exit 0
+fi
+
 if [[ "${1:-}" == "--list" ]]; then
-  echo "Grupos: base legacy A B C D E F G cnpj ocom legib smoke"
+  echo "Grupos: base A B C D E F G cnpj ocom ocomoff legib smoke"
   echo "smoke: ${SMOKE_BATCHES[*]}"
   exit 0
 fi
 
 JOBS=1
 KEEP_WORKERS="${E2E_KEEP_WORKERS:-0}"
+API_REF="${E2E_API_REF:-}"
+FRONT_REF="${E2E_FRONT_REF:-}"
+RERUN_FILES=()
 ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --list)
-      echo "Grupos: base legacy A B C D E F G cnpj ocom legib smoke"
+      echo "Grupos: base A B C D E F G cnpj ocom ocomoff legib smoke"
       echo "smoke: ${SMOKE_BATCHES[*]}"
       exit 0
       ;;
@@ -163,6 +283,26 @@ while [[ $# -gt 0 ]]; do
       JOBS="$2"; shift 2 ;;
     --jobs=*) JOBS="${1#--jobs=}"; shift ;;
     --keep-workers) KEEP_WORKERS=1; shift ;;
+    --ref)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "--ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      API_REF="$2"; shift 2 ;;
+    --ref=*)
+      API_REF="${1#--ref=}"
+      [[ -n "$API_REF" ]] || { echo "--ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      shift ;;
+    --rerun-failed)
+      shift
+      # Consome os arquivos seguintes (existentes); o resto volta a ser argumento.
+      while [[ $# -gt 0 && "$1" != -* && -f "$1" ]]; do RERUN_FILES+=("$1"); shift; done
+      (( ${#RERUN_FILES[@]} > 0 )) || { echo "--rerun-failed exige ao menos um suite-result-*.tsv existente." >&2; exit 2; }
+      ;;
+    --front-ref)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "--front-ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      FRONT_REF="$2"; shift 2 ;;
+    --front-ref=*)
+      FRONT_REF="${1#--front-ref=}"
+      [[ -n "$FRONT_REF" ]] || { echo "--front-ref exige um valor (branch, tag ou commit)." >&2; exit 2; }
+      shift ;;
     *) ARGS+=("$1"); shift ;;
   esac
 done
@@ -171,14 +311,51 @@ if [[ ! "$JOBS" =~ ^[1-3]$ ]]; then
   exit 2
 fi
 
+# Ref da API: falha cedo (ref inexistente ou stack de pé em outra ref), antes de subir
+# qualquer worker ou rodar flows. Em --jobs 1 confere a stack do ambiente atual; em
+# paralelo confere o w1 aqui e o workers-up.sh confere/sobe os demais.
+REF_ARGS=()
+[[ -n "$API_REF" ]] && REF_ARGS+=(--ref "$API_REF")
+[[ -n "$FRONT_REF" ]] && REF_ARGS+=(--front-ref "$FRONT_REF")
+if (( ${#REF_ARGS[@]} > 0 )); then
+  if [[ "$JOBS" -eq 1 ]]; then
+    bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref || {
+      echo "[suite] ERRO: ${REF_ARGS[*]} recusado (veja acima); nenhum flow rodou." >&2
+      exit 2
+    }
+  else
+    bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref 1 || {
+      echo "[suite] ERRO: ${REF_ARGS[*]} recusado (veja acima); nenhum worker subiu e nenhum flow rodou." >&2
+      exit 2
+    }
+  fi
+fi
+
 # Não usar GROUPS: é variável especial do bash (grupos do usuário) e ignora atribuição.
-if [[ ${#ARGS[@]} -eq 0 ]]; then
-  SELECTED=(base A B C D E F cnpj ocom legib G)
+if (( ${#RERUN_FILES[@]} > 0 )); then
+  if (( ${#ARGS[@]} > 0 )); then
+    echo "--rerun-failed não combina com grupos explícitos (${ARGS[*]})." >&2
+    exit 2
+  fi
+  # Coluna 3 = falhas NOVA do grupo; arquivo antigo (só grupo+rc) usa o rc.
+  mapfile -t SELECTED < <(awk -F'\t' '$1 != "" { nf = ($3 == "" ? $2 : $3); if (nf + 0 > 0 && !seen[$1]++) print $1 }' "${RERUN_FILES[@]}")
+  if (( ${#SELECTED[@]} == 0 )); then
+    echo "=== --rerun-failed: nenhum grupo com falha NOVA em ${RERUN_FILES[*]} — nada a rodar. ==="
+    exit 0
+  fi
+  echo "=== --rerun-failed: grupos com falha NOVA: ${SELECTED[*]} ==="
+elif [[ ${#ARGS[@]} -eq 0 ]]; then
+  SELECTED=(base A B C D E F cnpj ocom ocomoff legib G)
 else
   SELECTED=("${ARGS[@]}")
 fi
 
 TOTAL_FAILS=0
+
+STAMP=$(date +%Y%m%d-%H%M%S)
+SUITE_RUNS_DIR="$(bash -c 'source "$1" >/dev/null; printf "%s" "$RUNS_DIR"' _ "$E2E_ROOT/scripts/lib.sh")"
+KNOWN_TOTAL=0
+RED_GROUPS=()
 
 run_fault() {
   local name="$1" mode="$2" scen="$3" flow="$4" prepare="${5:-reset}"
@@ -204,7 +381,6 @@ run_group() {
   local g="$1"
   case "$g" in
     base) bash "$E2E_ROOT/scripts/run-flows.sh" base none "${BASE_FLOWS[@]}" ;;
-    legacy) bash "$E2E_ROOT/scripts/run-flows.sh" legacy none "${LEGACY_FLOWS[@]}" ;;
     A|a)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_a onda2_lote_a.sh "${LOTE_A_FLOWS[@]}" ;;
     B|b)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_b onda2_lote_b.sh "${LOTE_B_FLOWS[@]}" ;;
     C|c)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_c onda2_lote_c.sh "${LOTE_C_FLOWS[@]}" ;;
@@ -212,7 +388,34 @@ run_group() {
     E|e)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_e onda2_lote_e.sh "${LOTE_E_FLOWS[@]}" ;;
     F|f)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_f onda2_lote_f.sh "${LOTE_F_FLOWS[@]}" ;;
     cnpj|CNPJ) bash "$E2E_ROOT/scripts/run-flows.sh" cnpj w2f2_cnpj.sh "${CNPJ_FLOWS[@]}" ;;
-    ocom|OCOM) bash "$E2E_ROOT/scripts/run-flows.sh" ocom works17_operacao_comercial.sh "${OCOM_FLOWS[@]}" ;;
+    ocom|OCOM)
+      # WhatsApp automático (Fake WAHA WORKING + API com WAHA) só durante o grupo;
+      # waha-group.sh down desfaz o que o up mexeu e os demais grupos seguem com noop.
+      # Interrupção no meio (Ctrl-C, SIGTERM do orquestrador): o trap EXIT chama
+      # waha_group_cleanup enquanto WAHA_GROUP_ACTIVE=1.
+      local o_rc=0
+      WAHA_GROUP_ACTIVE=1
+      if ! bash "$E2E_ROOT/scripts/waha-group.sh" up; then
+        bash "$E2E_ROOT/scripts/waha-group.sh" down || true
+        WAHA_GROUP_ACTIVE=0
+        printf 'WAHA_SETUP_FAIL\tVERMELHO\t-\n' >"$SUITE_RUNS_DIR/grupos-ocom.tsv"
+        return 92
+      fi
+      bash "$E2E_ROOT/scripts/run-flows.sh" ocom works17_operacao_comercial.sh "${OCOM_FLOWS[@]}" || o_rc=$?
+      if ! bash "$E2E_ROOT/scripts/waha-group.sh" down; then
+        # API possivelmente ainda com WAHA (ou fora do ar): os grupos seguintes dariam
+        # NOVA falso. Marca o ocom vermelho e o run_sequential para por aqui.
+        echo "[suite] ERRO: waha-group.sh down falhou; confira a API :${E2E_API_PORT:-?} e o Fake WAHA (rode down de novo). Grupos restantes deste worker pulados." >&2
+        printf 'WAHA_TEARDOWN_FAIL\tVERMELHO\t-\n' >>"$SUITE_RUNS_DIR/grupos-ocom.tsv"
+        WAHA_TEARDOWN_FAILED=1
+        o_rc=$((o_rc + 1))
+      fi
+      WAHA_GROUP_ACTIVE=0
+      return "$o_rc"
+      ;;
+    ocomoff|OCOMOFF)
+      # Mesmo cenário do ocom, mas com o provider noop (WhatsApp desconectado): bloqueios.
+      bash "$E2E_ROOT/scripts/run-flows.sh" ocomoff works17_operacao_comercial.sh "${OCOMOFF_FLOWS[@]}" ;;
     legib|LEGIB) bash "$E2E_ROOT/scripts/run-flows.sh" legib none "${LEGIB_FLOWS[@]}" ;;
     smoke)
       local s_fails=0 batch scen flow
@@ -238,53 +441,57 @@ run_group() {
 }
 
 run_sequential() {
-  local g rc
+  local g rc nf nk result_file flows_file
+  # Filho do orquestrador paralelo grava onde ele pediu; execução avulsa grava a sua.
+  result_file="${E2E_SUITE_RESULT_FILE:-$SUITE_RUNS_DIR/suite-result-$STAMP.tsv}"
+  flows_file="$SUITE_RUNS_DIR/suite-flows-$STAMP.tsv"
+  [[ -n "${E2E_SUITE_RESULT_FILE:-}" ]] || : >"$result_file"
+  : >"$flows_file"
   for g in "${SELECTED[@]}"; do
     run_group "$g"
     rc=$?
-    if [[ $rc -ne 0 ]]; then
-      TOTAL_FAILS=$((TOTAL_FAILS + rc))
-    fi
-    # Resultado por grupo para o orquestrador paralelo (--jobs N) consolidar sem
-    # depender do exit code (limitado a 0..255).
-    if [[ -n "${E2E_SUITE_RESULT_FILE:-}" ]]; then
-      printf '%s\t%s\n' "$g" "$rc" >>"$E2E_SUITE_RESULT_FILE"
-    fi
+    read -r nf nk < <(classify_group "$g" "$rc" "$SUITE_RUNS_DIR" "$flows_file")
+    TOTAL_FAILS=$((TOTAL_FAILS + nf))
+    KNOWN_TOTAL=$((KNOWN_TOTAL + nk))
+    (( nf > 0 )) && RED_GROUPS+=("$g")
+    # Resultado por grupo (grupo, rc, NOVA, KNOWN) para o orquestrador paralelo e o
+    # --rerun-failed, sem depender do exit code (limitado a 0..255).
+    printf '%s\t%s\t%s\t%s\n' "$g" "$rc" "$nf" "$nk" >>"$result_file"
+    (( WAHA_TEARDOWN_FAILED == 1 )) && break
   done
+  SEQ_RESULT_FILE="$result_file"
+  SEQ_FLOWS_FILE="$flows_file"
+}
+
+# Desfaz o waha-group.sh up de um ocom interrompido no meio (este processo, --jobs 1).
+WAHA_GROUP_ACTIVE=0
+WAHA_TEARDOWN_FAILED=0
+# shellcheck disable=SC2329 # chamada pelo trap EXIT
+waha_group_cleanup() {
+  (( WAHA_GROUP_ACTIVE == 1 )) || return 0
+  WAHA_GROUP_ACTIVE=0
+  echo "[suite] ocom interrompido; desfazendo waha-group.sh up..." >&2
+  bash "$E2E_ROOT/scripts/waha-group.sh" down || echo "[suite] AVISO: waha-group.sh down falhou; rode-o de novo neste ambiente." >&2
 }
 
 if [[ "$JOBS" -eq 1 ]]; then
+  trap waha_group_cleanup EXIT
+  trap 'echo "[suite] interrompido." >&2; exit 130' INT TERM
   run_sequential
-  echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) falhas=$TOTAL_FAILS ==="
-  exit "$TOTAL_FAILS"
+  print_flow_classes "$SEQ_FLOWS_FILE"
+  if (( ${#RED_GROUPS[@]} > 0 )) && [[ -z "${E2E_SUITE_RESULT_FILE:-}" ]]; then
+    print_rerun "$SEQ_RESULT_FILE"
+  fi
+  echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) falhas=$TOTAL_FAILS (NOVA) known=$KNOWN_TOTAL ==="
+  suite_exit
 fi
 
 # ---------------------------------------------------------------------------
 # Modo paralelo (--jobs N >= 2)
 # ---------------------------------------------------------------------------
 
-# Nome do grupos-<nome>.tsv gravado por run-flows.sh para cada grupo da suíte.
-group_tsv_names() {
-  local g
-  case "$1" in
-    base) echo base ;;
-    legacy) echo legacy ;;
-    A|a) echo lote_a ;;
-    B|b) echo lote_b ;;
-    C|c) echo lote_c ;;
-    D|d) echo lote_d ;;
-    E|e) echo lote_e ;;
-    F|f) echo lote_f ;;
-    cnpj|CNPJ) echo cnpj ;;
-    ocom|OCOM) echo ocom ;;
-    legib|LEGIB) echo legib ;;
-    smoke)
-      for g in "${SMOKE_BATCHES[@]}"; do g="${g#*:}"; echo "smoke_${g%.yaml}"; done ;;
-  esac
-}
-
 # Peso estimado (tempo relativo medido na suíte); ordem decrescente:
-# A, F, D, B, E, cnpj, C, base (legacy/smoke por último).
+# A, F, D, B, E, cnpj, C, base (smoke por último).
 group_weight() {
   case "$1" in
     A|a) echo 80 ;;
@@ -294,6 +501,7 @@ group_weight() {
     E|e) echo 40 ;;
     cnpj|CNPJ) echo 30 ;;
     ocom|OCOM) echo 45 ;;
+    ocomoff|OCOMOFF) echo 10 ;;
     legib|LEGIB) echo 15 ;;
     C|c) echo 20 ;;
     base) echo 10 ;;
@@ -340,7 +548,6 @@ done
 NEED=${#ACTIVE[@]}
 
 SUITE_START=$(date +%s)
-STAMP=$(date +%Y%m%d-%H%M%S)
 MAIN_RUNS="$E2E_ROOT/.runs"
 mkdir -p "$MAIN_RUNS"
 
@@ -350,27 +557,70 @@ for k in "${ACTIVE[@]}"; do
 done
 [[ $RUN_G -eq 1 ]] && echo "    w1 (ao final, isolado): G"
 
-# Workers 2..NEED: anota quais já estavam saudáveis antes de subir.
-STARTED=()
-if (( NEED >= 2 )); then
+# Com --ref/--front-ref: TODO worker k>=2 com algum componente no ar é conferido
+# antes do trap (only_up: confere só o que está de pé). Componente no ar em outra ref
+# ou sem ref recusa aqui, sem marcar nada para derrubar.
+if (( ${#REF_ARGS[@]} > 0 && NEED >= 2 )); then
   for ((k = 2; k <= NEED; k++)); do
-    bash "$E2E_ROOT/scripts/workers-up.sh" --check "$k" >/dev/null 2>&1 || STARTED+=("$k")
+    bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref "$k" --only-up || {
+      echo "[suite] ERRO: w$k tem componente no ar em outra ref (ou sem ref); nada foi subido nem derrubado e nenhum flow rodou." >&2
+      exit 2
+    }
   done
 fi
 
+# Componentes de cada worker k>=2 que JÁ estavam no ar: nunca são derrubados. O
+# cleanup só para os componentes que estavam fora do ar e que este comando subiu
+# (worker inteiro fora -> workers-down.sh; parcial -> só os componentes que faltavam).
+declare -A UP_BEFORE=()
+STARTED=()
+if (( NEED >= 2 )); then
+  for ((k = 2; k <= NEED; k++)); do
+    UP_BEFORE[$k]="$(bash "$E2E_ROOT/scripts/workers-up.sh" --components "$k" 2>/dev/null)"
+    [[ "${UP_BEFORE[$k]}" == "api proxy web" ]] || STARTED+=("$k")
+  done
+fi
+WORKERS_UP_RAN=0
+
+# Para no worker k só os componentes que não estavam no ar antes (web -> proxy -> api).
+stop_started_components() {
+  local k="$1" comp
+  if [[ -z "${UP_BEFORE[$k]}" ]]; then
+    bash "$E2E_ROOT/scripts/workers-down.sh" --only "$k" || true
+    return
+  fi
+  for comp in web proxy api; do
+    [[ " ${UP_BEFORE[$k]} " == *" $comp "* ]] && continue
+    echo "[suite] w$k: parando $comp (subido por este comando; ${UP_BEFORE[$k]} já estavam no ar e ficam)."
+    ( eval "$(bash "$E2E_ROOT/scripts/workers-up.sh" --env "$k")"; bash "$E2E_ROOT/scripts/$comp-stop.sh" ) || true
+  done
+}
+
 PIDS=()
+declare -A RUNS_OF=()
 cleanup() {
   local pid k
   for pid in "${PIDS[@]}"; do
     # Cada worker roda em sessão própria (setsid): mata o grupo inteiro (maestro/JVM).
     kill -TERM -- "-$pid" 2>/dev/null || true
   done
+  # Espera os filhos (o trap deles desfaz o waha-group.sh up do ocom) e, se algum não
+  # conseguiu (morto sem trap), desfaz aqui; a API/Fake WAHA rodam em setsid e
+  # sobreviveriam ao kill acima. waha-group.sh serializa up/down com flock.
+  for pid in "${PIDS[@]}"; do wait "$pid" 2>/dev/null || true; done
+  for k in "${!RUNS_OF[@]}"; do
+    [[ -s "${RUNS_OF[$k]}/waha-group.state" ]] || continue
+    echo "[suite] w$k: desfazendo waha-group.sh up pendente..." >&2
+    ( eval "$(bash "$E2E_ROOT/scripts/workers-up.sh" --env "$k")"; bash "$E2E_ROOT/scripts/waha-group.sh" down ) || true
+  done
+  # Nada foi subido se o workers-up.sh nem chegou a rodar.
+  (( WORKERS_UP_RAN == 1 )) || return 0
   if (( ${#STARTED[@]} > 0 )); then
     if [[ "$KEEP_WORKERS" == "1" ]]; then
       echo "[suite] workers mantidos no ar (E2E_KEEP_WORKERS=1): ${STARTED[*]}. Derrube com workers-down.sh."
     else
       for k in "${STARTED[@]}"; do
-        bash "$E2E_ROOT/scripts/workers-down.sh" --only "$k" || true
+        stop_started_components "$k"
       done
     fi
   fi
@@ -383,14 +633,15 @@ trap cleanup EXIT
 trap on_signal INT TERM
 
 if (( NEED >= 2 )); then
-  bash "$E2E_ROOT/scripts/workers-up.sh" "$NEED" || {
+  WORKERS_UP_RAN=1
+  bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" "$NEED" || {
     echo "[suite] ERRO: workers-up.sh $NEED falhou." >&2
     exit 1
   }
 fi
 
 # Dispara cada worker com o ambiente completo dele (tabela em workers-up.sh --env).
-declare -A RESULT_FILE=() LOG_FILE=() RUNS_OF=()
+declare -A RESULT_FILE=() LOG_FILE=()
 for k in "${ACTIVE[@]}"; do
   env_lines="$(bash "$E2E_ROOT/scripts/workers-up.sh" --env "$k")"
   RUNS_OF[$k]="$(sed -n 's/^export E2E_RUNS_DIR=//p' <<<"$env_lines")"
@@ -402,6 +653,8 @@ for k in "${ACTIVE[@]}"; do
   (
     eval "$env_lines"
     export E2E_SUITE_RESULT_FILE="${RESULT_FILE[$k]}"
+    # A ref já foi conferida/aplicada pelo orquestrador; o filho (--jobs 1) não reconfere.
+    unset E2E_API_REF E2E_FRONT_REF
     exec setsid bash "$E2E_ROOT/scripts/run-suite.sh" --jobs 1 ${W[k]}
   ) >"${LOG_FILE[$k]}" 2>&1 &
   PIDS+=("$!")
@@ -419,29 +672,43 @@ for k in "${ACTIVE[@]}"; do
 done
 PIDS=()
 
-# Soma as falhas por grupo gravadas por cada worker; se o worker não gravou nada
-# (crash antes do 1º grupo), usa o exit code dele (mínimo 1 se ≠ 0).
+# Soma as falhas NOVA por grupo gravadas por cada worker; grupo não reportado
+# (crash) conta 1 falha NOVA e entra no re-run. O consolidado -all (grupo, rc, NOVA,
+# KNOWN) inclui G e alimenta o --rerun-failed.
+ALL_RESULT="$MAIN_RUNS/suite-result-$STAMP-all.tsv"
+: >"$ALL_RESULT"
 FAILED_GROUPS=()
+declare -A WKNOWN=()
 for k in "${ACTIVE[@]}"; do
   wf=0
-  seen=0
-  while IFS=$'\t' read -r g rc; do
+  wk=0
+  declare -A SEEN=()
+  while IFS=$'\t' read -r g rc nf nk; do
     [[ -n "$g" ]] || continue
-    seen=$((seen + 1))
-    if [[ "$rc" -ne 0 ]]; then
-      wf=$((wf + rc))
-      FAILED_GROUPS+=("w$k:$g(rc=$rc)")
+    SEEN[$g]=1
+    nf="${nf:-$rc}"; nk="${nk:-0}"
+    printf '%s\t%s\t%s\t%s\n' "$g" "$rc" "$nf" "$nk" >>"$ALL_RESULT"
+    wk=$((wk + nk))
+    if (( nf > 0 )); then
+      wf=$((wf + nf))
+      FAILED_GROUPS+=("w$k:$g(nova=$nf)")
+      RED_GROUPS+=("$g")
     fi
   done <"${RESULT_FILE[$k]}"
-  expected=$(wc -w <<<"${W[k]}")
-  if (( seen < expected )); then
-    missing=$(( expected - seen ))
-    echo "[suite] AVISO w$k: só $seen/$expected grupo(s) reportados (exit=${WRC[$k]}); contando $missing falha(s). Veja ${LOG_FILE[$k]}." >&2
-    wf=$((wf + missing))
-    FAILED_GROUPS+=("w$k:incompleto")
-  fi
+  for g in ${W[k]}; do
+    if [[ -z "${SEEN[$g]:-}" ]]; then
+      echo "[suite] AVISO w$k: grupo $g não reportado (exit=${WRC[$k]}); contando 1 falha NOVA. Veja ${LOG_FILE[$k]}." >&2
+      printf '%s\t%s\t%s\t%s\n' "$g" 1 1 0 >>"$ALL_RESULT"
+      wf=$((wf + 1))
+      FAILED_GROUPS+=("w$k:$g(incompleto)")
+      RED_GROUPS+=("$g")
+    fi
+  done
+  unset SEEN
   WFAILS[$k]=$wf
+  WKNOWN[$k]=$wk
   TOTAL_FAILS=$((TOTAL_FAILS + wf))
+  KNOWN_TOTAL=$((KNOWN_TOTAL + wk))
 done
 
 # G: faults do proxy, isolado no Worker 1 depois que todos os workers terminaram.
@@ -453,17 +720,20 @@ if [[ $RUN_G -eq 1 ]]; then
     run_group G
   )
   G_FAILS=$?
+  printf '%s\t%s\t%s\t%s\n' G "$G_FAILS" "$G_FAILS" 0 >>"$ALL_RESULT"
   if [[ $G_FAILS -ne 0 ]]; then
     TOTAL_FAILS=$((TOTAL_FAILS + G_FAILS))
-    FAILED_GROUPS+=("w1:G(rc=$G_FAILS)")
+    FAILED_GROUPS+=("w1:G(nova=$G_FAILS)")
+    RED_GROUPS+=(G)
   fi
 fi
 
 # Consolidação: lê os grupos-*.tsv de cada worker (só os gravados nesta execução) num
-# TSV único worker/grupo/flow/status/duração.
+# TSV único worker/grupo/flow/status/duração/classe (OK, NOVA ou KNOWN).
 CONSOLIDATED="$MAIN_RUNS/suite-jobs-$STAMP.tsv"
+FLOW_CLASSES="$MAIN_RUNS/suite-flows-$STAMP-all.tsv"
 : >"$CONSOLIDATED"
-FAILED_FLOWS=()
+: >"$FLOW_CLASSES"
 for k in "${ACTIVE[@]}"; do
   for g in ${W[k]}; do
     while read -r tsv_name; do
@@ -472,8 +742,14 @@ for k in "${ACTIVE[@]}"; do
       (( $(stat -c %Y "$tsv") >= SUITE_START )) || continue
       while IFS=$'\t' read -r flow status dur; do
         [[ -n "$flow" ]] || continue
-        printf 'w%s\t%s\t%s\t%s\t%s\n' "$k" "$g" "$flow" "$status" "$dur" >>"$CONSOLIDATED"
-        [[ "$status" == "VERDE" ]] || FAILED_FLOWS+=("w$k/$g/$flow ($status, $dur)")
+        cls="OK"
+        if [[ "$status" != "VERDE" ]]; then
+          if is_known "$flow"; then cls="KNOWN"; else cls="NOVA"; fi
+        elif is_known "$flow"; then
+          cls="OK_KNOWN"
+        fi
+        printf 'w%s\t%s\t%s\t%s\t%s\t%s\n' "$k" "$g" "$flow" "$status" "$dur" "$cls" >>"$CONSOLIDATED"
+        printf 'w%s/%s\t%s\t%s\t%s\t%s\n' "$k" "$g" "$flow" "$status" "$cls" "$dur" >>"$FLOW_CLASSES"
       done <"$tsv"
     done < <(group_tsv_names "$g")
   done
@@ -483,17 +759,17 @@ WALL=$(( $(date +%s) - SUITE_START ))
 echo
 echo "=== RESUMO SUÍTE PARALELA (jobs=$JOBS) ==="
 for k in "${ACTIVE[@]}"; do
-  printf '  w%s: grupos=(%s) falhas=%s exit=%s wall=%ss log=%s\n' \
-    "$k" "${W[k]}" "${WFAILS[$k]}" "${WRC[$k]}" "${WWALL[$k]}" "${LOG_FILE[$k]#"$E2E_ROOT"/}"
+  printf '  w%s: grupos=(%s) nova=%s known=%s exit=%s wall=%ss log=%s\n' \
+    "$k" "${W[k]}" "${WFAILS[$k]}" "${WKNOWN[$k]}" "${WRC[$k]}" "${WWALL[$k]}" "${LOG_FILE[$k]#"$E2E_ROOT"/}"
 done
 [[ $RUN_G -eq 1 ]] && echo "  w1: grupos=(G) falhas=$G_FAILS (isolado, ao final)"
 echo "  flows consolidados: $(wc -l <"$CONSOLIDATED") em ${CONSOLIDATED#"$E2E_ROOT"/}"
-if (( ${#FAILED_FLOWS[@]} > 0 )); then
-  echo "  flows com falha:"
-  printf '    - %s\n' "${FAILED_FLOWS[@]}"
-fi
+print_flow_classes "$FLOW_CLASSES"
 if (( ${#FAILED_GROUPS[@]} > 0 )); then
-  echo "  grupos com falha: ${FAILED_GROUPS[*]}"
+  echo "  grupos com falha NOVA: ${FAILED_GROUPS[*]}"
 fi
-echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) jobs=$JOBS falhas=$TOTAL_FAILS wall=${WALL}s ==="
-exit "$TOTAL_FAILS"
+if (( ${#RED_GROUPS[@]} > 0 )); then
+  print_rerun "$ALL_RESULT"
+fi
+echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) jobs=$JOBS falhas=$TOTAL_FAILS (NOVA) known=$KNOWN_TOTAL wall=${WALL}s ==="
+suite_exit

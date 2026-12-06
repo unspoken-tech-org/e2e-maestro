@@ -4,6 +4,7 @@ source "$(dirname "$0")/lib.sh"
 
 stop_process_group "$RUNS_DIR/api.pid" "api"
 wait_port_free "$E2E_API_PORT" "api"
+rm -f "$RUNS_DIR/api.whatsapp" "$RUNS_DIR/api.source"
 
 if [[ -f "$RUNS_DIR/api.worktree" ]]; then
   BASE_REPO="$(sed -n '1p' "$RUNS_DIR/api.worktree")"

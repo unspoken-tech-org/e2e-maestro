@@ -115,12 +115,21 @@ url: http://localhost:3000
     text: "Samsung"
     below:
       id: "newOrder.newDeviceBrand"
-- tapOn:
-    id: "newOrder.newDeviceModel"
-- inputText: "Galaxy Note D14"
-- extendedWaitUntil:
-    visible: 'Criar novo modelo: "Galaxy Note D14"'
-    timeout: 5000
+# Instável na matriz paralela: o overlay de sugestões abre no meio da digitação
+# (blur espúrio do Flutter Web com semântica forçada, ver web-start.sh) e engole o
+# resto do texto: o campo fica "Ga" e a opção "Criar novo modelo" nunca bate. Sob
+# carga isso acontece; sozinho a digitação termina antes. Limpa e redigita até a
+# opção do nome completo aparecer.
+- retry:
+    maxRetries: 3
+    commands:
+      - tapOn:
+          id: "newOrder.newDeviceModel"
+      - eraseText: 30
+      - inputText: "Galaxy Note D14"
+      - extendedWaitUntil:
+          visible: 'Criar novo modelo: "Galaxy Note D14"'
+          timeout: 5000
 - tapOn: 'Criar novo modelo: "Galaxy Note D14"'
 - tapOn:
     id: "newOrder.newDeviceColors"
