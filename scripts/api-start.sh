@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
 
 TARGET_DIR=""
@@ -79,6 +80,24 @@ if [[ ! -x "$TARGET_DIR/gradlew" ]]; then
   exit 1
 fi
 
+if [[ "${WHATSAPP_PROVIDER:-noop}" == "waha" ]]; then
+  echo "[api] WhatsApp: provider=waha base=${WAHA_BASE_URL:-<vazio>} sessao=${WAHA_SESSION:-default} notificacoes=${WHATSAPP_NOTIFICATIONS_ENABLED:-false}"
+  if [[ -n "${WHATSAPP_DEV_REDIRECT_TO:-}" ]]; then
+    echo "[api] trava de dev: todo envio e redirecionado para ${WHATSAPP_DEV_REDIRECT_TO}."
+  elif [[ -n "${WHATSAPP_DEV_ALLOWLIST:-}" ]]; then
+    echo "[api] trava de dev: allowlist ativa (${WHATSAPP_DEV_ALLOWLIST})."
+  elif [[ "${E2E_WAHA_MODE:-}" == "real" ]]; then
+    echo "[api] !!! ATENCAO: WAHA real SEM trava de dev; envios podem chegar a clientes reais." >&2
+  fi
+fi
+
+# stack-up.sh --extra-origin exporta E2E_CORS_EXTRA_ORIGINS (CSV) para outras origens.
+CORS_ORIGINS="http://localhost:${E2E_WEB_PORT},http://127.0.0.1:${E2E_WEB_PORT},http://localhost:3000,http://127.0.0.1:3000"
+if [[ -n "${E2E_CORS_EXTRA_ORIGINS:-}" ]]; then
+  CORS_ORIGINS+=",$E2E_CORS_EXTRA_ORIGINS"
+  echo "[api] CORS extra: $E2E_CORS_EXTRA_ORIGINS"
+fi
+
 echo "[api] iniciando bootRun em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HOST:$E2E_DB_PORT)..."
 : > "$LOG_FILE"
 
@@ -93,7 +112,14 @@ echo "[api] iniciando bootRun em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HO
     DB_DATABASE="$E2E_DB_NAME" \
     DB_USERNAME="$E2E_DB_USER" \
     DB_PASSWORD="$E2E_DB_PASSWORD" \
-    CORS_ALLOWED_ORIGINS="http://localhost:${E2E_WEB_PORT},http://127.0.0.1:${E2E_WEB_PORT},http://localhost:3000,http://127.0.0.1:3000" \
+    CORS_ALLOWED_ORIGINS="$CORS_ORIGINS" \
+    WHATSAPP_NOTIFICATIONS_ENABLED="${WHATSAPP_NOTIFICATIONS_ENABLED:-false}" \
+    WHATSAPP_PROVIDER="${WHATSAPP_PROVIDER:-noop}" \
+    WAHA_BASE_URL="${WAHA_BASE_URL:-}" \
+    WAHA_SESSION="${WAHA_SESSION:-$E2E_WAHA_SESSION}" \
+    WAHA_API_KEY="${WAHA_API_KEY:-}" \
+    WHATSAPP_DEV_REDIRECT_TO="${WHATSAPP_DEV_REDIRECT_TO:-}" \
+    WHATSAPP_DEV_ALLOWLIST="${WHATSAPP_DEV_ALLOWLIST:-}" \
     ./gradlew :apps:api:bootRun --no-daemon --console=plain
 ) >>"$LOG_FILE" 2>&1 &
 
