@@ -26,7 +26,8 @@
 # --front-ref <ref> (fallback: E2E_FRONT_REF): mesma semântica para o front
 # (web-start.sh --ref, $E2E_RUNS_DIR/web.worktree, repo FRONT_DIR).
 # Depois de subir, N>=2 compara a versão do Flyway de cada worker com a do w1 e
-# aborta se divergir (API de branches diferentes na matriz).
+# aborta se divergir (API de branches diferentes na matriz). Essa checagem roda
+# SEMPRE com N>=2, inclusive sem --ref/--front-ref.
 #
 # Isolamento por worker k (k=1 é a stack padrão, compatível com o quickstart):
 #   E2E_RUNS_DIR          .runs            | .runs/w<k>

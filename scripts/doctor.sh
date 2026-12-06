@@ -158,7 +158,7 @@ print_component_sha() {
   if [[ -n "$info" ]]; then
     echo "[INFO] $label em uso: ${info%% *} (${info#* })"
   else
-    echo "[INFO] $label em uso: SHA desconhecido (repo $(component_repo "$comp") inacessível)"
+    echo "[INFO] $label em uso: indisponível (sem worktree --ref e repo '$(component_repo "$comp")' vazio, inexistente ou fora do git)"
   fi
 }
 print_component_sha "API" api

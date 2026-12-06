@@ -64,6 +64,23 @@ fi
 # --ref cria um worktree detached da ref (em $RUNS_DIR/worktrees/front-<ref>, prefixo
 # para não colidir com o worktree da API na mesma ref) e roda o front de lá;
 # web-stop.sh remove o worktree.
+cleanup_worktree() {
+  if [[ -f "$WORKTREE_FILE" ]]; then
+    local base_repo wt_dir
+    base_repo="$(sed -n '1p' "$WORKTREE_FILE")"
+    wt_dir="$(sed -n '2p' "$WORKTREE_FILE")"
+    if [[ -n "$wt_dir" && -d "$wt_dir" ]]; then
+      git -C "$base_repo" worktree remove --force "$wt_dir" 2>/dev/null || rm -rf "$wt_dir"
+      echo "[web] worktree temporário removido ($wt_dir)." >&2
+    fi
+    rm -f "$WORKTREE_FILE"
+  fi
+}
+
+# Worktree registrado por um start anterior que não passou pelo stop (crash,
+# kill): remove a worktree de fato, não só o arquivo, antes de subir de novo.
+cleanup_worktree
+
 if [[ -n "$GIT_REF" ]]; then
   BASE_REPO="${TARGET_DIR:-$FRONT_DIR}"
   SAFE_REF="${GIT_REF//[^a-zA-Z0-9._-]/_}"
@@ -78,21 +95,8 @@ if [[ -n "$GIT_REF" ]]; then
   printf '%s\n%s\n' "$BASE_REPO" "$WT_DIR" > "$WORKTREE_FILE"
 else
   TARGET_DIR="${TARGET_DIR:-$FRONT_DIR}"
-  rm -f "$WORKTREE_FILE"
 fi
 
-cleanup_worktree() {
-  if [[ -f "$WORKTREE_FILE" ]]; then
-    local base_repo wt_dir
-    base_repo="$(sed -n '1p' "$WORKTREE_FILE")"
-    wt_dir="$(sed -n '2p' "$WORKTREE_FILE")"
-    if [[ -n "$wt_dir" && -d "$wt_dir" ]]; then
-      git -C "$base_repo" worktree remove --force "$wt_dir" 2>/dev/null || rm -rf "$wt_dir"
-      echo "[web] worktree temporário removido ($wt_dir)." >&2
-    fi
-    rm -f "$WORKTREE_FILE"
-  fi
-}
 
 if [[ ! -f "$TARGET_DIR/pubspec.yaml" ]]; then
   echo "[web] pubspec.yaml não encontrado em: $TARGET_DIR" >&2

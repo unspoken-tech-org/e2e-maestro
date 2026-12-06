@@ -43,6 +43,23 @@ if port_in_use "$E2E_API_PORT"; then
   exit 1
 fi
 
+cleanup_worktree() {
+  if [[ -f "$WORKTREE_FILE" ]]; then
+    local base_repo wt_dir
+    base_repo="$(sed -n '1p' "$WORKTREE_FILE")"
+    wt_dir="$(sed -n '2p' "$WORKTREE_FILE")"
+    if [[ -n "$wt_dir" && -d "$wt_dir" ]]; then
+      git -C "$base_repo" worktree remove --force "$wt_dir" 2>/dev/null || rm -rf "$wt_dir"
+      echo "[api] worktree temporário removido ($wt_dir)." >&2
+    fi
+    rm -f "$WORKTREE_FILE"
+  fi
+}
+
+# Worktree registrado por um start anterior que não passou pelo stop (crash,
+# kill): remove a worktree de fato, não só o arquivo, antes de subir de novo.
+cleanup_worktree
+
 if [[ -n "$GIT_REF" ]]; then
   BASE_REPO="${TARGET_DIR:-$API_DIR}"
   SAFE_REF="${GIT_REF//[^a-zA-Z0-9._-]/_}"
@@ -57,21 +74,8 @@ if [[ -n "$GIT_REF" ]]; then
   printf '%s\n%s\n' "$BASE_REPO" "$WT_DIR" > "$WORKTREE_FILE"
 else
   TARGET_DIR="${TARGET_DIR:-$API_DIR}"
-  rm -f "$WORKTREE_FILE"
 fi
 
-cleanup_worktree() {
-  if [[ -f "$WORKTREE_FILE" ]]; then
-    local base_repo wt_dir
-    base_repo="$(sed -n '1p' "$WORKTREE_FILE")"
-    wt_dir="$(sed -n '2p' "$WORKTREE_FILE")"
-    if [[ -n "$wt_dir" && -d "$wt_dir" ]]; then
-      git -C "$base_repo" worktree remove --force "$wt_dir" 2>/dev/null || rm -rf "$wt_dir"
-      echo "[api] worktree temporário removido ($wt_dir)." >&2
-    fi
-    rm -f "$WORKTREE_FILE"
-  fi
-}
 
 if [[ ! -x "$TARGET_DIR/gradlew" ]]; then
   echo "[api] gradlew não encontrado em: $TARGET_DIR" >&2

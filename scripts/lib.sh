@@ -184,6 +184,8 @@ component_sha() {
     return 0
   fi
   repo="$(component_repo "$comp")"
+  # API_DIR/FRONT_DIR vazio ou inexistente: nada (o doctor mostra "indisponível").
+  [[ -n "$repo" && -d "$repo" ]] || return 0
   sha="$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)"
   [[ -n "$sha" ]] && printf '%s checkout:%s(%s)\n' "$sha" "$repo" "$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)"
   return 0
