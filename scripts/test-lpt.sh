@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Teste do escalonador LPT do run-suite.sh (WORKS-64): cobertura dos grupos/flows
 # default sem duplicação nem omissão e desbalanceamento estimado entre workers < 15%
-# para --jobs 1..4 (a CLI aceita 1..3, o limite do workers-up.sh; 4 é testado aqui
+# para --jobs 1..4 (a CLI aceita 1..6 desde o portless/WORKS-60; 4 é testado aqui
 # para garantir que o escalonador é genérico e não tem divisão hardcoded).
 #
 # Não toca na stack: só carrega as funções de run-suite.sh (RUN_SUITE_SOURCE_ONLY=1).

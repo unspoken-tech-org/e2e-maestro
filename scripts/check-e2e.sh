@@ -465,6 +465,11 @@ LINT_TEST_OUT="$(mktemp)"
 bash "$E2E_ROOT/scripts/test-check-e2e.sh" >"$LINT_TEST_OUT" 2>&1 || { cat "$LINT_TEST_OUT"; fail=1; }
 tail -1 "$LINT_TEST_OUT"; rm -f "$LINT_TEST_OUT"
 
+echo "4f) Testing portless session isolation (test-portless.sh: nomes, CORS, rotas por sessão)..."
+PORTLESS_TEST_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/test-portless.sh" >"$PORTLESS_TEST_OUT" 2>&1 || { cat "$PORTLESS_TEST_OUT"; fail=1; }
+tail -1 "$PORTLESS_TEST_OUT"; rm -f "$PORTLESS_TEST_OUT"
+
 if (( fail != 0 )); then
   echo "check-e2e.sh FAILED"
   exit 1

@@ -44,7 +44,10 @@ if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
   exit 1
 fi
 
-if port_in_use "$E2E_API_PORT"; then
+# Modo portless: a porta efêmera desta stack pode ter sido tomada por outra sessão
+# enquanto ela estava parada — e2e_port_reserve realoca e regrava ports.env (a rota
+# é re-registrada no fim). Porta pinada/modo legado: erro, como sempre.
+if ! e2e_port_reserve E2E_API_PORT api; then
   echo "[api] porta $E2E_API_PORT já está ocupada por outro processo." >&2
   exit 1
 fi
@@ -242,10 +245,10 @@ else
   rm -f "$RUNS_DIR/api.whatsapp"
 fi
 
-# stack-up.sh --extra-origin exporta E2E_CORS_EXTRA_ORIGINS (CSV) para outras origens.
-CORS_ORIGINS="http://localhost:${E2E_WEB_PORT},http://127.0.0.1:${E2E_WEB_PORT},http://localhost:3000,http://127.0.0.1:3000"
+# Origens aceitas pela API: loopback do worker + URL pública do Flutter Web desta
+# sessão (HTTPS do portless) + `stack-up.sh --extra-origin`. Sem duplicatas.
+CORS_ORIGINS="$(e2e_cors_origins)"
 if [[ -n "${E2E_CORS_EXTRA_ORIGINS:-}" ]]; then
-  CORS_ORIGINS+=",$E2E_CORS_EXTRA_ORIGINS"
   echo "[api] CORS extra: $E2E_CORS_EXTRA_ORIGINS"
 fi
 
@@ -287,7 +290,11 @@ for i in $(seq 1 "$TIMEOUT_SEC"); do
     exit 1
   fi
   if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
+    # Rota da sessão (portless): https://w<k>-api.<sessão>.localhost -> esta API.
+    # Sem ela o navegador/cenários não enxergam a API desta stack.
+    e2e_route_register "$E2E_WORKER" api "$E2E_API_PORT" || true
     echo "[api] pronta em $HEALTH_URL (${i}s, pid=$API_PID)."
+    echo "[api] origem CORS do web: $(e2e_web_url)"
     exit 0
   fi
   sleep 1

@@ -23,8 +23,10 @@
 # (web-start.sh --ref). Em --jobs N>=2 o workers-up.sh também compara a versão do
 # Flyway dos workers com a do w1 e aborta antes do primeiro flow se divergir.
 #
-# --jobs N (1..3, default 1 = comportamento sequencial de sempre):
+# --jobs N (1..6, default 1 = comportamento sequencial de sempre):
 #   - garante os workers 2..N no ar via workers-up.sh (stacks isoladas: DB/portas/.runs/w<k>);
+#     no modo portless (default) cada stack ganha portas efêmeras e uma rota própria
+#     (https://w<k>-web.<sessão>.localhost), então N pode passar de 3 sem colisão;
 #     workers que ESTE comando subiu são derrubados no EXIT, salvo E2E_KEEP_WORKERS=1
 #     (ou --keep-workers). Workers que já estavam saudáveis nunca são derrubados;
 #   - distribui os grupos por LPT dinâmico (Largest Processing Time): ordena os grupos
@@ -580,7 +582,7 @@ while [[ $# -gt 0 ]]; do
       ;;
     --dry-run) DRY_RUN=1; shift ;;
     --jobs|-j)
-      [[ $# -ge 2 ]] || { echo "--jobs exige um valor (1..3)." >&2; exit 2; }
+      [[ $# -ge 2 ]] || { echo "--jobs exige um valor (1..6)." >&2; exit 2; }
       JOBS="$2"; shift 2 ;;
     --jobs=*) JOBS="${1#--jobs=}"; shift ;;
     --keep-workers) KEEP_WORKERS=1; shift ;;
@@ -607,8 +609,8 @@ while [[ $# -gt 0 ]]; do
     *) ARGS+=("$1"); shift ;;
   esac
 done
-if [[ ! "$JOBS" =~ ^[1-3]$ ]]; then
-  echo "--jobs inválido: '$JOBS' (use 1, 2 ou 3)." >&2
+if [[ ! "$JOBS" =~ ^[1-6]$ ]]; then
+  echo "--jobs inválido: '$JOBS' (use 1..6)." >&2
   exit 2
 fi
 
@@ -872,6 +874,13 @@ mkdir -p "$MAIN_RUNS"
 echo "=== SUÍTE PARALELA: jobs=$JOBS grupos=(${SELECTED[*]}) ==="
 print_lpt_plan
 
+# Modo portless (WORKS-60): cada worker tem rota própria na sessão atual; o teardown
+# remove só essas rotas (workers-down.sh / *-stop.sh nunca derrubam o proxy).
+PORTLESS_INFO="$(bash -c 'source "$1" >/dev/null; [[ "$E2E_PORTLESS" == 1 ]] && printf "%s" "$E2E_SESSION"' _ "$E2E_ROOT/scripts/lib.sh")"
+if [[ -n "$PORTLESS_INFO" ]]; then
+  echo "=== portless: sessão $PORTLESS_INFO (rotas https://w<k>-<serviço>.$PORTLESS_INFO.localhost) ==="
+fi
+
 # Com --ref/--front-ref: TODO worker k>=2 com algum componente no ar é conferido
 # antes do trap (only_up: confere só o que está de pé). Componente no ar em outra ref
 # ou sem ref recusa aqui, sem marcar nada para derrubar.
@@ -966,6 +975,10 @@ for k in "${ACTIVE[@]}"; do
   : >"${RESULT_FILE[$k]}"
   # shellcheck disable=SC2086 # W[k] é uma lista de grupos separada por espaço
   (
+    # Estado/portas da stack do chamador não vazam para o worker: o env_lines do
+    # workers-up.sh é a fonte única (no modo portless, portas efêmeras + E2E_WORKER).
+    unset E2E_RUNS_DIR E2E_DB_NAME E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT \
+      E2E_WAHA_PORT E2E_STORAGE_NAMESPACE E2E_WORKER E2E_WEB_URL E2E_PROXY_URL E2E_API_URL
     eval "$env_lines"
     export E2E_SUITE_RESULT_FILE="${RESULT_FILE[$k]}"
     # A ref já foi conferida/aplicada pelo orquestrador; o filho (--jobs 1) não reconfere.

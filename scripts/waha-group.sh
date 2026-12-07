@@ -32,7 +32,11 @@ source "$(dirname "$0")/lib.sh"
 STATE="$RUNS_DIR/waha-group.state"
 MARKER="$RUNS_DIR/api.whatsapp"
 SOURCE_FILE="$RUNS_DIR/api.source"
+# A API fala com o Fake WAHA por loopback (WAHA_BASE_URL) — no modo portless a porta é
+# efêmera por stack, então WAHA_URL sai do E2E_WAHA_PORT resolvido em lib.sh. A rota
+# https://w<k>-waha.<sessão>.localhost (WAHA_PUBLIC_URL) é só para inspeção manual.
 WAHA_URL="http://127.0.0.1:$E2E_WAHA_PORT"
+WAHA_PUBLIC_URL="$(e2e_waha_url)"
 MOCK="http://$E2E_WAHA_HOST:$E2E_WAHA_PORT/_mock"
 
 waha_up() { curl -fsS --max-time 2 "$MOCK/health" >/dev/null 2>&1; }
@@ -204,7 +208,12 @@ case "$cmd" in
   status)
     echo "api.whatsapp: $(cat "$MARKER" 2>/dev/null || echo '(noop)')"
     echo "api.source: $({ tr '\n' ' ' <"$SOURCE_FILE"; } 2>/dev/null || echo '(ausente)')"
-    if waha_up; then echo "Fake WAHA: no ar em $WAHA_URL"; else echo "Fake WAHA: fora do ar ($WAHA_URL)"; fi
+    if waha_up; then
+      echo "Fake WAHA: no ar em $WAHA_URL"
+      [[ "$E2E_PORTLESS" == 1 ]] && echo "Fake WAHA (rota da sessão): $WAHA_PUBLIC_URL"
+    else
+      echo "Fake WAHA: fora do ar ($WAHA_URL)"
+    fi
     if [[ -s "$STATE" ]]; then echo "estado do up:"; cat "$STATE"; fi
     exit 0
     ;;

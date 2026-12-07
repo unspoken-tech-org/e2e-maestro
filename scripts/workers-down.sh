@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Derruba as stacks extras dos workers (Web -> Proxy -> API), sem deixar processo órfão
-# nem porta aberta. Por padrão NUNCA toca no Worker 1 nem no Postgres.
+# Derruba as stacks extras dos workers (Web -> Proxy -> API), sem deixar processo órfão,
+# porta aberta nem rota portless pendente. Por padrão NUNCA toca no Worker 1 nem no
+# Postgres nem no proxy compartilhado do portless.
 #
 # Uso:
 #   bash e2e-maestro/scripts/workers-down.sh            # todos os workers k>=2 achados em .runs/w*
@@ -9,12 +10,14 @@
 #   bash e2e-maestro/scripts/workers-down.sh --all      # workers k>=2 + Worker 1 + Postgres (db-down.sh)
 #
 # As databases workshop_db_w<k> não são removidas (somem junto com o container no --all).
+# No modo portless, o teardown remove SÓ as rotas desta sessão (w<k>-*.<sessão>);
+# `portless proxy stop`/`clean` nunca são usados (o daemon é compartilhado).
 set -euo pipefail
 E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SCRIPTS="$E2E_ROOT/scripts"
 
 usage() {
-  sed -n 2,10p "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n 2,17p "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -43,20 +46,28 @@ if [[ -z "${1:-}" || $ALL -eq 1 ]]; then
   done
 fi
 
-unset E2E_RUNS_DIR E2E_DB_NAME E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_STORAGE_NAMESPACE E2E_WAHA_PORT
+unset E2E_RUNS_DIR E2E_DB_NAME E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_STORAGE_NAMESPACE E2E_WAHA_PORT E2E_WORKER
 
 down_worker() {
   local k="$1"
   (
-    # A tabela de portas vive em workers-up.sh (--env); k=1 é a stack padrão.
+    # A tabela de portas/URLs vive em workers-up.sh (--env); k=1 é a stack padrão.
     eval "$(bash "$SCRIPTS/workers-up.sh" --env "$k")"
-    echo "[workers] === derrubando w$k (web :$E2E_WEB_PORT, proxy :$E2E_PROXY_PORT, api :$E2E_API_PORT) ==="
+    # lib.sh: portas efêmeras e rotas desta stack (modo portless).
+    # shellcheck source=scripts/lib.sh
+    source "$SCRIPTS/lib.sh" >/dev/null
+    local sess_label=""
+    [[ "$E2E_PORTLESS" == 1 ]] && sess_label=", sessão $E2E_SESSION"
+    echo "[workers] === derrubando w$k (web :$E2E_WEB_PORT, proxy :$E2E_PROXY_PORT, api :$E2E_API_PORT$sess_label) ==="
     bash "$SCRIPTS/web-stop.sh"   || true
     bash "$SCRIPTS/proxy-stop.sh" || true
     bash "$SCRIPTS/api-stop.sh"   || true
     # Fake WAHA do grupo ocom (waha-group.sh), se tiver ficado de pé.
     if [[ -f "$E2E_RUNS_DIR/waha.pid" ]]; then bash "$SCRIPTS/waha-mock-stop.sh" || true; fi
     rm -f "$E2E_RUNS_DIR/waha-group.state"
+    # Rotas portless que sobraram desta stack (ex.: stop de componente que falhou).
+    # Só as desta sessão: outra sessão em paralelo segue intacta.
+    e2e_routes_teardown_stack
     local busy=()
     for port in "$E2E_WEB_PORT" "$E2E_PROXY_PORT" "$E2E_API_PORT"; do
       if python3 -c "import socket, sys; s=socket.socket(); s.settimeout(1); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1])))==0 else 1)" "$port"; then

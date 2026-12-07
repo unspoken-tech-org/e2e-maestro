@@ -55,10 +55,20 @@ if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
   exit 1
 fi
 
-if port_in_use "$E2E_WEB_PORT"; then
+# Modo portless: porta efêmera desta stack (realocada se outra sessão tomou a antiga).
+if ! e2e_port_reserve E2E_WEB_PORT web; then
   echo "[web] porta $E2E_WEB_PORT já está ocupada." >&2
   exit 1
 fi
+
+# Host de bind: no modo legado o default do Flutter (`localhost`); no portless a rota
+# aponta para 127.0.0.1:<porta>, então o servidor precisa escutar ali de fato.
+WEB_HOSTNAME="localhost"
+[[ "$E2E_PORTLESS" == 1 ]] && WEB_HOSTNAME="127.0.0.1"
+# BASE_URL do app: origem do PROXY do worker (AppConfig aceita https://) — o app fala
+# com a API sempre pelo proxy de falhas, nunca direto.
+BASE_URL="$(e2e_proxy_url)"
+WEB_URL="$(e2e_web_url)"
 
 # Uso: web-start.sh [--ref <ref>] [diretório]. Sem nada: FRONT_DIR do .env.
 # --ref cria um worktree detached da ref (em $RUNS_DIR/worktrees/front-<ref>, prefixo
@@ -105,7 +115,7 @@ if [[ ! -f "$TARGET_DIR/pubspec.yaml" ]]; then
 fi
 
 DART_DEFINES=(
-  "--dart-define=BASE_URL=http://127.0.0.1:$E2E_PROXY_PORT"
+  "--dart-define=BASE_URL=$BASE_URL"
   "--dart-define=STORAGE_NAMESPACE=$E2E_STORAGE_NAMESPACE"
   "--dart-define=RESET_STORAGE=$RESET_STORAGE"
   # Sem isso o Flutter Web não materializa a árvore DOM de semântica e os
@@ -125,14 +135,14 @@ if [[ "$USE_DEV_KEY" == "true" ]]; then
   DART_DEFINES+=("--dart-define=DEV_API_KEY=$KEY_TO_USE")
 fi
 
-echo "[web] iniciando Flutter Web em $TARGET_DIR (http://localhost:$E2E_WEB_PORT -> proxy :$E2E_PROXY_PORT, devKey=$USE_DEV_KEY)..."
+echo "[web] iniciando Flutter Web em $TARGET_DIR (http://$WEB_HOSTNAME:$E2E_WEB_PORT -> proxy $BASE_URL, devKey=$USE_DEV_KEY)..."
 : > "$LOG_FILE"
 
 (
   cd "$TARGET_DIR"
   exec setsid flutter run \
     -d web-server \
-    --web-hostname=localhost \
+    --web-hostname="$WEB_HOSTNAME" \
     --web-port="$E2E_WEB_PORT" \
     "${DART_DEFINES[@]}"
 ) >>"$LOG_FILE" 2>&1 &
@@ -148,8 +158,16 @@ for i in $(seq 1 "$TIMEOUT_SEC"); do
     cleanup_worktree
     exit 1
   fi
-  if grep -q "is being served at" "$LOG_FILE" 2>/dev/null && curl -fsS "http://localhost:$E2E_WEB_PORT" >/dev/null 2>&1; then
-    echo "[web] pronto em http://localhost:$E2E_WEB_PORT (${i}s, pid=$WEB_PID)."
+  if grep -q "is being served at" "$LOG_FILE" 2>/dev/null && curl -fsS "http://$WEB_HOSTNAME:$E2E_WEB_PORT" >/dev/null 2>&1; then
+    # Rota da sessão: https://w<k>-web.<sessão>.localhost -> Flutter Web deste worker.
+    # Host é reescrito para 127.0.0.1:<porta> (o que o dev server espera).
+    e2e_route_register "$E2E_WORKER" web "$E2E_WEB_PORT" \
+      --upstream "http://127.0.0.1:$E2E_WEB_PORT" || true
+    if [[ "$E2E_PORTLESS" == 1 ]] && ! curl -fsS --max-time 10 "$WEB_URL" >/dev/null 2>&1; then
+      echo "[web] AVISO: a rota $WEB_URL não respondeu; confira 'portless doctor' (CA confiável?) e 'portless list'." >&2
+    fi
+    echo "[web] pronto em http://$WEB_HOSTNAME:$E2E_WEB_PORT (${i}s, pid=$WEB_PID)."
+    echo "[web] URL do Maestro: $WEB_URL (BASE_URL=$BASE_URL)"
     exit 0
   fi
   sleep 1
