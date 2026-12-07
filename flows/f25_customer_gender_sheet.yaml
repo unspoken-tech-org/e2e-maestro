@@ -30,13 +30,16 @@ url: http://localhost:3000
       id: "customerDetail.saveEditCustomer"
     timeout: 15000
 - assertVisible: ".*Feminino.*"
-# Persistência: reabre a ficha
-- runFlow:
-    file: subflows/open_customer_detail.yaml
-    env:
-      CUSTOMER_NAME: Paulo Sexo Ficha
-      CUSTOMER_ID: "${GENDER_CPF_CUSTOMER}"
-- assertVisible: ".*Feminino.*"
+# Persistência: recarrega o app (launchApp) e volta direto à ficha por deep link — a ficha é
+# remontada e busca o cliente na API, então o "Feminino" lido abaixo é o valor persistido, não
+# o estado do formulário que acabou de salvar. O caminho "lista -> busca -> card" já é
+# exercitado no início do flow (open_customer_detail) e no cliente CNPJ (nav_customer_detail).
+# PERSISTENCE_RELOAD: reabre o app para provar o Sexo persistido após reload completo.
+- runFlow: subflows/boot_home.yaml
+- openLink: "http://localhost:3000/#/customer/${GENDER_CPF_CUSTOMER}"
+- extendedWaitUntil:
+    visible: ".*Feminino.*"
+    timeout: 15000
 # Trocar CPF por CNPJ na edição bloqueia o Sexo; cancelar mantém os dados
 - tapOn:
     id: "customerDetail.editCustomer"

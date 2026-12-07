@@ -127,8 +127,8 @@ url: http://localhost:3000
     visible:
       id: "customerDetail.device.AP-${MILA_DEVICE}.newOrder"
     timeout: 15000
-- waitForAnimationToEnd:
-    timeout: 5000
+# Sem waitForAnimationToEnd: o retry abaixo já espera a condição real (newOrder.problemInput)
+# e reexecuta o tap; uma espera fixa por animação só somava tempo e escondia a condição.
 - retry:
     maxRetries: 3
     commands:

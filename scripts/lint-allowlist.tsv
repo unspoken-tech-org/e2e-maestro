@@ -31,7 +31,6 @@ reload-multi	f24_order_accessories_edit.yaml	reload:subflows/open_order.yaml	leg
 reload-multi	f24_revision_unmark_keeps_origin.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
 reload-multi	f24_undo_close_restores_status.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
 reload-multi	f24_warranty_restore_from_not_approved.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
-reload-multi	f25_customer_gender_sheet.yaml	reload:subflows/open_customer_detail.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
 reload-multi	faults/f24_merge_502.yaml	reload:subflows/open_customer_detail.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
 reload-multi	faults/f24_new_order_atomic_502.yaml	reload:subflows/open_customer_detail.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
 retry-block	f24_customer_register_secondary_phones.yaml	retry	legado: retry cobre instabilidade conhecida do overlay do Flutter Web; remover quando o Front estabilizar	WORKS-61	2027-03-31
@@ -70,5 +69,3 @@ wait-animation	f24_new_order_from_customer_detail.yaml	waitForAnimationToEnd	leg
 wait-animation	f24_new_order_search_not_found.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
 wait-animation	f24_new_order_search_not_found.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
 wait-animation	f26_referencia_prazo_ciclo_medio.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
-wait-animation	f26_templates_bloqueados.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
-wait-animation	f26_templates_notificacoes.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
