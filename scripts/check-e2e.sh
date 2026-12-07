@@ -6,23 +6,30 @@ E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
 FLOWS_DIR="$E2E_ROOT/flows"
 ALLOWLIST="$E2E_ROOT/scripts/lint-allowlist.tsv"
+SUITE_SCRIPT="$E2E_ROOT/scripts/run-suite.sh"
 LINT_ONLY=0
+ORPHANS_ONLY=0
 
 usage() {
   cat <<'USAGE'
-Uso: check-e2e.sh [--lint-only] [--flows-dir DIR] [--allowlist FILE]
+Uso: check-e2e.sh [--lint-only] [--orphans-only] [--flows-dir DIR] [--allowlist FILE]
+                   [--suite-script FILE]
 
   --lint-only        roda apenas o lint de flows (checks 4d) — usado por test-check-e2e.sh
-  --flows-dir DIR    diretório de flows a lintar (padrão: <repo>/flows)
+  --orphans-only     roda apenas o guardrail de flows órfãos (check 4l) — usado por test-check-e2e.sh
+  --flows-dir DIR    diretório de flows a lintar/auditar (padrão: <repo>/flows)
   --allowlist FILE   allowlist legada do lint (padrão: <repo>/scripts/lint-allowlist.tsv)
+  --suite-script FILE  run-suite.sh que registra os flows (padrão: <repo>/scripts/run-suite.sh)
 USAGE
 }
 
 while (( $# )); do
   case "$1" in
     --lint-only) LINT_ONLY=1; shift ;;
+    --orphans-only) ORPHANS_ONLY=1; shift ;;
     --flows-dir) FLOWS_DIR="${2:?--flows-dir exige um diretório}"; shift 2 ;;
     --allowlist) ALLOWLIST="${2:?--allowlist exige um arquivo}"; shift 2 ;;
+    --suite-script) SUITE_SCRIPT="${2:?--suite-script exige um arquivo}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "check-e2e.sh: argumento desconhecido: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -322,6 +329,94 @@ print("OK: lint de flows: %d flow(s), %d violação(ões) tolerada(s) pela allow
 PY
 }
 
+# Guardrail de flows órfãos (check 4l): todo `*.yaml` sob $FLOWS_DIR precisa estar
+# registrado em scripts/run-suite.sh, nos arrays `*_FLOWS=(...)` ou nas chamadas
+# `run_fault ... "faults/<arquivo>.yaml"`. Sem isso um flow novo passa a existir no
+# repositório sem nunca rodar na suíte (dívida silenciosa). Exceções explícitas abaixo.
+run_orphan_flows_check() {
+  python3 - "$FLOWS_DIR" "$SUITE_SCRIPT" <<'PY'
+import glob, os, re, sys
+
+flows_dir, suite_script = sys.argv[1], sys.argv[2]
+
+# Não são órfãos por definição (documentados aqui, não no run-suite.sh):
+#   - config.yaml      configuração global do Maestro, não é flow;
+#   - subflows/**      bibliotecas de passos, incluídas por outros flows via runFlow;
+#   - auth/**          setup de autenticação (ex.: auth/sad_auth_setup.yaml roda isolado
+#                      com `web-start.sh --no-dev-key`);
+#   - STANDALONE_FLOWS legados que rodam avulsos de propósito.
+FILE_EXCEPTIONS = {"config.yaml"}
+DIR_EXCEPTIONS = ("auth/", "subflows/")
+
+# Smokes onda2_* ficam fora do `base` e continuam no config.yaml para rodar avulsos
+# (ver o cabeçalho de scripts/run-suite.sh): legado consciente, não órfão.
+STANDALONE_FLOWS = {
+    "onda2_customer_devices_and_duplicates.yaml",
+    "onda2_home_dashboard.yaml",
+    "onda2_new_service_order.yaml",
+    "onda2_order_details_decision13.yaml",
+    "onda2_orders_list_search.yaml",
+}
+
+# `smoke_customers.yaml` já está em BASE_FLOWS e os `faults/*.yaml` já são passados ao
+# run_fault: NÃO entram aqui. Um fault novo sem `run_fault` correspondente é órfão.
+
+if not os.path.isdir(flows_dir):
+    print("FAIL: guardrail de flows órfãos: diretório ausente: " + flows_dir)
+    sys.exit(1)
+if not os.path.isfile(suite_script):
+    print("FAIL: guardrail de flows órfãos: script da suíte ausente: " + suite_script)
+    sys.exit(1)
+
+# Referências: qualquer token `*.yaml` fora de comentário (arrays *_FLOWS, run_fault,
+# SMOKE_BATCHES ...). Comentários (`# ...`) não registram flow nenhum.
+registered = set()
+for raw in open(suite_script, encoding="utf-8").read().splitlines():
+    line = raw.split("#", 1)[0]
+    if not line.strip():
+        continue
+    for tok in re.findall(r"[A-Za-z0-9_./-]+\.yaml", line):
+        registered.add(os.path.normpath(tok).replace("\\", "/"))
+
+flows = sorted(glob.glob(os.path.join(flows_dir, "**", "*.yaml"), recursive=True))
+if not flows:
+    print("FAIL: guardrail de flows órfãos: nenhum flow YAML encontrado em " + flows_dir)
+    sys.exit(1)
+
+orphans = []
+for path in flows:
+    rel = os.path.relpath(path, flows_dir).replace("\\", "/")
+    if os.path.basename(rel) in FILE_EXCEPTIONS:
+        continue
+    if any(rel.startswith(d) for d in DIR_EXCEPTIONS):
+        continue
+    if rel in STANDALONE_FLOWS:
+        continue
+    if rel in registered:
+        continue
+    orphans.append(rel)
+
+if orphans:
+    print("FAIL: guardrail de flows órfãos: %d flow(s) em %s sem registro em %s:"
+          % (len(orphans), os.path.join(flows_dir, "").rstrip(os.sep), os.path.basename(suite_script)))
+    for rel in orphans:
+        print("  - flows/" + rel)
+    print("Como corrigir: registre cada flow acima em um grupo de scripts/run-suite.sh")
+    print("  (adicione-o ao array *_FLOWS=(...) do lote/cenário certo ou crie a chamada")
+    print('  `run_fault ... "faults/<arquivo>.yaml"` para um flow de fault).')
+    print("Se o flow roda avulso/legado de propósito, justifique-o em STANDALONE_FLOWS neste check.")
+    sys.exit(1)
+
+print("OK: guardrail de flows órfãos: %d flow(s) auditado(s), todos registrados em %s"
+      " (ou exceções explícitas)" % (len(flows), os.path.basename(suite_script)))
+PY
+}
+
+if (( ORPHANS_ONLY != 0 )); then
+  run_orphan_flows_check
+  exit 0
+fi
+
 if (( LINT_ONLY != 0 )); then
   run_flow_lint
   exit 0
@@ -495,6 +590,9 @@ echo "4k) Testing Flutter Web profile mode (test-web-profile.sh: cache por SHA, 
 WEB_PROFILE_OUT="$(mktemp)"
 bash "$E2E_ROOT/scripts/test-web-profile.sh" >"$WEB_PROFILE_OUT" 2>&1 || { cat "$WEB_PROFILE_OUT"; fail=1; }
 tail -1 "$WEB_PROFILE_OUT"; rm -f "$WEB_PROFILE_OUT"
+
+echo "4l) Checking orphan flows (todo *.yaml de flows/ registrado em run-suite.sh)..."
+run_orphan_flows_check || fail=1
 
 if (( fail != 0 )); then
   echo "check-e2e.sh FAILED"

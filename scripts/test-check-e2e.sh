@@ -326,6 +326,71 @@ Y
 printf 'rule\tflow\tmatch\n' >"$TMP/header/allow.tsv"
 expect "cabeçalho inválido reprova" 1 "cabeçalho deve ser" "" header
 
+# 12) Guardrail de flows órfãos (check-e2e.sh --orphans-only --suite-script): todo *.yaml
+# de flows/ precisa estar registrado no run-suite.sh; config/subflows/auth/standalone são
+# exceções explícitas. Fixture sintética com flows/ + run-suite.sh próprios.
+orphans_fixture() {
+  local dir="$TMP/$1"
+  mkdir -p "$dir/flows/subflows" "$dir/flows/auth" "$dir/flows/faults"
+  printf 'url: http://localhost:3000\n---\n- launchApp\n' >"$dir/flows/config.yaml"
+  printf -- '- launchApp\n' >"$dir/flows/subflows/boot_home.yaml"
+  printf -- '- launchApp\n' >"$dir/flows/auth/sad_auth_setup.yaml"
+  printf -- '- launchApp\n' >"$dir/flows/base_flow.yaml"
+  printf -- '- launchApp\n' >"$dir/flows/faults/known_502.yaml"
+  # Os 5 smokes onda2_* legados: rodam avulsos e vivem na lista STANDALONE_FLOWS do check.
+  printf -- '- launchApp\n' >"$dir/flows/onda2_customer_devices_and_duplicates.yaml"
+  printf -- '- launchApp\n' >"$dir/flows/onda2_home_dashboard.yaml"
+  printf -- '- launchApp\n' >"$dir/flows/onda2_new_service_order.yaml"
+  printf -- '- launchApp\n' >"$dir/flows/onda2_order_details_decision13.yaml"
+  printf -- '- launchApp\n' >"$dir/flows/onda2_orders_list_search.yaml"
+  cat >"$dir/run-suite.sh" <<'SH'
+BASE_FLOWS=(
+  base_flow.yaml   # comentário no fim da linha não invalida o registro
+)
+run_fault "boot_502" "502" "none" "faults/known_502.yaml" "skip_reset" || true
+SH
+}
+
+# expect_orphans <descrição> <rc-esperado> <trecho-esperado> <trecho-proibido> <caso>
+expect_orphans() {
+  local desc="$1" want_rc="$2" want="$3" forbid="$4" dir="$TMP/$5" out rc
+  out="$(bash "$LINT" --orphans-only --flows-dir "$dir/flows" --suite-script "$dir/run-suite.sh" 2>&1)"
+  rc=$?
+  local ok=1
+  (( rc == want_rc )) || ok=0
+  if [[ -n "$want" ]] && ! grep -qF -- "$want" <<<"$out"; then ok=0; fi
+  if [[ -n "$forbid" ]] && grep -qF -- "$forbid" <<<"$out"; then ok=0; fi
+  if (( ok )); then
+    echo "ok   $desc"
+  else
+    echo "FAIL $desc: esperado rc=$want_rc${want:+ + '$want'}${forbid:+ sem '$forbid'}, obtido rc=$rc"
+    printf '%s\n' "$out" | sed 's/^/     | /'
+    fails=$((fails + 1))
+  fi
+}
+
+# 12a) Fixture totalmente registrada (array + run_fault) passa; config/subflows/auth e os
+# 5 standalones legados não contam como órfãos.
+orphans_fixture orf-ok
+expect_orphans "flows todos registrados passam" 0 "OK: guardrail de flows órfãos" "FAIL:" orf-ok
+
+# 12b) Flow de raiz novo e não registrado reprova citando o caminho relativo.
+orphans_fixture orf-raiz
+printf -- '- launchApp\n' >"$TMP/orf-raiz/flows/f99_orphan.yaml"
+expect_orphans "flow de raiz órfão reprova" 1 "f99_orphan.yaml" "OK:" orf-raiz
+expect_orphans "mensagem orienta o run-suite.sh" 1 "registre cada flow acima em um grupo de scripts/run-suite.sh" "" orf-raiz
+
+# 12c) Fault novo fora do run_fault reprova (faults/*.yaml NÃO é exceção).
+orphans_fixture orf-fault
+printf -- '- launchApp\n' >"$TMP/orf-fault/flows/faults/orphan_502.yaml"
+expect_orphans "fault órfão reprova" 1 "faults/orphan_502.yaml" "OK:" orf-fault
+
+# 12d) Registro comentado não vale: o flow continua órfão.
+orphans_fixture orf-comentado
+printf -- '- launchApp\n' >"$TMP/orf-comentado/flows/f28_bar.yaml"
+printf '# f28_bar.yaml\n' >>"$TMP/orf-comentado/run-suite.sh"
+expect_orphans "registro só em comentário reprova" 1 "f28_bar.yaml" "OK:" orf-comentado
+
 if (( fails > 0 )); then
   echo "test-check-e2e.sh: $fails falha(s)"
   exit 1
