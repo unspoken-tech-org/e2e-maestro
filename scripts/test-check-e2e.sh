@@ -265,15 +265,17 @@ mk cascade-ok novo.yaml <<'Y'
 Y
 expect "3 assertVisible entre ações não avisam" 0 "OK: lint de flows" "assert-visible-cascade" cascade-ok
 
-# 10) scroll/swipe cego reprova; scrollUntilVisible passa.
+# 10) scroll/swipe cego reprova (com e sem ':'); scrollUntilVisible passa.
 mk scroll novo.yaml <<'Y'
 - scroll:
     direction: DOWN
 - swipe:
     direction: UP
+- scroll
 Y
 expect "scroll cego reprova" 1 "FAIL: blind-scroll: flows/novo.yaml:3 scroll" "" scroll
 expect "swipe cego reprova" 1 "FAIL: blind-scroll: flows/novo.yaml:5 swipe" "" scroll
+expect "scroll sem ':' reprova" 1 "FAIL: blind-scroll: flows/novo.yaml:7 scroll" "" scroll
 
 mk scroll-ok novo.yaml <<'Y'
 - scrollUntilVisible:

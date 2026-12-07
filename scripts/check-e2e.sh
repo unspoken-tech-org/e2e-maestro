@@ -163,7 +163,7 @@ for path in flows:
             for j in range(i + 1, block_end(i)):
                 m = re.search(r"file:\s*([^\s#]+)", lines[j])
                 if m:
-                    candidates.append(m.group(1))
+                    candidates.append(norm_selector(m.group(1)))
                     break
             for cand in candidates:
                 resolved = os.path.normpath(os.path.join(os.path.dirname(path), cand))
@@ -236,7 +236,7 @@ for path in flows:
 
     # Regra 10: scroll/swipe cego (use scrollUntilVisible com a condição alvo).
     for i, l in top:
-        m = re.match(r"^\s*-\s*(scroll|swipe)\s*:", l)
+        m = re.match(r"^\s*-\s*(scroll|swipe)\b", l)
         if m:
             add("blind-scroll", flow, m.group(1), i + 1,
                 "%s cego: use scrollUntilVisible com a condição alvo" % m.group(1))
