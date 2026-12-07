@@ -8,7 +8,7 @@
 
 Decoupled end-to-end test suite and local orchestration harness for the **Eletroluk Workshop Management System** — running **70+ Maestro flows** against the real Spring Boot API, Flutter Web client, and an isolated `tmpfs` PostgreSQL database with 100% synthetic data.
 
-> **Part of the Eletroluk Full-Stack System:** validates real end-to-end journeys across the backend API ([`workshop_rest_api`](https://github.com/unspoken-tech-org/workshop_rest_api)) and the Flutter client ([`flutter-workshop-front`](https://github.com/unspoken-tech-org/flutter-workshop-front)).
+> **Part of the Eletroluk Full-Stack System:** validates real end-to-end journeys across the backend API ([`workshop_rest_api`](https://github.com/unspoken-tech-org/workshop_rest_api)) and the Flutter client ([`flutter-workshop-front`](https://github.com/unspoken-tech-org/flutter-workshop-front)), governed by the multi-repo workflow hub in [`workshop-coord`](https://github.com/unspoken-tech-org/workshop-coord).
 
 ---
 
