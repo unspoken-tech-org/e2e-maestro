@@ -16,12 +16,28 @@
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
 source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
+# Snapshot do estado final do cenário (cache em ~/.cache/e2e-maestro/db-snapshots):
+# com a mesma massa/migrations/dia, restaura o dump em 1 psql em vez das dezenas de
+# chamadas HTTP abaixo. Opt-out: E2E_DB_SNAPSHOT=0.
+source "$S/db-snapshot.sh"
 api() { bash "$S/api.sh" "$@"; }
 sql() { bash "$S/sql.sh" "$@" >/dev/null; }
 sqlq() { bash "$S/sql.sh" "$1" | grep -Eo '^ *[0-9]+' | tr -d ' ' | head -1; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 
 out="$RUNS_DIR/scenario-lote_f.env"
+
+rc=0
+db_snapshot_try_restore lote_f "${BASH_SOURCE[0]}" "$out" || rc=$?
+if [[ "$rc" == "0" ]]; then
+  cat "$out"
+  exit 0
+fi
+if [[ "$rc" != "1" ]]; then
+  echo "[lote F] ERRO: snapshot restaurado mas sem token da API; verifique a API." >&2
+  exit 1
+fi
+
 : >"$out"
 
 customer() { # nome telefone [cpf]
@@ -243,4 +259,5 @@ print(f"R50_RANGE_END_LABEL={label(today)}")
 print(f"R50_RANGE_COUNT={count}")
 PY
 
+db_snapshot_save lote_f "${BASH_SOURCE[0]}" "$out"
 cat "$out"
