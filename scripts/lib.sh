@@ -71,7 +71,7 @@ if [[ "$E2E_RUNS_DIR" != /* ]]; then
   E2E_RUNS_DIR="$E2E_ROOT/${E2E_RUNS_DIR#./}"
 fi
 RUNS_DIR="$E2E_RUNS_DIR"
-mkdir -p "$RUNS_DIR"
+[[ "${E2E_LIB_READONLY:-0}" == "1" ]] || mkdir -p "$RUNS_DIR"
 
 E2E_DB_HOST="${E2E_DB_HOST:-127.0.0.1}"
 E2E_DB_PORT="${E2E_DB_PORT:-5545}"
@@ -380,6 +380,15 @@ e2e_port_pinned() { [[ -n "${_E2E_PINNED_PORT[${1:-}]:-}" ]]; }
 e2e_ports_ensure() {
   [[ "$E2E_PORTLESS" == 1 ]] || return 0
   local var val used=()
+  if [[ "${E2E_LIB_READONLY:-0}" == "1" ]]; then
+    for var in E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_WAHA_PORT; do
+      val="$(e2e_port_stored "$var")"
+      if [[ "$val" =~ ^[0-9]+$ ]] && ! e2e_caller_set "$var"; then
+        printf -v "$var" '%s' "$val"
+      fi
+    done
+    return 0
+  fi
   for var in E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_WAHA_PORT; do
     val="$(e2e_port_stored "$var")"
     [[ "$val" =~ ^[0-9]+$ ]] || val=""
