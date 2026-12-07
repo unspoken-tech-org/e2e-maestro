@@ -17,6 +17,49 @@
 - **Aliases (retrocompatibilidade da CLI):** `A` = `A1 A2` e `D` = `D1 D2`. Em `--jobs 1` o alias roda o lote inteiro num batch único; em `--jobs N` as metades viram grupos independentes e o escalonador pode mandá-las para workers diferentes.
 - **`legib` foi absorvido por `base`** (`f27_tamanho_fonte_configuracoes` usa o mesmo seed `none`): a suíte default tem 65 flows e não repete o flow. `legib` continua aceito avulso; passar `base legib` junto emite aviso e ignora o `legib` (não duplica).
 
+### Escolha automática por diff (`e2e-impactado.sh`)
+
+`bash e2e-maestro/scripts/e2e-impactado.sh` (WORKS-66) traduz o diff nos grupos acima. Sem flags novas ele mantém o comportamento antigo (só identifiers de `Semantics` removidos/renomeados no front); com `--groups`/`--groups-only` ele soma o mapeamento de caminhos do `flutter-workshop-front`, do `workshop_rest_api` e do próprio `e2e-maestro`.
+
+```bash
+# Relatório completo (identifiers + caminho -> grupos) para a seção "E2E impactado" do PR
+bash e2e-maestro/scripts/e2e-impactado.sh --range origin/feature/<mod>..HEAD \
+  --api ../workshop_rest_api --groups
+
+# Só os grupos (uma linha, ordem canônica do --list): pronto para o run-suite.sh
+bash e2e-maestro/scripts/run-suite.sh \
+  $(bash e2e-maestro/scripts/e2e-impactado.sh --range origin/feature/<mod>..HEAD \
+      --api ../workshop_rest_api --groups-only)
+
+# Em CI, a partir da lista de caminhos (sem git diff)
+git diff --name-only origin/feature/<mod>...HEAD \
+  | bash e2e-maestro/scripts/e2e-impactado.sh --files - --groups-only
+```
+
+Mapeamento implementado (primeiro match vence; `--front`/`--api`/`--files` escolhem a origem):
+
+| Caminho alterado | Grupos |
+| :--- | :--- |
+| `lib/pages/service_orders/new_order/` | `A1 A2` |
+| `lib/pages/service_orders/details/` | `B C D1 D2` |
+| `lib/pages/service_orders/list/` | `F` |
+| `lib/{services,repositories}/service_order/`, `lib/models/service_order/` | `A1 A2 B C D1 D2 F` |
+| `lib/pages/customers/` (`customer_register` soma `A1`), `Customer*` da API | `base cnpj E F` |
+| `lib/pages/customer_devices/`, `lib/widgets/{customer_device,device_details}/`, `CustomerDevice*` da API | `A1 A2 E` |
+| `lib/pages/home/`, `DeviceStatistics*` e alertas operacionais da API | `F ocom` |
+| `lib/pages/settings/messages/`, `whatsapp`/`notification` (front e API) | `ocom ocomoff` |
+| `lib/pages/settings/` (tamanho da fonte) | `base` |
+| `flows/<flow>.yaml` / `flows/subflows/<subflow>.yaml` | grupos do flow (ou dos flows que incluem o subflow) na matriz |
+| `flows/faults/` | `G` |
+| `lib/core/`, `lib/main.dart`, `lib/app_route.dart`, `lib/services/auth/`, `pubspec.*`, boot (`lib/pages/{setup,splash,bootstrap_error,config_error}`) | matriz completa |
+| `db/migration/` (API), `scripts/`, `db/` (seeds/cenários), `flows/config.yaml`, `build.gradle*`, `apps/api/src/main/resources/*` | matriz completa |
+| caminho de código que o mapa não conhece | matriz completa (fail-safe) |
+| `docs/`, `*.md`, `test/` (front), `src/test/` (API) | nenhum grupo — `--groups-only` cai no fallback `smoke` |
+
+- **Nunca pular cobertura por dúvida:** arquivo transversal ou caminho de código fora do mapa força a matriz completa. `--groups-only` nunca imprime lista vazia (lista vazia em `run-suite.sh $(...)` viraria a matriz inteira): sem alteração de código do app, a saída é `smoke` (sanidade barata).
+- **Sub-PR:** rode `--groups-only` e passe o resultado ao `run-suite.sh` (1–2 min no caminho comum) e registre os grupos no relatório do PR. **Fechamento do Module na `main`:** a matriz completa continua obrigatória (`bash e2e-maestro/scripts/run-suite.sh --jobs N`, sem grupos).
+- `--groups-only` sempre sai com `0` (é uso dentro de `$(...)`); o modo legado (sem flags novas) mantém `1` quando algum flow usa um identifier removido. O mapa é validado por `bash e2e-maestro/scripts/test-e2e-impactado.sh`, que roda no `check-e2e.sh`.
+
 ---
 
 
