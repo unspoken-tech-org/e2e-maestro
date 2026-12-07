@@ -46,12 +46,12 @@ Quando usar cada modo:
 ## 3. Particularidades Críticas do Flutter Web no Maestro
 
 ### 3.1. `ensureSemantics()` habilitado no boot
-O `flutter-workshop-front/lib/main.dart` chama `SemanticsBinding.instance.ensureSemantics()` quando `kIsWeb` e o build recebe `--dart-define=WEB_SEMANTICS=true` (o `AppConfig` só aceita o define em debug). Sem isso, o Flutter Web não materializa a árvore DOM de semântica até o primeiro clique de leitor de tela, deixando os seletores `id:` invisíveis.
+O `flutter-workshop-front/lib/main.dart` chama `SemanticsBinding.instance.ensureSemantics()` quando `kIsWeb` e o build recebe `--dart-define=WEB_SEMANTICS=true` (o `AppConfig` aceita o define em `!kReleaseMode` — debug e profile — e ignora em `kReleaseMode`). Sem isso, o Flutter Web não materializa a árvore DOM de semântica até o primeiro clique de leitor de tela, deixando os seletores `id:` invisíveis.
 
 O `scripts/web-start.sh` já passa o define. Fora do Maestro a semântica fica desligada de propósito: forçá-la no debug faz o `<input>` do DOM perder o foco quando um overlay de sugestões entra na árvore de semântica, o que atrapalha quem digita devagar. Para dirigir o app por `Semantics(identifier:)` em outra ferramenta, suba com `--dart-define=WEB_SEMANTICS=true`.
 
 ### 3.2. Mapeamento `Semantics(identifier:)` → `id:`
-Todo controle interativo do front segue a convenção canônica de `Semantics(identifier:)` definida em [flutter-workshop-front/CONVENTIONS.md](../../flutter-workshop-front/CONVENTIONS.md) (`<page>.<element>`, opções `<page>.<element>.<chave>`, cards `<page>.card.<id>`). No Maestro Web, esse identificador mapeia **1:1** para o seletor `id:`:
+Todo controle interativo do front segue a convenção canônica de `Semantics(identifier:)` definida em [flutter-workshop-front/CONVENTIONS.md](../../flutter-workshop-front/CONVENTIONS.md) (`<page>.<element>`, opções `<page>.<element>.<chave>`, cards `<page>.card.<id>`). Para consultar identificadores já expostos pelo Flutter sem grepar o código manualmente, use `bash e2e-maestro/scripts/semantics-index.sh --filter <padrao>` (e `--check-flows` no `check-e2e.sh` valida todos os `id:` dos flows). No Maestro Web, esse identificador mapeia **1:1** para o seletor `id:`:
 
 ```yaml
 - tapOn:
@@ -68,8 +68,8 @@ No Flutter Web, o Maestro lê o atributo `aria-label` do `<input>` como `text` d
   - Valide textos em widgets fora de `<input>` (títulos, cards, chips, badges, dropdowns como `customerDetail.gender` com `text: ".*Feminino.*"`, snackbars, diálogos).
   - Para confirmar que uma edição em `<input>` foi persistida no backend, combine a confirmação visual (snackbar/navegação) com uma consulta rápida via `bash e2e-maestro/scripts/sql.sh "SELECT ..."`.
 
-### 3.4. Timeouts no primeiro boot (DDC)
-A primeira carga do `flutter run -d web-server` (DDC) + auto-login leva alguns segundos. Use sempre `extendedWaitUntil` com `timeout: 30000` após `launchApp`, e `timeout: 15000` após navegações/buscas de rede.
+### 3.4. Timeouts em `extendedWaitUntil` (lint do `check-e2e.sh`)
+O default da stack é `E2E_WEB_MODE=profile` (bundle compilado por SHA, boot rápido; `E2E_WEB_MODE=dev` é opt-out para DDC). O lint determinístico do `scripts/check-e2e.sh` impõe **`timeout <= 15000`** em todo `extendedWaitUntil` de flows normais — `timeout: 30000` só é permitido nas 3 exceções de boot/fault/auth (`subflows/boot_home.yaml`, `faults/sad_proxy_502_boot.yaml`, `auth/sad_auth_setup.yaml`). Em flows novos, use `subflows/boot_home.yaml` / `subflows/nav_*.yaml` e mantenha `timeout <= 15000`.
 
 ### 3.5. Cabeçalho de Flows Web e Subflows
 - Todo flow principal Web começa com:

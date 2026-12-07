@@ -57,11 +57,23 @@ Mapeamento implementado (primeiro match vence; `--front`/`--api`/`--files` escol
 | `docs/`, `*.md`, `test/` (front), `src/test/` (API) | nenhum grupo — `--groups-only` cai no fallback `smoke` |
 
 - **Nunca pular cobertura por dúvida:** arquivo transversal ou caminho de código fora do mapa força a matriz completa. `--groups-only` nunca imprime lista vazia (lista vazia em `run-suite.sh $(...)` viraria a matriz inteira): sem alteração de código do app, a saída é `smoke` (sanidade barata).
-- **Sub-PR:** rode `--groups-only` e passe o resultado ao `run-suite.sh` (1–2 min no caminho comum) e registre os grupos no relatório do PR. **Fechamento do Module na `main`:** a matriz completa continua obrigatória (`bash e2e-maestro/scripts/run-suite.sh --jobs N`, sem grupos).
+- **Sub-PR:** rode `--groups-only` e passe o resultado ao `run-suite.sh` (1–2 min no caminho comum) e registre os grupos no relatório do PR. **Fechamento do Module na `main`:** a matriz completa continua obrigatória (`bash e2e-maestro/scripts/run-matrix.sh --jobs 4`, ou `run-suite.sh --jobs 4` se o `w1` já estiver de pé).
 - `--groups-only` sempre sai com `0` (é uso dentro de `$(...)`); o modo legado (sem flags novas) mantém `1` quando algum flow usa um identifier removido. O mapa é validado por `bash e2e-maestro/scripts/test-e2e-impactado.sh`, que roda no `check-e2e.sh`.
 
 ---
 
+### Bootstrap único em worktrees (`run-matrix.sh`)
+
+Para rodar a suíte paralela sem subir/derrubar o Worker 1 manualmente, use `scripts/run-matrix.sh`:
+
+```bash
+bash e2e-maestro/scripts/run-matrix.sh --jobs 4 \
+  [--api-dir /caminho/api --front-dir /caminho/front --session <id>] [<grupos>]
+```
+
+O wrapper verifica se `w1` (`api`, `proxy`, `web`) já está saudável, sobe apenas os componentes faltantes, executa `run-suite.sh --jobs N` e derruba no `EXIT` somente o que ele próprio subiu (sem nunca chamar `db-up`/`db-down`/`stack-down` no container `e2e-maestro-db`).
+
+---
 
 `run-suite.sh --jobs N` (N = 1..6; default 1 = sequencial, comportamento original) roda os grupos em até 6 stacks completas no mesmo host. O Worker 1 é a stack do quickstart; os demais compartilham só o container Postgres (`:5545`), cada um com database própria.
 
