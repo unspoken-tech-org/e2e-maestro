@@ -22,9 +22,10 @@ bash e2e-maestro/scripts/db-seed.sh --reset
 # Opcional: aplicar também um delta de cenário
 # bash e2e-maestro/scripts/db-seed.sh --reset scenarios/pagination_customers.sql
 
-# 4. Subir proxy leve (porta 8086 -> API 8085) e Flutter Web (http://localhost:3000)
+# 4. Subir proxy leve e Flutter Web (default: portless HTTPS + E2E_WEB_MODE=profile cacheado por SHA;
+#    opt-out: E2E_USE_PORTLESS=0 para http://localhost:3000 e E2E_WEB_MODE=dev para flutter run)
 bash e2e-maestro/scripts/proxy-start.sh
-bash e2e-maestro/scripts/web-start.sh                   # usa FRONT_DIR do .env
+bash e2e-maestro/scripts/web-start.sh                   # usa FRONT_DIR do .env (ou exportado no shell)
 # bash e2e-maestro/scripts/web-start.sh --ref origin/feature/x   # worktree temporário na ref (web-stop remove)
 # Para testar tela de setup/auth (401/409):
 # bash e2e-maestro/scripts/web-start.sh --no-dev-key
@@ -48,15 +49,14 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # bash e2e-maestro/scripts/run-suite.sh ocom        # operação comercial da OS (WORKS-17)
 # Sanidade rápida (5 flows de alta cobertura, fora da suíte completa):
 # bash e2e-maestro/scripts/run-suite.sh smoke
-# Suíte em paralelo (2–3 stacks isoladas no mesmo host; ver docs/suite-paralela.md):
-# bash e2e-maestro/scripts/run-suite.sh --jobs 2           # w1=(A B cnpj) w2=(F D E C base), G no fim
+# Suíte em paralelo (2–4 stacks isoladas no mesmo host; w1 deve estar de pé antes; ver docs/suite-paralela.md):
+# bash e2e-maestro/scripts/run-suite.sh --jobs 4           # sweet spot validado (ocom roda por último em worker efêmero)
 # bash e2e-maestro/scripts/run-suite.sh --jobs 3 A D F     # grupos escolhidos, round-robin por peso
-# H0 opt-in (driver Web 100->50 ms por executeJS; ~26% mais rápido na suíte):
-# bash e2e-maestro/scripts/maestro-h0.sh
-# MAESTRO_BIN=e2e-maestro/.runs/maestro-h0/bin/maestro bash e2e-maestro/scripts/run-flows.sh ...
-# maestro-fork v2.2 (DEFAULT): `run-flow.sh` usa `.runs/maestro-fork/bin/maestro` automaticamente se
-# existir (compile/atualize com: bash e2e-maestro/scripts/maestro-fork.sh). É cache compartilhado
-# entre workers. Defaults do wrapper (todos sobrescrevíveis por variável de ambiente):
+# Grupos impactados por diff (sub-PRs):
+# bash e2e-maestro/scripts/run-suite.sh $(bash e2e-maestro/scripts/e2e-impactado.sh --range origin/main..HEAD --api ../workshop_rest_api --groups-only)
+# maestro-fork v2.2 (DEFAULT): `run-flow.sh` usa `~/.cache/e2e-maestro/maestro-fork/` automaticamente
+# (compile/atualize com: bash e2e-maestro/scripts/maestro-fork.sh). É cache compartilhado por hash dos patches
+# entre workers e worktrees. Defaults do wrapper (todos sobrescrevíveis por variável de ambiente):
 #   MAESTRO_WEB_JS_SLEEP_MS=0          sleep após cada executeJS
 #   MAESTRO_WEB_JS_INJECT_SLEEP_MS=50  sleep após injetar maestro-web.js (1x por página)
 #   MAESTRO_WEB_INPUT_MODE=bulk        inputText em lote ("char" = loop antigo; MAESTRO_WEB_INPUT_DELAY_MS=0 só no "char")
