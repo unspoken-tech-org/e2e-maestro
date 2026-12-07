@@ -216,7 +216,9 @@ map_api_path() { # <caminho normalizado, relativo ao repo da API>
     build.gradle*|settings.gradle*|gradle/*|gradlew*|platform/*|infra/*|tools/*|bin/*|scripts/*) echo ALL ;;
     apps/api/build.gradle*|apps/api/Dockerfile*|apps/api/docker/*|apps/api/compose/*) echo ALL ;;
     apps/api/infra/*|apps/api/otel/*|compose/*|*Dockerfile*|*.yml|*.yaml) echo ALL ;;
-    # Domínios (ordem importa: contact/customerdevice/notification antes dos genéricos).
+    # Domínios (ordem importa: transversais/enums/contact/customerdevice/notification antes dos genéricos).
+    */workshop/model/ApiKey*|*/workshop/model/RefreshToken*|*/workshop/model/Role*|*/workshop/model/Phone*|*/workshop/model/Platform*) echo ALL ;;
+    */enums/*) echo ALL ;;
     *serviceorder*|*ServiceOrder*) echo "$G_ORDER_ALL" ;;
     *operationalalerts*|*OperationalAlerts*|*alert*|*Alert*) echo "$G_HOME" ;;
     *customercontact*|*CustomerContact*|*/contact/*|*ContactController*) echo "$G_CONTACT" ;;
@@ -225,10 +227,10 @@ map_api_path() { # <caminho normalizado, relativo ao repo da API>
     *whatsapp*|*WhatsApp*|*notification*|*Notification*) echo "$G_WHATSAPP" ;;
     *payment*|*Payment*) echo "$G_PAYMENT" ;;
     *accessory*|*Accessory*) echo "A1 A2 D1" ;;
-    *devicestatistics*|*DeviceStatistics*) echo "$G_HOME" ;;
+    *devicestatistics*|*DeviceStatistics*|*deviceStatistics*|*StatisticsCount*) echo "$G_HOME" ;;
     *customer*|*Customer*) echo "$G_CUSTOMER" ;;
     *device*|*Device*) echo "$G_DEVICE" ;;
-    *brand*|*Brand*|*model*|*Model*|*type*|*Type*|*color*|*Color*) echo "$G_CATALOG" ;;
+    *brand*|*Brand*|*/dto/model/*|*/db/query/model/*|*/Model*.java|*/Type*.java|*DeviceType*|*color*|*Color*) echo "$G_CATALOG" ;;
     *technician*|*Technician*) echo "$G_CATALOG" ;;
     *) echo ALL ;;                    # auth/security/config/util/events/model: transversal
   esac

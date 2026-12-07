@@ -252,6 +252,18 @@ else
   fails=$((fails + 1))
 fi
 
+echo "7b) regressões de revisão: model transversal, deviceStatistics camelCase, enums"
+check "workshop/model/RefreshToken.java -> matriz completa" "$N_FULL" \
+  "$(only --files 'apps/api/src/main/java/com/tproject/workshop/model/RefreshToken.java')"
+check "workshop/model/Role.java -> matriz completa" "$N_FULL" \
+  "$(only --files 'apps/api/src/main/java/com/tproject/workshop/model/Role.java')"
+check "workshop/model/ApiKey.java -> matriz completa" "$N_FULL" \
+  "$(only --files 'apps/api/src/main/java/com/tproject/workshop/model/ApiKey.java')"
+check "dto/deviceStatistics/StatisticsCountDtoRecord.java -> F ocom" "F ocom" \
+  "$(only --files 'apps/api/src/main/java/com/tproject/workshop/dto/deviceStatistics/StatisticsCountDtoRecord.java')"
+check "enums/DeviceStatusEnum.java -> matriz completa" "$N_FULL" \
+  "$(only --files 'apps/api/src/main/java/com/tproject/workshop/enums/DeviceStatusEnum.java')"
+
 echo "8) erros de uso"
 bash "$IMPACT" >/dev/null 2>&1; check_rc "sem argumentos -> 2" "2" "$?"
 bash "$IMPACT" --files 'lib/x.dart' >/dev/null 2>&1; check_rc "--files sem --groups -> 2" "2" "$?"
