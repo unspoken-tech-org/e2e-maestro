@@ -157,6 +157,16 @@ assert_rc envbin 0
 assert_out envbin "FAKE-MAESTRO:env-bin" "executou o binário do ambiente"
 assert_err envbin "maestro=env ($TMP/custom/maestro)" "logou maestro=env + caminho"
 
+echo "7) E2E_USE_STOCK_MAESTRO=1 sem stock instalado e sem MAESTRO_HOME => erro amigável (sem unbound variable)"
+run_flow stock-missing E2E_USE_STOCK_MAESTRO=1
+assert_rc stock-missing 1
+assert_err stock-missing "maestro-fork.sh" "erro cita maestro-fork.sh"
+if grep -qF "unbound variable" "$TMP/stock-missing.err"; then
+  fail "stock-missing: abortou com unbound variable"
+else
+  ok "stock-missing: sem unbound variable"
+fi
+
 echo
 if (( FAILED == 0 )); then
   echo "test-maestro-bin.sh PASSED"

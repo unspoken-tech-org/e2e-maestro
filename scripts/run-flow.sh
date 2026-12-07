@@ -214,7 +214,7 @@ fi
 if [[ ! -x "$MAESTRO_BIN" ]]; then
   echo "[run-flow] ERRO: binário do Maestro ($MAESTRO_KIND) não encontrado/executável: $MAESTRO_BIN" >&2
   if [[ "$MAESTRO_KIND" == "stock" ]]; then
-    echo "[run-flow] Instale o Maestro em $MAESTRO_HOME ou compile o fork: bash e2e-maestro/scripts/maestro-fork.sh" >&2
+    echo "[run-flow] Instale o Maestro em ${MAESTRO_HOME:-$HOME/.maestro} ou compile o fork: bash e2e-maestro/scripts/maestro-fork.sh" >&2
   fi
   exit 1
 fi
