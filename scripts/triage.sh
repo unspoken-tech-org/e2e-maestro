@@ -61,7 +61,7 @@ else:
 # que o Maestro registrou em commands.json — nada de heurística sobre rede/log.
 focus_hit = None    # (flow, seq, desc) — entrada de texto/foco
 selector_hit = None # (flow, seq, msg) — seletor/elemento não encontrado
-FOCUS_ERRORS = ("focus", "not focused", "no focus")
+FOCUS_ERRORS = ("not focused", "no focus", "lost focus", "focus error", "unable to type")
 SELECTOR_ERRORS = ("element not found", "unable to find", "not visible")
 
 
@@ -105,6 +105,7 @@ else:
                 meta = c.get("metadata", {})
                 seq = meta.get("sequenceNumber", "?")
                 cmd_name = first_key(c.get("command", {}))
+                cmd_desc = describe_cmd(c.get("command", {}))
                 err = meta.get("error") or {}
                 msg = err.get("message") if isinstance(err, dict) else str(err)
                 text = f"{cmd_name} {msg or ''}".lower()
@@ -118,7 +119,7 @@ else:
                     or any(k in text for k in FOCUS_ERRORS)
                 ):
                     reason = "falha em/após inputText" if "inputtext" in f"{cmd_name}{prev_name}".lower() else "erro de foco"
-                    focus_hit = (flow_name, seq, f"{desc} ({reason})")
+                    focus_hit = (flow_name, seq, f"{cmd_desc} ({reason})")
 
                 # Regra B: seletor/elemento não encontrado nas mensagens do Maestro.
                 if selector_hit is None and any(k in (msg or "").lower() for k in SELECTOR_ERRORS):

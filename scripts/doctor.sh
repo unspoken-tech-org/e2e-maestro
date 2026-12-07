@@ -10,6 +10,8 @@
 #     E2E_PROXY_PORT=8096 E2E_WEB_PORT=3002 bash e2e-maestro/scripts/doctor.sh
 set -euo pipefail
 
+# Estritamente read-only: nunca cria $RUNS_DIR nem grava/altera ports.env no source de lib.sh.
+E2E_LIB_READONLY=1
 # shellcheck source=lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
@@ -103,7 +105,7 @@ maestro_context() {
 
   local root="$fork_root" label="fork"
   if [[ ! -x "$fork_root/bin/maestro" ]]; then
-    if [[ -x "$legacy_root/bin/maestro" ]]; then
+    if [[ -z "${E2E_FORK_DIR:-}" && -x "$legacy_root/bin/maestro" ]]; then
       root="$legacy_root"
       label="fork-legado"
     else

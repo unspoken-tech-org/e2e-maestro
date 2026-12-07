@@ -150,8 +150,41 @@ contains "caso 5: flow classificado como PASS" "[PASS] flow_pass"
 not_contains "caso 5: não emite a seção 4" "=== 4. DICAS DETERMINÍSTICAS ==="
 
 echo
+echo "== doctor.sh --context-only: read-only mesmo em modo portless (não cria RUNS_DIR/ports.env) =="
+RO_RUNS="$TMP/runs-doc-ro-never-created"
+capture env -u MAESTRO_BIN -u E2E_USE_STOCK_MAESTRO -u E2E_FORK_DIR \
+  -u MAESTRO_WEB_POINTER_MOVE_MODE -u E2E_WEB_MODE -u E2E_SESSION_ID \
+  -u E2E_WORKER -u E2E_PORTLESS -u E2E_USE_PORTLESS \
+  E2E_RUNS_DIR="$RO_RUNS" bash "$DOCTOR" --context-only
+expect_rc "caso 6: --context-only read-only sai 0" 0
+if [[ ! -e "$RO_RUNS" ]]; then
+  ok "caso 6: não criou RUNS_DIR nem ports.env"
+else
+  fail "caso 6: doctor.sh --context-only criou $RO_RUNS (violou read-only)"
+fi
+
+echo
+echo "== triage.sh: múltiplas falhas pareia seq e desc corretos + sem falso positivo em 'focus' no id =="
+flow_fixture "$TMP/runs-tri-multi" "2026-01-04_000000" "flow_multi" '[
+ {"command":{"inputTextCommand":{"inputText":"123","label":"CPF"}},"metadata":{"status":"FAILED","sequenceNumber":1,"error":{"message":"Unable to type"}}},
+ {"command":{"assertConditionCommand":{"condition":{"visible":{"idRegex":"save_btn"}}}},"metadata":{"status":"FAILED","sequenceNumber":2,"error":{"message":"Element not found: id: save_btn"}}}
+]'
+capture triage_env "$TMP/runs-tri-multi"
+expect_rc "caso 7a: triage multi-falha sai 0" 0
+contains "caso 7a: seq=1 pareado com inputTextCommand" "flow_multi seq=1: inputTextCommand"
+not_contains "caso 7a: seq=1 não usa desc do seq=2" "flow_multi seq=1: assertConditionCommand"
+
+flow_fixture "$TMP/runs-tri-focus-id" "2026-01-05_000000" "flow_focus_id" '[
+ {"command":{"assertConditionCommand":{"condition":{"visible":{"idRegex":"order_focus_btn"}}}},"metadata":{"status":"FAILED","sequenceNumber":1,"error":{"message":"Element not found: id: order_focus_btn"}}}
+]'
+capture triage_env "$TMP/runs-tri-focus-id"
+expect_rc "caso 7b: triage id contendo focus sai 0" 0
+contains "caso 7b: dispara dica de Semantics" "semantics-index.sh"
+not_contains "caso 7b: não dispara falso positivo de foco" "MAESTRO_WEB_POINTER_MOVE_MODE=fixed"
+
+echo
 if (( FAILED != 0 )); then
   echo "test-doctor-triage.sh FAILED"
   exit 1
 fi
-echo "test-doctor-triage.sh OK (5 casos offline)"
+echo "test-doctor-triage.sh OK (7 casos offline)"
