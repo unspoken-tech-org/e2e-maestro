@@ -206,7 +206,10 @@ if [[ "$BACKEND_ONLY" == "false" ]]; then
 
   if [[ "$WEB_RUNNING" == "true" ]]; then
     if curl -fsS --max-time 3 -o /dev/null "http://localhost:$E2E_WEB_PORT" 2>/dev/null; then
-      if [[ -f "$RUNS_DIR/web.log" ]] && ! grep -q "is being served at" "$RUNS_DIR/web.log" 2>/dev/null; then
+      # Só o `flutter run` (E2E_WEB_MODE=dev) anuncia "is being served at" no log; no
+      # profile (default) quem responde é o web-server.py e o HTTP 200 já é a prova.
+      if [[ "${E2E_WEB_MODE:-profile}" == "dev" && -f "$RUNS_DIR/web.log" ]] \
+        && ! grep -q "is being served at" "$RUNS_DIR/web.log" 2>/dev/null; then
         warn "Flutter Web responde HTTP em :$E2E_WEB_PORT, mas web.log ainda não registra 'is being served at'"
       else
         ok "Flutter Web pronto em http://localhost:$E2E_WEB_PORT"

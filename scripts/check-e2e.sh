@@ -491,6 +491,11 @@ PORTLESS_TEST_OUT="$(mktemp)"
 bash "$E2E_ROOT/scripts/test-portless.sh" >"$PORTLESS_TEST_OUT" 2>&1 || { cat "$PORTLESS_TEST_OUT"; fail=1; }
 tail -1 "$PORTLESS_TEST_OUT"; rm -f "$PORTLESS_TEST_OUT"
 
+echo "4k) Testing Flutter Web profile mode (test-web-profile.sh: cache por SHA, servidor estático)..."
+WEB_PROFILE_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/test-web-profile.sh" >"$WEB_PROFILE_OUT" 2>&1 || { cat "$WEB_PROFILE_OUT"; fail=1; }
+tail -1 "$WEB_PROFILE_OUT"; rm -f "$WEB_PROFILE_OUT"
+
 if (( fail != 0 )); then
   echo "check-e2e.sh FAILED"
   exit 1
