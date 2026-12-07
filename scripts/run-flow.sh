@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Executa flows Maestro em modo headless + --no-ansi (reduz stdout em ~99%)
 # com viewport base configurável (E2E_VIEWPORT) e override on-the-fly (--viewport / --screen-size).
-# Também isola a URL/porta do Flutter Web por worker (E2E_WEB_URL / E2E_WEB_PORT): os flows
+# Também isola a URL do Flutter Web por worker/sessão (E2E_WEB_URL / E2E_WEB_PORT; no modo
+# portless, a rota https://w<k>-web.<sessão>.localhost dos workers-up.sh --env): os flows
 # declaram http://localhost:3000, então fora do default eles rodam a partir de um espelho.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -19,8 +20,16 @@ Opções do wrapper:
 
 Precedência do viewport: --viewport/--screen-size > E2E_VIEWPORT (env) > .env > 1920x1400.
 
-URL do Flutter Web: E2E_WEB_URL (vence) > http://localhost:${E2E_WEB_PORT} > http://localhost:3000.
+Maestro (ver [run-flow] no stderr):
+  MAESTRO_BIN (env) > fork compartilhado em ${XDG_CACHE_HOME:-~/.cache}/e2e-maestro/maestro-fork
+  (ou E2E_FORK_DIR) > cópia legada .runs/maestro-fork > stock ~/.maestro SÓ com opt-out.
+  Sem fork e sem opt-out o script FALHA: compile com bash e2e-maestro/scripts/maestro-fork.sh
+  ou use E2E_USE_STOCK_MAESTRO=1 para aceitar o Maestro stock (~2,5x mais lento).
+
+URL do Flutter Web: E2E_WEB_URL (vence) > rota portless do worker/sessão
+(https://w<k>-web.<sessão>.localhost) > http://localhost:${E2E_WEB_PORT} > http://localhost:3000.
 Fora do default, os flows rodam espelhados em $E2E_RUNS_DIR/flows-mirror com a URL trocada.
+E2E_API_URL/E2E_PROXY_URL resolvidos são exportados para o filho (e para o Maestro).
 EOF
 }
 
@@ -44,10 +53,21 @@ resolve_viewport() {
 # vez de 80 seds. No default (3000) nada é copiado e $E2E_ROOT/flows/ é usado
 # direto, sem overhead.
 DEFAULT_WEB_URL="http://localhost:3000"
-TARGET_WEB_URL="${E2E_WEB_URL:-http://localhost:${E2E_WEB_PORT:-3000}}"
+TARGET_WEB_URL="${E2E_WEB_URL:-$(e2e_web_url)}"
 TARGET_WEB_URL="${TARGET_WEB_URL%/}"  # `url:` do Maestro não aceita barra final
 FLOWS_SRC_DIR="$E2E_ROOT/flows"
 FLOWS_MIRROR_DIR=""
+
+# URLs efetivas deste worker/sessão (portless: HTTPS .localhost). Exportadas para o
+# Maestro e para cenários/subflows que precisem falar com a API/proxy sem assumir
+# porta fixa (http://localhost:<porta> hardcoded).
+E2E_API_URL="$(e2e_api_url)"
+E2E_PROXY_URL="$(e2e_proxy_url)"
+E2E_WEB_URL="$TARGET_WEB_URL"
+export E2E_API_URL E2E_PROXY_URL E2E_WEB_URL
+if [[ "$E2E_PORTLESS" == 1 ]]; then
+  echo "[run-flow] sessão $E2E_SESSION (worker $E2E_WORKER): web=$E2E_WEB_URL proxy=$E2E_PROXY_URL api=$E2E_API_URL" >&2
+fi
 
 # Sincroniza só os .yaml (preservando subflows/, faults/, auth/, config.yaml).
 sync_flows_mirror() {
@@ -148,20 +168,69 @@ fi
 export PATH="$HOME/.maestro/bin:$PATH"
 # Binário do Maestro, em ordem de precedência:
 #   1. MAESTRO_BIN do ambiente (ex.: cópia H0/h0 em scripts/maestro-h0.sh) — sempre respeitado.
-#   2. Fork já compilado em .runs/maestro-fork (scripts/maestro-fork.sh), desde que
-#      E2E_USE_STOCK_MAESTRO não seja "1". O fork é CACHE COMPARTILHADO entre workers:
-#      fica sempre em $E2E_ROOT/.runs/maestro-fork (ou E2E_FORK_DIR), nunca em $RUNS_DIR.
-#   3. Maestro stock em ~/.maestro — fallback padrão (e opt-out do fork).
-FORK_MAESTRO="${E2E_FORK_DIR:-$E2E_ROOT/.runs/maestro-fork}/bin/maestro"
+#   2. Fork já compilado. O fork é CACHE COMPARTILHADO entre worktrees/workers e vive fora de
+#      .runs/: ${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro/maestro-fork (ou E2E_FORK_DIR).
+#      O layout antigo ($E2E_ROOT/.runs/maestro-fork) continua aceito como fallback de LEITURA,
+#      com aviso, para não invalidar builds já feitos.
+#   3. Maestro stock em ~/.maestro — SÓ com opt-out explícito E2E_USE_STOCK_MAESTRO=1.
+# Sem fork e sem opt-out o wrapper falha: cair no stock sem avisar custa ~2,5x o tempo da suíte.
+MAESTRO_CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro"
+FORK_MAESTRO="${E2E_FORK_DIR:-$MAESTRO_CACHE_ROOT/maestro-fork}/bin/maestro"
+LEGACY_FORK_MAESTRO="$E2E_ROOT/.runs/maestro-fork/bin/maestro"
 STOCK_MAESTRO="$HOME/.maestro/bin/maestro"
+
+maestro_missing_error() {
+  cat >&2 <<EOF
+[run-flow] ERRO: maestro-fork não encontrado — recusando cair no Maestro stock, ~2,5x mais lento.
+  procurado em: $FORK_MAESTRO
+  legado:       $LEGACY_FORK_MAESTRO (aceito, se existir)
+  Compile/atualize o fork (cache compartilhado, uma vez por máquina):
+    bash e2e-maestro/scripts/maestro-fork.sh
+  Opt-out explícito do fork (usa $STOCK_MAESTRO):
+    E2E_USE_STOCK_MAESTRO=1 bash e2e-maestro/scripts/run-flow.sh <flow>
+EOF
+}
+
+FORK_KIND=""
+FORK_BIN=""
+if [[ -n "${E2E_FORK_DIR:-}" ]]; then
+  # Override explícito de diretório: não cai no .runs/ legado, que seria de outro cache.
+  if [[ -x "$FORK_MAESTRO" ]]; then
+    FORK_KIND="fork"
+    FORK_BIN="$FORK_MAESTRO"
+  fi
+elif [[ -x "$FORK_MAESTRO" ]]; then
+  FORK_KIND="fork"
+  FORK_BIN="$FORK_MAESTRO"
+elif [[ -x "$LEGACY_FORK_MAESTRO" ]]; then
+  FORK_KIND="fork-legacy"
+  FORK_BIN="$LEGACY_FORK_MAESTRO"
+fi
+
 if [[ -n "${MAESTRO_BIN:-}" ]]; then
   MAESTRO_KIND="env"
-elif [[ "${E2E_USE_STOCK_MAESTRO:-0}" != "1" && -x "$FORK_MAESTRO" ]]; then
-  MAESTRO_BIN="$FORK_MAESTRO"
-  MAESTRO_KIND="fork"
-else
-  MAESTRO_BIN="$STOCK_MAESTRO"
+elif [[ "${E2E_USE_STOCK_MAESTRO:-0}" == "1" ]]; then
   MAESTRO_KIND="stock"
+  MAESTRO_BIN="$STOCK_MAESTRO"
+  echo "[run-flow] AVISO: E2E_USE_STOCK_MAESTRO=1 — usando Maestro stock (~2,5x mais lento que o fork)." >&2
+elif [[ -n "$FORK_KIND" ]]; then
+  MAESTRO_KIND="$FORK_KIND"
+  MAESTRO_BIN="$FORK_BIN"
+  if [[ "$MAESTRO_KIND" == "fork-legacy" ]]; then
+    echo "[run-flow] AVISO: fork legado em .runs/ ($MAESTRO_BIN)." >&2
+    echo "[run-flow]       Rode 'bash e2e-maestro/scripts/maestro-fork.sh' para migrá-lo para $MAESTRO_CACHE_ROOT/maestro-fork." >&2
+  fi
+else
+  maestro_missing_error
+  exit 1
+fi
+
+if [[ ! -x "$MAESTRO_BIN" ]]; then
+  echo "[run-flow] ERRO: binário do Maestro ($MAESTRO_KIND) não encontrado/executável: $MAESTRO_BIN" >&2
+  if [[ "$MAESTRO_KIND" == "stock" ]]; then
+    echo "[run-flow] Instale o Maestro em ${MAESTRO_HOME:-$HOME/.maestro} ou compile o fork: bash e2e-maestro/scripts/maestro-fork.sh" >&2
+  fi
+  exit 1
 fi
 echo "[run-flow] maestro=$MAESTRO_KIND ($MAESTRO_BIN)" >&2
 

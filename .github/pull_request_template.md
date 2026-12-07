@@ -13,4 +13,4 @@ WORKS-xx
 ## How to Test
 
 - [ ] `bash e2e-maestro/scripts/check-e2e.sh`
-- [ ] `bash e2e-maestro/scripts/run-suite.sh <groups>` (or `run-flow.sh <flow>`)
+- [ ] `bash e2e-maestro/scripts/run-matrix.sh --jobs 4 <groups>` (or `run-suite.sh <groups>` / `run-flow.sh <flow>`)

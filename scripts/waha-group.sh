@@ -7,6 +7,8 @@
 #   bash e2e-maestro/scripts/waha-group.sh up     # Fake WAHA WORKING + API com WAHA
 #   bash e2e-maestro/scripts/waha-group.sh down   # desfaz tudo o que os `up` fizeram
 #   bash e2e-maestro/scripts/waha-group.sh status
+#   E2E_WAHA_SKIP_TEARDOWN_REBOOT=1 bash e2e-maestro/scripts/waha-group.sh down
+#                                                 # idem, mas SEM religar a API (worker efêmero)
 #
 # up: sobe o Fake WAHA em :$E2E_WAHA_PORT se não estiver saudável (se já estava, grava o
 # status/exists da sessão para o down restaurar), aplica a sessão WORKING e, se a API não
@@ -25,6 +27,14 @@
 # o status anterior e retoma o watchdog. O estado ($E2E_RUNS_DIR/waha-group.state) é
 # cumulativo: um up interrompido (Ctrl-C, worker morto) deixa o que fez registrado e o
 # próximo up/down reaproveita; o down só apaga o que conseguiu desfazer.
+#
+# E2E_WAHA_SKIP_TEARDOWN_REBOOT=1 (só no `down`; WORKS-69): desfaz o resto normalmente
+# (derruba o Fake WAHA / restaura a sessão, retoma o watchdog, limpa o estado) mas PULA o
+# reboot que devolve a API ao modo noop (o `api-start.sh` de restauração). Use apenas
+# quando a API vai ser derrubada logo depois — o worker efêmero que a suíte destrói em
+# seguida (`run-suite.sh --jobs N`, worker k>=2, `ocom` como último grupo do worker).
+# Sem a variável (ou `=0`) o teardown é o completo, como sempre: é o modo obrigatório no
+# w1, em worker reutilizado/`--keep-workers` e em uso manual pela CLI.
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -32,7 +42,11 @@ source "$(dirname "$0")/lib.sh"
 STATE="$RUNS_DIR/waha-group.state"
 MARKER="$RUNS_DIR/api.whatsapp"
 SOURCE_FILE="$RUNS_DIR/api.source"
+# A API fala com o Fake WAHA por loopback (WAHA_BASE_URL) — no modo portless a porta é
+# efêmera por stack, então WAHA_URL sai do E2E_WAHA_PORT resolvido em lib.sh. A rota
+# https://w<k>-waha.<sessão>.localhost (WAHA_PUBLIC_URL) é só para inspeção manual.
 WAHA_URL="http://127.0.0.1:$E2E_WAHA_PORT"
+WAHA_PUBLIC_URL="$(e2e_waha_url)"
 MOCK="http://$E2E_WAHA_HOST:$E2E_WAHA_PORT/_mock"
 
 waha_up() { curl -fsS --max-time 2 "$MOCK/health" >/dev/null 2>&1; }
@@ -155,7 +169,12 @@ do_down() {
   fi
   if state_has api_restarted; then
     src="$(state_get api_restarted | tr '\t' ' ')"
-    if [[ -z "$(cat "$MARKER" 2>/dev/null)" ]] && [[ "$(sed -n '4p' "$SOURCE_FILE" 2>/dev/null)" == "${src##* }" ]] \
+    if [[ "${E2E_WAHA_SKIP_TEARDOWN_REBOOT:-0}" == "1" ]]; then
+      # Worker efêmero: a API e a stack inteira caem no workers-down logo depois, então
+      # o boot de restauração (API sem WAHA) não serve a ninguém. Derruba o Fake WAHA e
+      # limpa o estado; a API segue com WAHA até o worker morrer.
+      echo "[waha-group] pulando o reboot de restauração da API :$E2E_API_PORT (E2E_WAHA_SKIP_TEARDOWN_REBOOT=1: worker efêmero será derrubado; 1 boot economizado)."
+    elif [[ -z "$(cat "$MARKER" 2>/dev/null)" ]] && [[ "$(sed -n '4p' "$SOURCE_FILE" 2>/dev/null)" == "${src##* }" ]] \
       && curl -fsS --max-time 5 "http://127.0.0.1:$E2E_API_PORT/actuator/health" >/dev/null 2>&1; then
       echo "[waha-group] API :$E2E_API_PORT já está sem WAHA em ${src##* }."
     else
@@ -204,9 +223,14 @@ case "$cmd" in
   status)
     echo "api.whatsapp: $(cat "$MARKER" 2>/dev/null || echo '(noop)')"
     echo "api.source: $({ tr '\n' ' ' <"$SOURCE_FILE"; } 2>/dev/null || echo '(ausente)')"
-    if waha_up; then echo "Fake WAHA: no ar em $WAHA_URL"; else echo "Fake WAHA: fora do ar ($WAHA_URL)"; fi
+    if waha_up; then
+      echo "Fake WAHA: no ar em $WAHA_URL"
+      [[ "$E2E_PORTLESS" == 1 ]] && echo "Fake WAHA (rota da sessão): $WAHA_PUBLIC_URL"
+    else
+      echo "Fake WAHA: fora do ar ($WAHA_URL)"
+    fi
     if [[ -s "$STATE" ]]; then echo "estado do up:"; cat "$STATE"; fi
     exit 0
     ;;
-  *) sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

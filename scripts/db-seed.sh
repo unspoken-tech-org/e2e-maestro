@@ -76,9 +76,18 @@ if [[ ${#BASE_SQLS[@]} -eq 0 ]]; then
   exit 1
 fi
 
+# Um único `psql --single-transaction` com base + templates + cenários: 1 conexão
+# em vez de 1 por arquivo, e tudo ou nada (falhou no meio, o banco volta ao
+# estado anterior). Os arquivos já trazem BEGIN/COMMIT próprios; as linhas são
+# removidas para a transação externa ser a única e o COMMIT não vazar no meio.
+SEED_FILE="$(mktemp)"
+trap 'rm -f "$SEED_FILE"' EXIT
+strip_tx() { sed -E '/^[[:space:]]*(BEGIN|COMMIT);[[:space:]]*$/d' "$1"; }
+
 for sql_file in "${BASE_SQLS[@]}"; do
   echo "[db-seed] aplicando $(basename "$sql_file")..."
-  e2e_psql -f "$sql_file" >/dev/null
+  printf -- '-- %s\n' "$(basename "$sql_file")" >>"$SEED_FILE"
+  strip_tx "$sql_file" >>"$SEED_FILE"
 done
 
 # Templates de notificação: o `--reset` trunca a tabela, cujo seed vive na
@@ -86,7 +95,9 @@ done
 # DESABILITADOS (WORKS-24) para os grupos fora do `ocom` não receberem 404 ao
 # consultar `SERVICE_ORDER_CREATED/READY`; o cenário do ocom habilita os seus.
 if [[ "$(e2e_psql -tAc "SELECT to_regclass('public.notification_templates') IS NOT NULL;")" == "t" ]]; then
-  e2e_psql -q <<'SQL'
+  cat >>"$SEED_FILE" <<'SQL'
+
+-- templates de notificação (V24)
 INSERT INTO notification_templates ("key", body, enabled)
 VALUES
     ('SERVICE_ORDER_CREATED',
@@ -113,7 +124,12 @@ for scenario in "${SCENARIOS[@]}"; do
     exit 1
   fi
   echo "[db-seed] aplicando cenário $(basename "$resolved")..."
-  e2e_psql -f "$resolved" >/dev/null
+  printf -- '-- %s\n' "$(basename "$resolved")" >>"$SEED_FILE"
+  strip_tx "$resolved" >>"$SEED_FILE"
 done
+
+SEED_START=$(date +%s)
+e2e_psql -q --single-transaction -f "$SEED_FILE" >/dev/null
+echo "[db-seed] aplicado em $(( $(date +%s) - SEED_START ))s (transação única)."
 
 echo "[db-seed] concluído (schema V${DB_MIGRATION}, base ${PROD_TAG}/V${LAST_MIGRATION})."

@@ -6,10 +6,12 @@ Decoupled Maestro + Flutter Web E2E suite against the real `workshop_rest_api` a
 
 Run from the workspace root (`workshop-fe-be`):
 
-- Validate scripts & flows: `bash e2e-maestro/scripts/check-e2e.sh`
-- Check stack readiness (read-only): `bash e2e-maestro/scripts/doctor.sh [--backend-only]`
+- Validate scripts, flow lint, orphan flows, `Semantics` & unit tests: `bash e2e-maestro/scripts/check-e2e.sh`
+- Check stack readiness / effective context (read-only): `bash e2e-maestro/scripts/doctor.sh [--context-only|--backend-only]`
+- Lookup / verify `Semantics(identifier:)` in Flutter: `bash e2e-maestro/scripts/semantics-index.sh [--filter <re>|--check-flows]`
 - Quick sanity (5 high-coverage flows): `bash e2e-maestro/scripts/run-suite.sh smoke`
-- Run groups / parallel workers: `bash e2e-maestro/scripts/run-suite.sh [--jobs 2] <groups>`
+- Select impacted groups for a sub-PR: `bash e2e-maestro/scripts/e2e-impactado.sh --range origin/main..HEAD --api ../workshop_rest_api --groups-only`
+- Run groups / parallel workers (1-command worktree bootstrap): `bash e2e-maestro/scripts/run-matrix.sh --jobs 4 [--api-dir <dir> --front-dir <dir> --session <id>] [<groups>]` (or `run-suite.sh [--jobs 4]` if Worker 1 is already up)
 - Run a single flow (always via wrapper): `bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/<flow>.yaml`
 - Reset data (same schema) vs recreate DB (different migrations): `db-seed.sh --reset` / `db-recreate.sh`
 - Failure triage (1 command): `bash e2e-maestro/scripts/triage.sh` (then `trace.sh`, `api-log.sh`)
@@ -21,6 +23,8 @@ Run from the workspace root (`workshop-fe-be`):
 - **Context economy on failures:** Never read raw `.runs/proxy-trace.jsonl`, `maestro.log`, `commands.json`, full `.runs/api.log`, or `.runs/web.log` (only check `web.log` if `web-start.sh` failed to boot). Use `triage.sh` → `trace.sh` → `api-log.sh`.
 - **Suite failures:** Do not abort or auto-fix mid-suite. Finish all requested flows, run lean triage, and report each failure with its likely cause for user decision.
 - **WhatsApp:** Fake WAHA/real WAHA bind only `127.0.0.1:${E2E_WAHA_PORT:-3010}`; real WAHA always with a dev lock (`--whatsapp-redirect-to`/`--whatsapp-allowlist`).
+- **Stack defaults & isolation:** `E2E_WEB_MODE=profile` (SHA-cached static build + `window.__E2E_CONFIG__`; opt-out `E2E_WEB_MODE=dev`) and `portless` HTTPS (`https://w<k>-<svc>.<session>.localhost`; opt-out `E2E_USE_PORTLESS=0`) are on by default. Override checkouts with `API_DIR`/`FRONT_DIR` and isolate parallel sessions with `E2E_SESSION_ID`.
+- **Flow lint & focus flakes:** `check-e2e.sh` enforces command/timeout caps, `id:` taps, orphan-flow registration, `Semantics(identifier:)` coverage, and justification comments (`# PERSISTENCE_RELOAD:`, `# BUSINESS_RULE:`); never add new violations to `scripts/lint-allowlist.tsv`. `triage.sh` prints deterministic hints (`MAESTRO_WEB_POINTER_MOVE_MODE=fixed` on focus/input failures; `semantics-index.sh` on missing selectors).
 - **Security & Git:** Never use real QA/PRD keys or commit `.env`/`.runs/`. Follow [workshop-coord/GIT_AND_DEPLOY.md](../workshop-coord/GIT_AND_DEPLOY.md).
 
 ## Read On Demand

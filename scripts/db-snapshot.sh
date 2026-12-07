@@ -1,0 +1,350 @@
+#!/usr/bin/env bash
+# Cache local de snapshots SQL dos cenários pesados de `db/scenarios/*.sh`.
+#
+# Motivo: cada cenário (ex.: `onda2_lote_f.sh`, `onda2_lote_e.sh`) monta a massa
+# com dezenas de chamadas HTTP + `psql` (2–4 min por execução de grupo). O estado
+# final do banco para o mesmo conjunto (migrations + script do cenário + SQLs base
+# + dia) é sempre o mesmo, então dá para tirar um `pg_dump` uma vez e restaurá-lo
+# nas execuções seguintes em 1 invocação `psql`.
+#
+# Chave de cache (`<cenario>-<hash>.sql`): inclui
+#   - hash das migrations Flyway da API em uso nesta stack (`$RUNS_DIR/api.source`
+#     ou `$API_DIR`) + versão do Flyway aplicada no banco;
+#   - hash do próprio script do cenário;
+#   - hash dos SQLs base (`db/sql/[0-9][0-9]_*.sql`) e de `db/metadata.env`;
+#   - formato do snapshot e a data do dia (`date +%F`): a massa usa datas relativas
+#     (`now() - interval '10 days'`) e o `.env` do cenário carrega rótulos de data
+#     (ex.: `R50_RANGE_END_LABEL`, `RITA_LAST_VISIT`), então um snapshot de ontem
+#     não serve para hoje.
+#
+# Opt-out: `E2E_DB_SNAPSHOT=0` desliga leitura e escrita do cache (cenário roda
+# inteiro, sempre). O cache nunca derruba a execução: qualquer falha de
+# `pg_dump`/restauração cai de volta para o caminho completo.
+#
+# Uso como biblioteca (nos cenários):
+#   source "$S/db-snapshot.sh"
+#   if db_snapshot_try_restore <nome> "${BASH_SOURCE[0]}" "$out"; then cat "$out"; exit 0; fi
+#   ...monta a massa...
+#   db_snapshot_save <nome> "${BASH_SOURCE[0]}" "$out"
+#
+# Uso direto (diagnóstico, sem tocar no banco):
+#   bash e2e-maestro/scripts/db-snapshot.sh key db/scenarios/onda2_lote_f.sh
+#   bash e2e-maestro/scripts/db-snapshot.sh paths lote_f db/scenarios/onda2_lote_f.sh
+#   bash e2e-maestro/scripts/db-snapshot.sh status
+set -euo pipefail
+
+# Nos cenários o lib.sh já foi carregado; no uso direto (CLI) carregamos aqui.
+if [[ -z "${E2E_ROOT:-}" || -z "${RUNS_DIR:-}" ]]; then
+  # shellcheck source=scripts/lib.sh
+  source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
+fi
+
+DB_SNAPSHOT_FORMAT="2"
+DB_SNAPSHOT_DIR="${E2E_DB_SNAPSHOTS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro/db-snapshots}"
+
+# Mesmo TRUNCATE do db-reset.sh (preserva o histórico do Flyway). Vai na MESMA
+# transação do dump na restauração: se o dump falhar, o banco volta ao estado
+# semeado e o cenário roda inteiro.
+DB_SNAPSHOT_TRUNCATE_SQL="$(cat <<'SQL'
+DO $$
+DECLARE
+  tbls text;
+BEGIN
+  SELECT string_agg(format('%I.%I', schemaname, tablename), ', ')
+  INTO tbls
+  FROM pg_tables
+  WHERE schemaname = 'public'
+    AND tablename <> 'flyway_schema_history';
+
+  IF tbls IS NOT NULL THEN
+    EXECUTE 'TRUNCATE TABLE ' || tbls || ' RESTART IDENTITY CASCADE';
+  END IF;
+END $$;
+SQL
+)"
+
+db_snapshot_enabled() {
+  [[ "${E2E_DB_SNAPSHOT:-1}" != "0" ]]
+}
+
+# Diretório da API que esta stack roda de fato (worktree do --ref, se houver).
+# Imprime o caminho; retorna 1 quando não há (ex.: fora do stack).
+db_snapshot_api_source() {
+  local f="$RUNS_DIR/api.source" src=""
+  if [[ -f "$f" ]]; then
+    src="$(sed -n '3p' "$f")"
+    if [[ -n "$src" && -d "$src" ]]; then
+      printf '%s\n' "$src"
+      return 0
+    fi
+  fi
+  src="${API_DIR:-}"
+  if [[ -n "$src" && -d "$src" ]]; then
+    printf '%s\n' "$src"
+    return 0
+  fi
+  return 1
+}
+
+# Hash estável de um arquivo: só nome + conteúdo (o caminho absoluto varia por
+# worktree e não deve mudar a chave).
+db_snapshot_file_hash() {
+  local f="$1"
+  printf '%s %s\n' "$(basename "$f")" "$(sha256sum <"$f" | cut -d' ' -f1)"
+}
+
+# Hash estável de um diretório de SQL (caminhos relativos + conteúdo, ordem fixa).
+db_snapshot_dir_hash() {
+  local dir="$1" f
+  [[ -d "$dir" ]] || return 0
+  ( cd "$dir" && find . -type f -name '*.sql' | sort | while IFS= read -r f; do
+    printf '%s %s\n' "$f" "$(sha256sum <"$f" | cut -d' ' -f1)"
+  done )
+}
+
+# Chave do snapshot para <script> (hash curto, estável enquanto nada muda).
+db_snapshot_key() {
+  local script="$1" api_src mig_dir meta="$E2E_ROOT/db/metadata.env" f
+  api_src="$(db_snapshot_api_source || true)"
+  mig_dir=""
+  if [[ -n "$api_src" ]]; then
+    mig_dir="$api_src/apps/api/src/main/resources/db/migration/postgresql"
+  fi
+  {
+    printf 'format=%s\n' "$DB_SNAPSHOT_FORMAT"
+    printf 'date=%s\n' "$(date +%F)"
+    printf 'flyway=%s\n' "$(flyway_version || true)"
+    db_snapshot_dir_hash "$mig_dir"
+    db_snapshot_file_hash "$script"
+    for f in "$E2E_ROOT"/db/sql/[0-9][0-9]_*.sql; do
+      [[ -f "$f" ]] || continue
+      db_snapshot_file_hash "$f"
+    done
+    [[ -f "$meta" ]] && db_snapshot_file_hash "$meta"
+  } | sha256sum | cut -c1-16
+}
+
+# Preenche DB_SNAPSHOT_KEY/DB_SNAPSHOT_SQL/DB_SNAPSHOT_ENV para <nome> <script>.
+db_snapshot_paths() {
+  local name="$1" script="$2"
+  DB_SNAPSHOT_KEY="$(db_snapshot_key "$script")"
+  DB_SNAPSHOT_SQL="$DB_SNAPSHOT_DIR/${name}-${DB_SNAPSHOT_KEY}.sql"
+  DB_SNAPSHOT_ENV="$DB_SNAPSHOT_DIR/${name}-${DB_SNAPSHOT_KEY}.env"
+}
+
+# Container do Postgres E2E (container_name fixo em db/compose.e2e.yml). Usado para
+# rodar o pg_dump de dentro dele: o pg_dump do host, se de major maior que o server,
+# emite GUCs que o servidor não conhece (ex.: `transaction_timeout` no PG17+) e o
+# restore quebra. Imprime o nome do container; retorna 1 quando não dá para usar.
+db_snapshot_db_container() {
+  local c="${E2E_DB_CONTAINER:-e2e-maestro-db}"
+  case "${E2E_DB_HOST:-127.0.0.1}" in
+    127.0.0.1|localhost|::1) ;;
+    *) return 1 ;;
+  esac
+  command -v docker >/dev/null 2>&1 || return 1
+  docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$c" || return 1
+  printf '%s\n' "$c"
+}
+
+# pg_dump só dos dados (schema já existe: é o mesmo que o Flyway criou).
+db_snapshot_pg_dump() {
+  local out="$1" err="$2" container=""
+  local args=(
+    --data-only
+    --no-owner
+    --no-privileges
+    --exclude-table=public.flyway_schema_history
+  )
+  # --disable-triggers evita depender da ordem das FKs no COPY (exige superusuário,
+  # que é o POSTGRES_USER do container E2E). Se falhar, tenta de novo sem a flag, e
+  # sem filtro de saneamento (dump feito pelo binário do próprio container).
+  if container="$(db_snapshot_db_container)"; then
+    if docker exec "$container" pg_dump -U "$E2E_DB_USER" -d "$E2E_DB_NAME" \
+      "${args[@]}" --disable-triggers >"$out" 2>"$err"; then
+      return 0
+    fi
+    if docker exec "$container" pg_dump -U "$E2E_DB_USER" -d "$E2E_DB_NAME" \
+      "${args[@]}" >"$out" 2>"$err"; then
+      return 0
+    fi
+  fi
+  # Fallback: pg_dump do host. O saneamento remove GUCs que o servidor pode não
+  # conhecer (pg_dump mais novo que o server) para o dump ser restaurável.
+  local host_args=(
+    -h "$E2E_DB_HOST"
+    -p "$E2E_DB_PORT"
+    -U "$E2E_DB_USER"
+    -d "$E2E_DB_NAME"
+    "${args[@]}"
+  )
+  if PGPASSWORD="$E2E_DB_PASSWORD" pg_dump "${host_args[@]}" --disable-triggers 2>"$err" \
+    | sed '/^SET transaction_timeout/d' >"$out"; then
+    return 0
+  fi
+  PGPASSWORD="$E2E_DB_PASSWORD" pg_dump "${host_args[@]}" 2>"$err" \
+    | sed '/^SET transaction_timeout/d' >"$out"
+}
+
+# Garante token de cenário em $RUNS_DIR/scenario-api-token (o dump restaurado
+# apaga/muda as chaves; o token antigo é de outro banco e pode ter expirado).
+# Mesma mecânica do scripts/api.sh, que é a fonte da verdade para as chamadas HTTP.
+db_snapshot_ensure_api_token() {
+  local base="http://127.0.0.1:${E2E_API_PORT:-8085}" key="" token_file="$RUNS_DIR/scenario-api-token"
+  local key_file="$RUNS_DIR/scenario-api-key"
+  if [[ -s "$token_file" ]]; then
+    return 0
+  fi
+  if [[ ! -s "$key_file" ]]; then
+    key="e2e-scenario-$(python3 -c 'import secrets;print(secrets.token_hex(16))')"
+    if ! bash "$E2E_ROOT/scripts/keygen.sh" --role ADMIN --name e2e-scenario-data --key "$key" >/dev/null; then
+      return 1
+    fi
+    printf '%s' "$key" >"$key_file"
+  fi
+  curl -sf -X POST "$base/api/auth/token" -H "X-API-Key: $(cat "$key_file")" \
+    -H 'Content-Type: application/json' -d '{"appVersion":"e2e-scenario"}' |
+    python3 -c 'import json,sys;print(json.load(sys.stdin)["accessToken"])' >"$token_file"
+}
+
+# Tenta restaurar o snapshot de <nome>. Retorna 0 = restaurado (o chamador só
+# imprime o .env e encerra), 1 = miss/falha (rode o cenário completo),
+# 2 = restaurado mas sem token da API (não adianta rodar o cenário).
+db_snapshot_try_restore() {
+  local name="$1" script="$2" out="$3" restore_file="" lock_file="" snap_sql_copy="" snap_env_copy=""
+  if ! db_snapshot_enabled; then
+    echo "[snapshot] desativado (E2E_DB_SNAPSHOT=0): rodando o cenário completo." >&2
+    return 1
+  fi
+  db_snapshot_paths "$name" "$script"
+  mkdir -p "$DB_SNAPSHOT_DIR"
+  lock_file="$DB_SNAPSHOT_DIR/.${name}-${DB_SNAPSHOT_KEY}.lock"
+  snap_sql_copy="$(mktemp)"
+  snap_env_copy="$(mktemp)"
+  # Lê o par .sql + .env sob lock compartilhado (quando flock existir) para
+  # impedir pareamento cruzado em cache miss concorrente entre workers (ex: E x G).
+  local copied=0
+  if command -v flock >/dev/null 2>&1; then
+    (
+      flock -s 9
+      if [[ -s "$DB_SNAPSHOT_SQL" && -s "$DB_SNAPSHOT_ENV" ]]; then
+        cp "$DB_SNAPSHOT_SQL" "$snap_sql_copy"
+        cp "$DB_SNAPSHOT_ENV" "$snap_env_copy"
+        exit 0
+      fi
+      exit 1
+    ) 9>"$lock_file" && copied=1 || copied=0
+  elif [[ -s "$DB_SNAPSHOT_SQL" && -s "$DB_SNAPSHOT_ENV" ]]; then
+    cp "$DB_SNAPSHOT_SQL" "$snap_sql_copy"
+    cp "$DB_SNAPSHOT_ENV" "$snap_env_copy"
+    copied=1
+  fi
+  if [[ "$copied" -ne 1 ]]; then
+    rm -f "$snap_sql_copy" "$snap_env_copy"
+    echo "[snapshot] miss ($name, key $DB_SNAPSHOT_KEY): rodando o cenário completo." >&2
+    return 1
+  fi
+  echo "[snapshot] hit ($name, key $DB_SNAPSHOT_KEY): restaurando $DB_SNAPSHOT_SQL" >&2
+  restore_file="$(mktemp)"
+  {
+    printf '%s\n' "$DB_SNAPSHOT_TRUNCATE_SQL"
+    printf "\\\\i '%s'\n" "$snap_sql_copy"
+  } >"$restore_file"
+  if ! e2e_psql -q --single-transaction -f "$restore_file"; then
+    rm -f "$restore_file" "$snap_sql_copy" "$snap_env_copy"
+    echo "[snapshot] AVISO: restauração falhou (transação revertida); rodando o cenário completo." >&2
+    return 1
+  fi
+  rm -f "$restore_file" "$snap_sql_copy"
+  mv -f "$snap_env_copy" "$out"
+  rm -f "$RUNS_DIR/scenario-api-key" "$RUNS_DIR/scenario-api-token"
+  if ! db_snapshot_ensure_api_token; then
+    echo "[snapshot] ERRO: falha ao obter token da API em http://127.0.0.1:${E2E_API_PORT:-8085}." >&2
+    return 2
+  fi
+  echo "[snapshot] restaurado ($(wc -l <"$out") variáveis de $name em $out)." >&2
+  return 0
+}
+
+# Salva o snapshot de <nome> a partir do estado atual do banco + do .env do
+# cenário. Nunca falha a execução: sem cache, o cenário continua funcionando.
+db_snapshot_save() {
+  local name="$1" script="$2" out="$3" tmp_sql="" tmp_env="" err="" lock_file=""
+  if ! db_snapshot_enabled; then
+    return 0
+  fi
+  if [[ ! -s "$out" ]]; then
+    echo "[snapshot] AVISO: $out vazio; snapshot não salvo." >&2
+    return 0
+  fi
+  if ! command -v pg_dump >/dev/null 2>&1 && ! db_snapshot_db_container >/dev/null; then
+    echo "[snapshot] AVISO: pg_dump não encontrado (host nem container E2E); cache de snapshot desativado." >&2
+    return 0
+  fi
+  db_snapshot_paths "$name" "$script"
+  mkdir -p "$DB_SNAPSHOT_DIR"
+  lock_file="$DB_SNAPSHOT_DIR/.${name}-${DB_SNAPSHOT_KEY}.lock"
+  err="$(mktemp)"
+  tmp_sql="$(mktemp "$DB_SNAPSHOT_DIR/.${name}-${DB_SNAPSHOT_KEY}.XXXXXX.sql")"
+  if ! db_snapshot_pg_dump "$tmp_sql" "$err"; then
+    echo "[snapshot] AVISO: pg_dump falhou ($(tr '\n' ' ' <"$err" | cut -c1-200)); snapshot não salvo." >&2
+    rm -f "$tmp_sql" "$err"
+    return 0
+  fi
+  rm -f "$err"
+  tmp_env="$(mktemp "$DB_SNAPSHOT_DIR/.${name}-${DB_SNAPSHOT_KEY}.XXXXXX.env")"
+  cp "$out" "$tmp_env"
+  # Publica o par .sql + .env atomicamente sob lock exclusivo para evitar
+  # pareamento cruzado quando dois workers (ex: E e G) dão miss simultaneamente.
+  if command -v flock >/dev/null 2>&1; then
+    (
+      flock -x 9
+      mv -f "$tmp_sql" "$DB_SNAPSHOT_SQL"
+      mv -f "$tmp_env" "$DB_SNAPSHOT_ENV"
+    ) 9>"$lock_file"
+  else
+    mv -f "$tmp_sql" "$DB_SNAPSHOT_SQL"
+    mv -f "$tmp_env" "$DB_SNAPSHOT_ENV"
+  fi
+  echo "[snapshot] salvo ($name, key $DB_SNAPSHOT_KEY): $DB_SNAPSHOT_SQL" >&2
+}
+
+# --- CLI (diagnóstico) -------------------------------------------------------
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+  cmd="${1:-}"
+  shift || true
+  case "$cmd" in
+    key)
+      [[ $# -eq 1 ]] || { echo "Uso: db-snapshot.sh key <cenario.sh>" >&2; exit 2; }
+      [[ -f "$1" ]] || { echo "ERRO: script não encontrado: $1" >&2; exit 1; }
+      db_snapshot_key "$1"
+      ;;
+    paths)
+      [[ $# -eq 2 ]] || { echo "Uso: db-snapshot.sh paths <nome> <cenario.sh>" >&2; exit 2; }
+      [[ -f "$2" ]] || { echo "ERRO: script não encontrado: $2" >&2; exit 1; }
+      db_snapshot_paths "$1" "$2"
+      printf 'key=%s\nsql=%s\nenv=%s\n' "$DB_SNAPSHOT_KEY" "$DB_SNAPSHOT_SQL" "$DB_SNAPSHOT_ENV"
+      ;;
+    status)
+      printf 'dir=%s\nenabled=%s\nformat=%s\n' "$DB_SNAPSHOT_DIR" \
+        "$(db_snapshot_enabled && echo true || echo false)" "$DB_SNAPSHOT_FORMAT"
+      printf 'api_source=%s\n' "$(db_snapshot_api_source || echo '<indisponível>')"
+      for f in "$E2E_ROOT"/db/scenarios/onda2_lote_[ef].sh; do
+        [[ -f "$f" ]] || continue
+        printf '%s key=%s\n' "$(basename "$f")" "$(db_snapshot_key "$f")"
+      done
+      if [[ -d "$DB_SNAPSHOT_DIR" ]]; then
+        ls -1sh "$DB_SNAPSHOT_DIR" | tail -n +2
+      else
+        echo "(cache vazio: $DB_SNAPSHOT_DIR não existe)"
+      fi
+      ;;
+    -h|--help|help|"")
+      sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
+      ;;
+    *)
+      echo "Comando desconhecido: $cmd (use: key | paths | status)" >&2
+      exit 2
+      ;;
+  esac
+fi

@@ -46,12 +46,12 @@ Quando usar cada modo:
 ## 3. Particularidades Críticas do Flutter Web no Maestro
 
 ### 3.1. `ensureSemantics()` habilitado no boot
-O `flutter-workshop-front/lib/main.dart` chama `SemanticsBinding.instance.ensureSemantics()` quando `kIsWeb` e o build recebe `--dart-define=WEB_SEMANTICS=true` (o `AppConfig` só aceita o define em debug). Sem isso, o Flutter Web não materializa a árvore DOM de semântica até o primeiro clique de leitor de tela, deixando os seletores `id:` invisíveis.
+O `flutter-workshop-front/lib/main.dart` chama `SemanticsBinding.instance.ensureSemantics()` quando `kIsWeb` e o build recebe `--dart-define=WEB_SEMANTICS=true` (o `AppConfig` aceita o define em `!kReleaseMode` — debug e profile — e ignora em `kReleaseMode`). Sem isso, o Flutter Web não materializa a árvore DOM de semântica até o primeiro clique de leitor de tela, deixando os seletores `id:` invisíveis.
 
 O `scripts/web-start.sh` já passa o define. Fora do Maestro a semântica fica desligada de propósito: forçá-la no debug faz o `<input>` do DOM perder o foco quando um overlay de sugestões entra na árvore de semântica, o que atrapalha quem digita devagar. Para dirigir o app por `Semantics(identifier:)` em outra ferramenta, suba com `--dart-define=WEB_SEMANTICS=true`.
 
 ### 3.2. Mapeamento `Semantics(identifier:)` → `id:`
-Todo controle interativo do front segue a convenção canônica de `Semantics(identifier:)` definida em [flutter-workshop-front/CONVENTIONS.md](../../flutter-workshop-front/CONVENTIONS.md) (`<page>.<element>`, opções `<page>.<element>.<chave>`, cards `<page>.card.<id>`). No Maestro Web, esse identificador mapeia **1:1** para o seletor `id:`:
+Todo controle interativo do front segue a convenção canônica de `Semantics(identifier:)` definida em [flutter-workshop-front/CONVENTIONS.md](../../flutter-workshop-front/CONVENTIONS.md) (`<page>.<element>`, opções `<page>.<element>.<chave>`, cards `<page>.card.<id>`). Para consultar identificadores já expostos pelo Flutter sem grepar o código manualmente, use `bash e2e-maestro/scripts/semantics-index.sh --filter <padrao>` (e `--check-flows` no `check-e2e.sh` valida todos os `id:` dos flows). No Maestro Web, esse identificador mapeia **1:1** para o seletor `id:`:
 
 ```yaml
 - tapOn:
@@ -68,8 +68,8 @@ No Flutter Web, o Maestro lê o atributo `aria-label` do `<input>` como `text` d
   - Valide textos em widgets fora de `<input>` (títulos, cards, chips, badges, dropdowns como `customerDetail.gender` com `text: ".*Feminino.*"`, snackbars, diálogos).
   - Para confirmar que uma edição em `<input>` foi persistida no backend, combine a confirmação visual (snackbar/navegação) com uma consulta rápida via `bash e2e-maestro/scripts/sql.sh "SELECT ..."`.
 
-### 3.4. Timeouts no primeiro boot (DDC)
-A primeira carga do `flutter run -d web-server` (DDC) + auto-login leva alguns segundos. Use sempre `extendedWaitUntil` com `timeout: 30000` após `launchApp`, e `timeout: 15000` após navegações/buscas de rede.
+### 3.4. Timeouts em `extendedWaitUntil` (lint do `check-e2e.sh`)
+O default da stack é `E2E_WEB_MODE=profile` (bundle compilado por SHA, boot rápido; `E2E_WEB_MODE=dev` é opt-out para DDC). O lint determinístico do `scripts/check-e2e.sh` impõe **`timeout <= 15000`** em todo `extendedWaitUntil` de flows normais — `timeout: 30000` só é permitido nas 3 exceções de boot/fault/auth (`subflows/boot_home.yaml`, `faults/sad_proxy_502_boot.yaml`, `auth/sad_auth_setup.yaml`). Em flows novos, use `subflows/boot_home.yaml` / `subflows/nav_*.yaml` e mantenha `timeout <= 15000`.
 
 ### 3.5. Cabeçalho de Flows Web e Subflows
 - Todo flow principal Web começa com:
@@ -88,6 +88,38 @@ que toque no atalho de WhatsApp (`customerDetail.whatsapp.*` /
 WhatsApp e perde o app. Valide a existência do atalho por `id:` e, para o modal
 de contato, use "Adicionar Contato" (o registro assistido usa os mesmos padrões:
 Mensagem, telefone principal e data atual). Exemplo: `f26_whatsapp_registro_assistido.yaml`.
+
+### 3.7. `pointerMove` seletivo no `maestro-fork` (patch 04)
+
+O driver Web do Maestro move o ponteiro antes de cada clique (`Duration.ofMillis(400)` no
+upstream). Esse movimento não é decorativo: no Flutter Web o clique só **entrega o foco de texto**
+se o `mousemove` vier antes. Medido nesta suíte: com um move de `50 ms`, `smoke_customers`,
+`f24_orders_search_ap_os` e `f25_customer_cnpj` falham no foco do `<input>` de busca mesmo sem
+animação de rota; com `300 ms` os 5/5 do `smoke` ficam verdes.
+
+O patch `scripts/maestro-fork/04-selective-pointer-move.patch` para de pagar esse tempo em todo
+tap. No modo seletivo (default) o driver faz **uma** avaliação JS por tap — `document.activeElement`
+mais `document.elementFromPoint(x, y)` no alvo do clique — e decide:
+
+| Situação | Move antes do clique |
+| :--- | :--- |
+| há um editável focado (`INPUT`, `TEXTAREA`, `SELECT`, `isContentEditable`), ou o clique cai nele/num wrapper dele | delay de foco (default `300 ms`) |
+| qualquer outro alvo (card, chip, item de drawer, botão) | `0 ms` (move instantâneo) |
+| a avaliação JS falhou | delay de foco (nunca arrisca o foco) |
+
+Variáveis (todas repassadas pelo shim do `maestro-fork.sh`):
+
+```bash
+MAESTRO_WEB_POINTER_MOVE_MODE=selective  # default; "fixed" volta ao comportamento antigo
+MAESTRO_WEB_POINTER_MOVE_INPUT_MS=300    # delay de foco do modo seletivo (default = MOVE_MS)
+MAESTRO_WEB_POINTER_MOVE_MS=300          # delay fixo de todo tap no modo "fixed"
+```
+
+`MAESTRO_WEB_POINTER_MOVE_MODE=fixed` é a saída de emergência: se um flow novo revelar flake de
+foco (`erro: no focused element` do `inputText`/`eraseText`, ou um campo que não recebe o texto),
+rode com `fixed` para confirmar a causa antes de investigar o flow, e volte para `selective`
+depois. O custo da decisão são ~20–40 ms por tap (um `Runtime.evaluate` avulso, o mesmo canal
+cacheado do `executeJS`), contra os `300 ms` que ele evita em todo tap que não é de campo.
 
 ---
 

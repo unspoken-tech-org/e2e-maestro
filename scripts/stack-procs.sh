@@ -16,7 +16,7 @@
 #   api|proxy|web  componente em todos os workers
 #   waha           Fake WAHA local (scripts/waha-mock.py) e/ou container WAHA real
 #   db             container Postgres E2E (docker stop -t 10)
-#   w1|w2|w3       todos os componentes do worker
+#   w1..w6         todos os componentes do worker
 #   w<k>:<comp>    combinação worker + componente
 #
 # SIGTERM é enviado primeiro; após 10s o que restar recebe SIGKILL.
@@ -30,7 +30,7 @@ SCRIPTS="$E2E_ROOT/scripts"
 WORKERS_UP="$SCRIPTS/workers-up.sh"
 RUNS_ROOT="$E2E_ROOT/.runs"
 STACK_STATE="$RUNS_ROOT/stack.env"
-MAX_WORKERS=3
+MAX_WORKERS=6
 
 usage() {
   sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//' >&2
@@ -411,8 +411,8 @@ clean_pidfile() {
 valid_target() {
   [[ "$1" =~ ^[0-9]+$ ]] ||
     [[ "$1" == "api" || "$1" == "proxy" || "$1" == "web" || "$1" == "waha" || "$1" == "db" ]] ||
-    [[ "$1" =~ ^w[1-3]$ ]] ||
-    [[ "$1" =~ ^w[1-3]:(api|proxy|web|waha|db)$ ]]
+    [[ "$1" =~ ^w[1-6]$ ]] ||
+    [[ "$1" =~ ^w[1-6]:(api|proxy|web|waha|db)$ ]]
 }
 
 declare -A SELECTED_PGIDS=()
@@ -454,11 +454,11 @@ select_target() {
     select_by_fields "waha" "*"
     return 0
   fi
-  if [[ "$target" =~ ^w[1-3]$ ]]; then
+  if [[ "$target" =~ ^w[1-6]$ ]]; then
     select_by_fields "*" "${target#w}"
     return 0
   fi
-  if [[ "$target" =~ ^w([1-3]):(api|proxy|web|waha|db)$ ]]; then
+  if [[ "$target" =~ ^w([1-6]):(api|proxy|web|waha|db)$ ]]; then
     worker="${BASH_REMATCH[1]}"
     comp="${BASH_REMATCH[2]}"
     if [[ "$comp" == "db" ]]; then
@@ -476,13 +476,13 @@ cleanup_selected_pidfiles() {
   for key in "${!SELECTED_PGIDS[@]}"; do
     comp="${E_COMP[$key]:-}"
     worker="${E_WORKER[$key]:-}"
-    if [[ "$comp" =~ ^(api|proxy|web|waha)$ && "$worker" =~ ^[1-3]$ ]]; then
+    if [[ "$comp" =~ ^(api|proxy|web|waha)$ && "$worker" =~ ^[1-6]$ ]]; then
       clean_pidfile "${W_RUNS[$worker]}/$comp.pid"
     fi
   done
   for row in "${SELECTED_STALE[@]}"; do
     IFS='|' read -r comp worker _ _ <<<"$row"
-    if [[ "$worker" =~ ^[1-3]$ ]]; then
+    if [[ "$worker" =~ ^[1-6]$ ]]; then
       clean_pidfile "${W_RUNS[$worker]}/$comp.pid"
     fi
   done

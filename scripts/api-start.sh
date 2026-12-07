@@ -6,6 +6,7 @@ source "$(dirname "$0")/lib.sh"
 TARGET_DIR=""
 GIT_REF=""
 TIMEOUT_SEC="${E2E_API_TIMEOUT_SEC:-120}"
+PRINT_CACHE_KEY=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -18,6 +19,10 @@ while [[ $# -gt 0 ]]; do
       if [[ $# -lt 2 ]]; then echo "[api] --timeout exige um valor em segundos." >&2; exit 2; fi
       TIMEOUT_SEC="$2"
       shift 2
+      ;;
+    --print-cache-key)
+      PRINT_CACHE_KEY=true
+      shift
       ;;
     -*)
       echo "Flag desconhecida: $1" >&2
@@ -39,7 +44,10 @@ if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
   exit 1
 fi
 
-if port_in_use "$E2E_API_PORT"; then
+# Modo portless: a porta efêmera desta stack pode ter sido tomada por outra sessão
+# enquanto ela estava parada — e2e_port_reserve realoca e regrava ports.env (a rota
+# é re-registrada no fim). Porta pinada/modo legado: erro, como sempre.
+if ! e2e_port_reserve E2E_API_PORT api; then
   echo "[api] porta $E2E_API_PORT já está ocupada por outro processo." >&2
   exit 1
 fi
@@ -85,6 +93,131 @@ if [[ ! -x "$TARGET_DIR/gradlew" ]]; then
   exit 1
 fi
 
+# --- bootJar cacheado por SHA --------------------------------------------------
+# Modo default: `java -jar` com um bootJar já construído e cacheado por SHA do
+# diretório, em vez de `./gradlew bootRun` (que configura o Gradle e sobe a JVM a
+# cada worker). `E2E_API_MODE=bootrun` mantém o caminho antigo, sem cache.
+API_MODE="${E2E_API_MODE:-jar}"
+API_JAR_CACHE_DIR="${E2E_API_JAR_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro/api-jars}"
+BUILD_LOG="$RUNS_DIR/api-build.log"
+case "$API_MODE" in
+  jar|bootrun) ;;
+  *)
+    echo "[api] ERRO: E2E_API_MODE inválido ('$API_MODE'); use jar (default) ou bootrun." >&2
+    cleanup_worktree
+    exit 2
+    ;;
+esac
+
+# Chave de cache do jar: SHA do checkout/worktree; com alterações locais, também o
+# hash de `git status --porcelain` + `git diff` + `git diff --cached` (senão um
+# arquivo editado sem commit reusaria o jar de antes). Sem git, não há chave.
+api_jar_cache_key() {
+  local dir="$1" sha dirty
+  sha="$(git -C "$dir" rev-parse HEAD 2>/dev/null || true)"
+  if [[ -z "$sha" ]]; then
+    return 1
+  fi
+  if [[ -n "$(git -C "$dir" status --porcelain 2>/dev/null || true)" ]]; then
+    dirty="$({ git -C "$dir" status --porcelain
+      git -C "$dir" diff
+      git -C "$dir" diff --cached
+    } 2>/dev/null | sha256sum | cut -c1-12)"
+    printf '%s-dirty%s\n' "$sha" "$dirty"
+  else
+    printf '%s\n' "$sha"
+  fi
+}
+
+# Imprime o caminho do jar em cache, construindo-o em cache miss. O build roda sob
+# `flock` (chave) e o jar só aparece no cache por `mv` atômico: vários workers
+# paralelos no mesmo SHA nunca constroem duas vezes nem leem um jar incompleto.
+api_ensure_jar() {
+  local dir="$1" key="$2" cached lock jar tmp
+  cached="$API_JAR_CACHE_DIR/$key.jar"
+  if [[ -s "$cached" ]]; then
+    echo "[api] jar em cache: $cached" >&2
+    printf '%s\n' "$cached"
+    return 0
+  fi
+  mkdir -p "$API_JAR_CACHE_DIR"
+  lock="$API_JAR_CACHE_DIR/$key.lock"
+  (
+    flock -x 9 || { echo "[api] ERRO: falha ao obter lock ($lock)." >&2; exit 1; }
+    if [[ -s "$cached" ]]; then
+      echo "[api] jar em cache (outro worker construiu): $cached" >&2
+      printf '%s\n' "$cached"
+      exit 0
+    fi
+    echo "[api] cache miss ($key): gerando :apps:api:bootJar em $dir (log: $BUILD_LOG)..." >&2
+    if ! ( cd "$dir" && ./gradlew :apps:api:bootJar --no-daemon --console=plain ) >"$BUILD_LOG" 2>&1; then
+      echo "[api] ERRO: :apps:api:bootJar falhou. Últimas linhas de $BUILD_LOG:" >&2
+      tail -n 40 "$BUILD_LOG" >&2
+      exit 1
+    fi
+    # archivesName=workshop (apps/api/build.gradle): o executável é o .jar sem `-plain`.
+    jar="$(ls -1t "$dir"/apps/api/build/libs/*.jar 2>/dev/null | grep -v -- '-plain\.jar$' | head -1 || true)"
+    if [[ -z "$jar" || ! -s "$jar" ]]; then
+      echo "[api] ERRO: bootJar não gerou jar em $dir/apps/api/build/libs/." >&2
+      exit 1
+    fi
+    tmp="$API_JAR_CACHE_DIR/.$key.$$.jar"
+    if ! cp -f "$jar" "$tmp" || ! mv -f "$tmp" "$cached"; then
+      rm -f "$tmp"
+      echo "[api] ERRO: falha ao gravar o jar no cache ($cached)." >&2
+      exit 1
+    fi
+    echo "[api] bootJar cacheado: $cached ($(basename "$jar"))" >&2
+    printf '%s\n' "$cached"
+  ) 9>"$lock"
+}
+
+if [[ "$PRINT_CACHE_KEY" == "true" ]]; then
+  if ! API_CACHE_KEY="$(api_jar_cache_key "$TARGET_DIR")"; then
+    echo "[api] ERRO: não foi possível calcular a chave de cache ($TARGET_DIR não é um repositório git)." >&2
+    cleanup_worktree
+    exit 1
+  fi
+  echo "$API_CACHE_KEY"
+  cleanup_worktree
+  exit 0
+fi
+
+API_RUN_CMD=()
+# Modo efetivo: um diretório sem git (ex.: `$TMP/api` dos testes de `scripts/tests/`)
+# não tem SHA para chave de cache; cai para bootRun em vez de falhar.
+API_EFFECTIVE_MODE="$API_MODE"
+if [[ "$API_MODE" == "bootrun" ]]; then
+  echo "[api] modo bootRun (E2E_API_MODE=bootrun): sem cache de bootJar." >&2
+  API_RUN_CMD=(./gradlew :apps:api:bootRun --no-daemon --console=plain)
+elif [[ "$API_MODE" == "jar" ]]; then
+  if ! API_CACHE_KEY="$(api_jar_cache_key "$TARGET_DIR")"; then
+    echo "[api] AVISO: $TARGET_DIR não é um repositório git; usando bootRun sem cache." >&2
+    API_EFFECTIVE_MODE=bootrun
+    API_RUN_CMD=(./gradlew :apps:api:bootRun --no-daemon --console=plain)
+  else
+    if ! JAR_PATH="$(api_ensure_jar "$TARGET_DIR" "$API_CACHE_KEY")"; then
+      cleanup_worktree
+      exit 1
+    fi
+    # O bootJar exclui keys/** (apps/api/build.gradle): aponta as chaves de dev do
+    # profile local para os arquivos do checkout (o que o bootRun lia do classpath).
+    # Normaliza para caminho absoluto pois o java roda após cd "$TARGET_DIR".
+    ABS_TARGET_DIR="$(cd "$TARGET_DIR" && pwd -P)"
+    KEYS_DIR="$ABS_TARGET_DIR/apps/api/src/main/resources/keys"
+    JWT_ARGS=()
+    if [[ -f "$KEYS_DIR/public.pem" && -f "$KEYS_DIR/private-pkcs8.pem" ]]; then
+      JWT_ARGS=(
+        --jwt.rsa.public-key="file:$KEYS_DIR/public.pem"
+        --jwt.rsa.private-key="file:$KEYS_DIR/private-pkcs8.pem"
+      )
+    else
+      echo "[api] AVISO: chaves JWT locais ausentes em $KEYS_DIR; a API pode não assinar tokens." >&2
+    fi
+    API_RUN_CMD=(java -XX:TieredStopAtLevel=1 -jar "$JAR_PATH" "${JWT_ARGS[@]}")
+  fi
+fi
+
 # Origem exata desta API (todo modo, inclusive o posicional do stack-up.sh), para
 # quem precisar religá-la no mesmo código (waha-group.sh). Linhas: modo (ref|dir),
 # repo base, diretório de onde o bootRun roda, SHA do HEAD desse diretório (vazio
@@ -112,14 +245,20 @@ else
   rm -f "$RUNS_DIR/api.whatsapp"
 fi
 
-# stack-up.sh --extra-origin exporta E2E_CORS_EXTRA_ORIGINS (CSV) para outras origens.
-CORS_ORIGINS="http://localhost:${E2E_WEB_PORT},http://127.0.0.1:${E2E_WEB_PORT},http://localhost:3000,http://127.0.0.1:3000"
+# Modo portless: garante o daemon do proxy de pé ANTES de resolver URLs/CORS
+# (com o proxy parado, `portless get` devolve fallback http://...:1355 em vez de https://).
+if [[ "$E2E_PORTLESS" == 1 ]]; then
+  e2e_portless_ensure_proxy || { cleanup_worktree; exit 1; }
+fi
+
+# Origens aceitas pela API: loopback do worker + URL pública do Flutter Web desta
+# sessão (HTTPS do portless) + `stack-up.sh --extra-origin`. Sem duplicatas.
+CORS_ORIGINS="$(e2e_cors_origins)"
 if [[ -n "${E2E_CORS_EXTRA_ORIGINS:-}" ]]; then
-  CORS_ORIGINS+=",$E2E_CORS_EXTRA_ORIGINS"
   echo "[api] CORS extra: $E2E_CORS_EXTRA_ORIGINS"
 fi
 
-echo "[api] iniciando bootRun em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HOST:$E2E_DB_PORT)..."
+echo "[api] iniciando $API_EFFECTIVE_MODE em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HOST:$E2E_DB_PORT)..."
 : > "$LOG_FILE"
 
 (
@@ -141,7 +280,7 @@ echo "[api] iniciando bootRun em $TARGET_DIR (porta $E2E_API_PORT, DB $E2E_DB_HO
     WAHA_API_KEY="${WAHA_API_KEY:-}" \
     WHATSAPP_DEV_REDIRECT_TO="${WHATSAPP_DEV_REDIRECT_TO:-}" \
     WHATSAPP_DEV_ALLOWLIST="${WHATSAPP_DEV_ALLOWLIST:-}" \
-    ./gradlew :apps:api:bootRun --no-daemon --console=plain
+    "${API_RUN_CMD[@]}"
 ) >>"$LOG_FILE" 2>&1 &
 
 API_PID=$!
@@ -157,7 +296,11 @@ for i in $(seq 1 "$TIMEOUT_SEC"); do
     exit 1
   fi
   if curl -fsS "$HEALTH_URL" >/dev/null 2>&1; then
+    # Rota da sessão (portless): https://w<k>-api.<sessão>.localhost -> esta API.
+    # Sem ela o navegador/cenários não enxergam a API desta stack.
+    e2e_route_register "$E2E_WORKER" api "$E2E_API_PORT" || true
     echo "[api] pronta em $HEALTH_URL (${i}s, pid=$API_PID)."
+    echo "[api] origem CORS do web: $(e2e_web_url)"
     exit 0
   fi
   sleep 1

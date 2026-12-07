@@ -49,12 +49,29 @@
 #      troca de janela (detectWindowChange), close e em qualquer erro de avaliação — que então
 #      tenta de novo uma vez contra um target recém-listado.
 #
+# O item 9 vem do patch 04-selective-pointer-move.patch:
+#
+#   9. pointerMove SELETIVO: o move antes do clique só existe para dar tempo ao foco de texto
+#      no Flutter Web (medido: um move de 50 ms ainda quebra o foco do <input> de busca em
+#      smoke_customers, f24_orders_search_ap_os e f25_customer_cnpj). Clique em card/chip/item
+#      de drawer não precisa dele, e é a maior parte da suíte. No modo seletivo (default) o
+#      driver pergunta UMA vez por tap ao DOM (activeElement + elementFromPoint no alvo):
+#        - alvo/activeElement editável  => delay de foco (default 300 ms)
+#        - qualquer outro alvo          => 0 ms (move instantâneo)
+#        -Dmaestro.web.pointer.move.mode     (default "selective"; "fixed" = delay em todo tap)
+#        -Dmaestro.web.pointer.move.input.ms (default = pointer.move.ms, 300 no shim)
+#      Volte para o comportamento antigo com MAESTRO_WEB_POINTER_MOVE_MODE=fixed se algum flow
+#      revelar flake de foco.
+#
 # Intocado de propósito (load-bearing): scrollToPoint de 3000 ms, waitUntilScreenIsStatic.
 #
-# A cópia fica em .runs/maestro-fork (bin com um shim + lib com symlinks e só o
-# maestro-client.jar do fork). Nada em ~/.maestro é alterado. O fonte é clonado em
-# .runs/maestro-src e o JDK 17 do build fica em .runs/toolchains (ambos cacheados e
-# gitignored).
+# A cópia fica no cache compartilhado entre worktrees, FORA de .runs/ (que é por
+# execução/por worktree): ${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro/maestro-fork (bin
+# com um shim + lib com symlinks e só o maestro-client.jar do fork). Nada em ~/.maestro é
+# alterado. O fonte é clonado em .../e2e-maestro/maestro-src e o JDK 17 do build fica em
+# .../e2e-maestro/toolchains (ambos cacheados, um único build serve todos os worktrees).
+# Cópias antigas em $E2E_ROOT/.runs/ (maestro-fork, maestro-src, toolchains) são migradas
+# para o cache na primeira execução.
 #
 # Uso:
 #   bash e2e-maestro/scripts/maestro-fork.sh                  # compila/atualiza a cópia
@@ -63,12 +80,15 @@
 #   bash e2e-maestro/scripts/maestro-fork.sh --clean           # remove a cópia do fork
 #   bash e2e-maestro/scripts/maestro-fork.sh --clean --all     # remove cópia + fonte + JDK
 #
-# Depois use:
-#   MAESTRO_BIN=e2e-maestro/.runs/maestro-fork/bin/maestro \
+# Depois use (run-flow.sh/run-suite.sh acham o fork sozinhos, sem env var):
+#   bash e2e-maestro/scripts/run-flow.sh <flow.yaml>
+#   # override explícito do binário:
+#   MAESTRO_BIN="${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro/maestro-fork/bin/maestro" \
 #     bash e2e-maestro/scripts/run-flows.sh <grupo> <cenario|none> <flows...>
 #
-# Variáveis: MAESTRO_HOME (default ~/.maestro), E2E_FORK_DIR (default .runs/maestro-fork),
-#            MAESTRO_FORK_SRC (default .runs/maestro-src),
+# Variáveis: MAESTRO_HOME (default ~/.maestro),
+#            E2E_FORK_DIR (default ${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro/maestro-fork),
+#            MAESTRO_FORK_SRC (default .../e2e-maestro/maestro-src),
 #            MAESTRO_FORK_JDK17 (JDK 17 para o build; senão detecta/baixa),
 #            MAESTRO_WEB_JS_SLEEP_MS (default 0; 50 = valor conservador anterior),
 #            MAESTRO_WEB_JS_INJECT_SLEEP_MS (default 50),
@@ -76,17 +96,27 @@
 #            MAESTRO_WEB_INPUT_DELAY_MS (default 0; só no modo "char"),
 #            MAESTRO_WEB_ERASE_SELECTALL (default true; false = só backspaces),
 #            MAESTRO_WEB_POINTER_MOVE_MS (default 300; upstream 400),
+#            MAESTRO_WEB_POINTER_MOVE_MODE (default selective; fixed = delay em todo tap),
+#            MAESTRO_WEB_POINTER_MOVE_INPUT_MS (default = MAESTRO_WEB_POINTER_MOVE_MS),
 #            MAESTRO_WEB_SETTLE_POLL_MS (default 50; upstream 200).
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 E2E_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 MAESTRO_HOME="${MAESTRO_HOME:-$HOME/.maestro}"
-OUT="${E2E_FORK_DIR:-$E2E_ROOT/.runs/maestro-fork}"
-SRC_DIR="${MAESTRO_FORK_SRC:-$E2E_ROOT/.runs/maestro-src}"
-TOOLCHAIN_DIR="$E2E_ROOT/.runs/toolchains"
+# Cache compartilhado entre worktrees: um único build serve todos os checkouts. `.runs/` é
+# por execução/por worktree, então a cópia do fork e os insumos do build ficam fora dele.
+CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro"
+OUT="${E2E_FORK_DIR:-$CACHE_ROOT/maestro-fork}"
+SRC_DIR="${MAESTRO_FORK_SRC:-$CACHE_ROOT/maestro-src}"
+TOOLCHAIN_DIR="$CACHE_ROOT/toolchains"
 JDK_CACHE="$TOOLCHAIN_DIR/jdk-17"
-BUILD_LOG="$E2E_ROOT/.runs/maestro-fork-build.log"
+BUILD_LOG="$CACHE_ROOT/maestro-fork-build.log"
+# Layout antigo (dentro de $E2E_ROOT/.runs): continua aceito por run-flow.sh como fallback
+# de leitura e é migrado para o cache aqui, na primeira execução.
+LEGACY_OUT="$E2E_ROOT/.runs/maestro-fork"
+LEGACY_SRC="$E2E_ROOT/.runs/maestro-src"
+LEGACY_TOOLCHAIN_DIR="$E2E_ROOT/.runs/toolchains"
 PATCH_DIR="$SCRIPT_DIR/maestro-fork"
 # Patches aplicados nesta ordem. Ao adicionar um novo *.patch, basta incluí-lo aqui (depois do
 # anterior): ensure_source reverte na ordem inversa e aplica na ordem declarada.
@@ -94,6 +124,7 @@ PATCHES=(
   "$PATCH_DIR/maestro-2.13.0-inject-web-script-once.patch"
   "$PATCH_DIR/02-fast-input-erase.patch"
   "$PATCH_DIR/03-fast-tap-settle-cache.patch"
+  "$PATCH_DIR/04-selective-pointer-move.patch"
 )
 SRC_JAR="$MAESTRO_HOME/lib/maestro-client.jar"
 EXPECTED_VERSION="2.13.0"
@@ -103,6 +134,8 @@ MARKER="__maestroWebScriptMissing"
 INPUT_MODE_PROP="maestro.web.input.mode"
 # Assinatura do patch 03 no jar.
 POINTER_MOVE_PROP="maestro.web.pointer.move.ms"
+# Assinatura do patch 04 no jar (modo seletivo do pointer move).
+POINTER_MOVE_MODE_PROP="maestro.web.pointer.move.mode"
 
 # Properties do driver Web que o shim liga: sistema:variável de ambiente:default. Os defaults
 # ficam gravados no shim e no .fork-meta; trocá-los não exige recompilar o jar.
@@ -113,6 +146,8 @@ FORK_PROPS=(
   "maestro.web.input.delay.ms:MAESTRO_WEB_INPUT_DELAY_MS:0"
   "maestro.web.erase.selectall:MAESTRO_WEB_ERASE_SELECTALL:true"
   "maestro.web.pointer.move.ms:MAESTRO_WEB_POINTER_MOVE_MS:300"
+  "maestro.web.pointer.move.mode:MAESTRO_WEB_POINTER_MOVE_MODE:selective"
+  "maestro.web.pointer.move.input.ms:MAESTRO_WEB_POINTER_MOVE_INPUT_MS:"
   "maestro.web.settle.poll.ms:MAESTRO_WEB_SETTLE_POLL_MS:50"
 )
 PROP_NAMES=()
@@ -123,25 +158,63 @@ usage() {
   cat >&2 <<'EOF'
 Uso: bash e2e-maestro/scripts/maestro-fork.sh [--status|--clean [--all]|--force]
 
-  (sem args)  Compila o fork em .runs/maestro-fork (clona o fonte v2.13.0 na primeira vez).
+  (sem args)  Compila o fork no cache compartilhado ${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro/maestro-fork
+              (clona o fonte v2.13.0 na primeira vez).
   --status    Mostra versão, caminho, sleeps e se o jar é o do fork.
-  --clean     Remove a cópia do fork (mantém fonte e JDK cacheados).
-  --all       Com --clean, remove também .runs/maestro-src e .runs/toolchains.
+  --clean     Remove a cópia do fork (cache e eventual cópia legada em .runs/).
+  --all       Com --clean, remove também o fonte e o JDK cacheados.
   --force     Recompila mesmo que a cópia já exista.
 
-Variáveis: MAESTRO_HOME (default ~/.maestro), E2E_FORK_DIR (default .runs/maestro-fork),
-           MAESTRO_FORK_SRC (default .runs/maestro-src), MAESTRO_FORK_JDK17,
+Variáveis: MAESTRO_HOME (default ~/.maestro),
+           E2E_FORK_DIR (default ${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro/maestro-fork),
+           MAESTRO_FORK_SRC (default .../e2e-maestro/maestro-src), MAESTRO_FORK_JDK17,
            MAESTRO_WEB_JS_SLEEP_MS (default 0; 50 = valor conservador anterior),
            MAESTRO_WEB_JS_INJECT_SLEEP_MS (default 50),
            MAESTRO_WEB_INPUT_MODE (default bulk; "char" = loop antigo),
            MAESTRO_WEB_INPUT_DELAY_MS (default 0; só no modo "char"),
            MAESTRO_WEB_ERASE_SELECTALL (default true; false = só backspaces),
            MAESTRO_WEB_POINTER_MOVE_MS (default 300; upstream 400),
+           MAESTRO_WEB_POINTER_MOVE_MODE (default selective; fixed = delay em todo tap),
+           MAESTRO_WEB_POINTER_MOVE_INPUT_MS (default = MAESTRO_WEB_POINTER_MOVE_MS),
            MAESTRO_WEB_SETTLE_POLL_MS (default 50; upstream 200).
 EOF
 }
 
 die() { echo "ERRO: $*" >&2; exit 1; }
+
+# Migra um diretório do layout antigo ($E2E_ROOT/.runs/...) para o cache compartilhado.
+# Best-effort: nunca apaga o legado sem antes copiá-lo, e nunca sobrescreve um destino
+# existente. Se falhar, o build apenas reconstrói a partir do zero no cache.
+migrate_legacy_dir() {
+  local legacy="$1" dest="$2" label="$3"
+  [[ -d "$legacy" && ! -e "$dest" ]] || return 1
+  mkdir -p "$(dirname "$dest")" 2>/dev/null || return 1
+  if mv -- "$legacy" "$dest" 2>/dev/null; then
+    echo "Migrado ($label): $legacy -> $dest" >&2
+    return 0
+  fi
+  if cp -a -- "$legacy/." "$dest/" 2>/dev/null; then
+    rm -rf -- "$legacy"
+    echo "Migrado ($label): $legacy -> $dest" >&2
+    return 0
+  fi
+  rm -rf -- "$dest" 2>/dev/null
+  echo "Aviso: não foi possível migrar $legacy para $dest; o cache será reconstruído." >&2
+  return 1
+}
+
+# Overrides explícitos (E2E_FORK_DIR/MAESTRO_FORK_SRC) nunca são migrados: só o default é
+# adotado a partir do layout antigo.
+adopt_legacy_caches() {
+  if [[ -z "${E2E_FORK_DIR:-}" ]]; then
+    migrate_legacy_dir "$LEGACY_OUT" "$OUT" "fork"
+  fi
+  if [[ -z "${MAESTRO_FORK_SRC:-}" ]]; then
+    migrate_legacy_dir "$LEGACY_SRC" "$SRC_DIR" "fonte"
+  fi
+  migrate_legacy_dir "$LEGACY_TOOLCHAIN_DIR" "$TOOLCHAIN_DIR" "JDK"
+  return 0
+}
 
 version_of() {
   "$1" --version 2>/dev/null | tail -n1 | tr -d '\r'
@@ -150,13 +223,15 @@ version_of() {
 is_number() { [[ "$1" =~ ^[0-9]+$ ]]; }
 
 # O jar do fork carrega o marcador do probe no CdpWebDriver — é a assinatura do patch 01 —, a
-# property de input (patch 02) e a property do pointer move (patch 03).
+# property de input (patch 02), a property do pointer move (patch 03) e a do modo seletivo
+# (patch 04).
 jar_is_fork() {
   local jar="${1:-$OUT/lib/maestro-client.jar}"
   [[ -f "$jar" ]] || return 1
   unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$MARKER" || return 1
   unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$INPUT_MODE_PROP" || return 1
-  unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$POINTER_MOVE_PROP"
+  unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$POINTER_MOVE_PROP" || return 1
+  unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$POINTER_MOVE_MODE_PROP"
 }
 
 # Hash do conjunto de patches: qualquer mudança em qualquer um deles força recompilação.
@@ -182,6 +257,15 @@ resolve_defaults() {
     IFS=: read -r prop env def <<<"$spec"
     value="${!env:-$def}"
     case "$prop" in
+      # Opcional: vazio = herda pointer.move.ms (quem decide é o driver).
+      "maestro.web.pointer.move.input.ms")
+        [[ -z "$value" ]] || is_number "$value" \
+          || die "$env deve ser inteiro >= 0 ou vazio (herda MAESTRO_WEB_POINTER_MOVE_MS); recebido '$value'"
+        ;;
+      "maestro.web.pointer.move.mode")
+        [[ "$value" == "fixed" || "$value" == "selective" ]] \
+          || die "$env deve ser 'fixed' ou 'selective' (recebido '$value')"
+        ;;
       *".ms")
         is_number "$value" || die "$env deve ser inteiro >= 0 (recebido '$value')"
         ;;
@@ -394,6 +478,8 @@ build() {
   fi
 
   resolve_defaults
+  # Cópia legada em .runs/: adota o cache antigo antes de decidir se precisa recompilar.
+  adopt_legacy_caches
 
   if [[ "$force" != "1" && -x "$OUT/bin/maestro" && -f "$OUT/.fork-meta" ]] && jar_is_fork; then
     local meta_patch meta_built
@@ -416,7 +502,7 @@ build() {
     echo "Cópia existente desatualizada (patch diferente); recompilando." >&2
   fi
 
-  mkdir -p "$E2E_ROOT/.runs"
+  mkdir -p "$(dirname "$BUILD_LOG")" || die "não foi possível criar $(dirname "$BUILD_LOG")"
   : >"$BUILD_LOG"
   echo "== maestro-fork $(date -u +%FT%TZ) ==" >>"$BUILD_LOG"
 
@@ -452,21 +538,28 @@ status() {
       sed 's/^/  /' "$OUT/.fork-meta"
     fi
     if jar_is_fork; then
-      echo "Patches:          aplicados (injeção única + sleeps configuráveis + input em bloco + eraseText com Ctrl+A + tap/settle rápidos + caches CDP)"
+      echo "Patches:          aplicados (injeção única + sleeps configuráveis + input em bloco + eraseText com Ctrl+A + tap/settle rápidos + caches CDP + pointer move seletivo)"
     else
-      echo "Patches:          NÃO aplicados (jar sem o marcador, sem o patch de input ou sem o patch 03)"
+      echo "Patches:          NÃO aplicados (jar sem o marcador, sem o patch de input, sem o patch 03 ou sem o patch 04)"
       return 1
     fi
     if [[ -d "$SRC_DIR/.git" ]]; then
       echo "Fonte cacheado:   $SRC_DIR"
     fi
+    if [[ -x "$LEGACY_OUT/bin/maestro" ]]; then
+      echo "Cópia legada:     $LEGACY_OUT (migrada no próximo build; run-flow.sh ainda a usa)"
+    fi
     echo "Usar com:         MAESTRO_BIN=$OUT/bin/maestro"
     echo "Runtime:          MAESTRO_WEB_JS_SLEEP_MS / MAESTRO_WEB_JS_INJECT_SLEEP_MS /"
     echo "                  MAESTRO_WEB_INPUT_MODE / MAESTRO_WEB_INPUT_DELAY_MS /"
     echo "                  MAESTRO_WEB_ERASE_SELECTALL / MAESTRO_WEB_POINTER_MOVE_MS /"
+    echo "                  MAESTRO_WEB_POINTER_MOVE_MODE / MAESTRO_WEB_POINTER_MOVE_INPUT_MS /"
     echo "                  MAESTRO_WEB_SETTLE_POLL_MS"
   else
     echo "Cópia fork:       não criada"
+    if [[ -x "$LEGACY_OUT/bin/maestro" ]]; then
+      echo "Cópia legada:     $LEGACY_OUT (compilada em .runs/; rode o script sem args para migrar)"
+    fi
     return 1
   fi
 }
@@ -493,12 +586,21 @@ case "$MODE" in
     status
     ;;
   clean)
-    rm -rf "$OUT"
-    echo "Removido: $OUT"
+    _removed=0
+    for _dir in "$OUT" "$LEGACY_OUT"; do
+      [[ -e "$_dir" ]] || continue
+      rm -rf "$_dir"
+      echo "Removido: $_dir"
+      _removed=1
+    done
+    unset _dir
+    [[ "$_removed" == "1" ]] || echo "Nada para remover: $OUT"
+    unset _removed
     if [[ "$ALL" == "1" ]]; then
-      rm -rf "$SRC_DIR" "$TOOLCHAIN_DIR"
+      rm -rf "$SRC_DIR" "$TOOLCHAIN_DIR" "$LEGACY_SRC" "$LEGACY_TOOLCHAIN_DIR" "$BUILD_LOG"
       echo "Removido: $SRC_DIR"
       echo "Removido: $TOOLCHAIN_DIR"
+      rmdir "$CACHE_ROOT" 2>/dev/null || true
     else
       echo "Cache mantido: $SRC_DIR e $TOOLCHAIN_DIR (use --clean --all para remover)."
     fi

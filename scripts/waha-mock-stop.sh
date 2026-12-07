@@ -18,4 +18,6 @@ fi
 
 stop_process_group "$RUNS_DIR/waha.pid" "waha"
 wait_port_free "$PORT" "waha"
+# Remove só a rota do Fake WAHA desta stack (WORKS-60).
+e2e_route_unregister "$E2E_WORKER" waha
 rm -f "$ENV_FILE"

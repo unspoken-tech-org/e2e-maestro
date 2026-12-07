@@ -17,6 +17,15 @@ services:
       - "postgres"
       - "-c"
       - "timezone=America/Sao_Paulo"
+      # Banco efêmero de teste (tmpfs, recriado por db-up): durabilidade não importa
+      # e desligar fsync/synchronous_commit/full_page_writes corta o custo de I/O de
+      # db-seed + cenários. Não usar este compose fora do E2E.
+      - "-c"
+      - "fsync=off"
+      - "-c"
+      - "synchronous_commit=off"
+      - "-c"
+      - "full_page_writes=off"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${E2E_DB_USER:-workshop_admin} -d ${E2E_DB_NAME:-workshop_db}"]
       interval: 1s

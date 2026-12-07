@@ -5,6 +5,10 @@ url: http://localhost:3000
 # dígitos `001` casavam o telefone da Rita, 11955550001). Também combina com filtros.
 # Massa: db/scenarios/onda2_lote_f.sh (Tiago Lote F: OS A EM_ANDAMENTO com etiqueta/S/N;
 # OS B PRONTO com etiqueta/S/N sem similaridade).
+# Troca de termo entre buscas: tap no campo + `eraseText` (Ctrl+A + Backspace numa chamada no
+# maestro-fork) em vez de tap no `…search.clear` + tap no campo. O `clear` dispara uma busca
+# vazia (recarrega a lista inteira) antes do próximo termo; o erase só muda o texto, então o
+# debounce de 300 ms do WsSearchBarWidget fica com o último termo digitado.
 - runFlow: subflows/boot_home.yaml
 - tapOn:
     id: "drawer.orders"
@@ -24,9 +28,8 @@ url: http://localhost:3000
 
 # número puro
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "${TIAGO_ORDER_A}"
 - extendedWaitUntil:
     visible: "OS encontradas: 1"
@@ -36,9 +39,8 @@ url: http://localhost:3000
 
 # AP-XXXX
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "AP-${TIAGO_DEVICE_A}"
 - extendedWaitUntil:
     visible: "OS encontradas: 1"
@@ -48,9 +50,8 @@ url: http://localhost:3000
 
 # #número
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "#${TIAGO_ORDER_A}"
 - extendedWaitUntil:
     visible: "OS encontradas: 1"
@@ -60,9 +61,8 @@ url: http://localhost:3000
 
 # etiqueta não é buscável
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "${TIAGO_LABEL}"
 - extendedWaitUntil:
     visible: "Nenhuma OS encontrada"
@@ -70,9 +70,8 @@ url: http://localhost:3000
 
 # S/N não é buscável (M6)
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "${TIAGO_SERIAL}"
 - extendedWaitUntil:
     visible: "Nenhuma OS encontrada"
@@ -80,9 +79,8 @@ url: http://localhost:3000
 
 # W2-B6: busca por CPF do cliente
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "${TIAGO_CPF}"
 - extendedWaitUntil:
     visible: "OS encontradas: 2"
@@ -94,9 +92,8 @@ url: http://localhost:3000
 
 # W2-B6: busca por telefone do cliente
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "${TIAGO_PHONE}"
 - extendedWaitUntil:
     visible: "OS encontradas: 2"
@@ -108,9 +105,8 @@ url: http://localhost:3000
 
 # telefone formatado
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "(11) 95555-0003"
 - extendedWaitUntil:
     visible: "OS encontradas: 2"
@@ -122,9 +118,8 @@ url: http://localhost:3000
 
 # telefone sem DDD (casa pelo final)
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "95555-0003"
 - extendedWaitUntil:
     visible: "OS encontradas: 2"
@@ -136,9 +131,8 @@ url: http://localhost:3000
 
 # cliente + marca (toda palavra casa por nome, tipo ou marca)
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "Tiago Motorola"
 - extendedWaitUntil:
     visible: "OS encontradas: 2"
@@ -150,9 +144,8 @@ url: http://localhost:3000
 
 # modelo não é buscável
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "Tiago F1"
 - extendedWaitUntil:
     visible: "Nenhuma OS encontrada"
@@ -160,9 +153,8 @@ url: http://localhost:3000
 
 # Cliente (2 OS) + filtros combinados
 - tapOn:
-    id: "ordersList.search.clear"
-- tapOn:
     id: "ordersList.search"
+- eraseText: 40
 - inputText: "${TIAGO_CUSTOMER_NAME}"
 - extendedWaitUntil:
     visible: "OS encontradas: 2"
@@ -202,6 +194,3 @@ url: http://localhost:3000
     id: "ordersList.card.${TIAGO_ORDER_B}"
 - assertNotVisible:
     id: "ordersList.card.${TIAGO_ORDER_A}"
-- extendedWaitUntil:
-    visible: "Ordens de serviço"
-    timeout: 10000
