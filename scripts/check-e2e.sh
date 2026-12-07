@@ -465,7 +465,28 @@ LINT_TEST_OUT="$(mktemp)"
 bash "$E2E_ROOT/scripts/test-check-e2e.sh" >"$LINT_TEST_OUT" 2>&1 || { cat "$LINT_TEST_OUT"; fail=1; }
 tail -1 "$LINT_TEST_OUT"; rm -f "$LINT_TEST_OUT"
 
-echo "4f) Testing portless session isolation (test-portless.sh: nomes, CORS, rotas por sessão)..."
+# Escalonador e teardown do `ocom` (WORKS-69): só bash + cópia temporária, sem stack.
+echo "4f) Testing run-suite.sh scheduler (test-lpt.sh: ocom por último/worker efêmero)..."
+LPT_TEST_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/test-lpt.sh" >"$LPT_TEST_OUT" 2>&1 || { cat "$LPT_TEST_OUT"; fail=1; }
+tail -1 "$LPT_TEST_OUT"; rm -f "$LPT_TEST_OUT"
+
+echo "4g) Testing waha-group.sh teardown (test-waha-teardown.sh: skip x reboot da API)..."
+WAHA_TEARDOWN_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/tests/test-waha-teardown.sh" >"$WAHA_TEARDOWN_OUT" 2>&1 || { cat "$WAHA_TEARDOWN_OUT"; fail=1; }
+tail -1 "$WAHA_TEARDOWN_OUT"; rm -f "$WAHA_TEARDOWN_OUT"
+
+echo "4h) Testing Maestro binary resolution (test-maestro-bin.sh: fork no cache, opt-out, MAESTRO_BIN)..."
+MAESTRO_BIN_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/test-maestro-bin.sh" >"$MAESTRO_BIN_OUT" 2>&1 || { cat "$MAESTRO_BIN_OUT"; fail=1; }
+tail -1 "$MAESTRO_BIN_OUT"; rm -f "$MAESTRO_BIN_OUT"
+
+echo "4i) Testing impact -> groups mapping (test-e2e-impactado.sh: front, API, Semantics)..."
+IMPACTO_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/test-e2e-impactado.sh" >"$IMPACTO_OUT" 2>&1 || { cat "$IMPACTO_OUT"; fail=1; }
+tail -1 "$IMPACTO_OUT"; rm -f "$IMPACTO_OUT"
+
+echo "4j) Testing portless session isolation (test-portless.sh: nomes, CORS, rotas por sessão)..."
 PORTLESS_TEST_OUT="$(mktemp)"
 bash "$E2E_ROOT/scripts/test-portless.sh" >"$PORTLESS_TEST_OUT" 2>&1 || { cat "$PORTLESS_TEST_OUT"; fail=1; }
 tail -1 "$PORTLESS_TEST_OUT"; rm -f "$PORTLESS_TEST_OUT"
