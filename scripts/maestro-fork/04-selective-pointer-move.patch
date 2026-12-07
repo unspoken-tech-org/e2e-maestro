@@ -1,0 +1,114 @@
+diff --git a/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt b/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
+--- a/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
++++ b/maestro-client/src/main/java/maestro/drivers/CdpWebDriver.kt
+@@ -81,6 +81,20 @@
+ // while cutting the fixed cost of each tap. 0 is accepted (instant move).
+ private const val WEB_POINTER_MOVE_MS_DEFAULT = 50L
+ 
++// How the pointer move before a tap is timed. "fixed" pays WEB_POINTER_MOVE_MS on every tap (the
++// behaviour before this patch). "selective" pays it only on the taps that can move text focus and
++// clicks instantly everywhere else; see pointerMoveDelayMs.
++private const val WEB_POINTER_MOVE_MODE_FIXED = "fixed"
++private const val WEB_POINTER_MOVE_MODE_SELECTIVE = "selective"
++private const val WEB_POINTER_MOVE_MODE_DEFAULT = WEB_POINTER_MOVE_MODE_SELECTIVE
++
++// Editable elements, as far as a click is concerned: the ones that take text focus themselves, the
++// text roles a rich-text editor can expose, and the hidden <input> Flutter Web keeps behind a
++// semantic text field. Erring towards "editable" only costs the delay, never the focus.
++private const val WEB_EDITABLE_TAP_SELECTOR =
++    "input,textarea,select,[contenteditable=''],[contenteditable='true']," +
++        "[role='textbox'],[role='searchbox'],[role='combobox']"
++
+ // Pause between two hierarchy reads while waiting for the page to settle. Upstream sleeps 200 ms
+ // between reads; polling faster returns as soon as two consecutive reads agree.
+ private const val WEB_SETTLE_POLL_MS_DEFAULT = 50L
+@@ -133,6 +147,24 @@
+             ?.coerceAtLeast(0L)
+             ?: WEB_POINTER_MOVE_MS_DEFAULT
+ 
++    /**
++     * When the pointer move is paid: [WEB_POINTER_MOVE_MODE_FIXED] on every tap,
++     * [WEB_POINTER_MOVE_MODE_SELECTIVE] only on the taps that can move text focus.
++     */
++    private val webPointerMoveMode: String =
++        System.getProperty("maestro.web.pointer.move.mode")?.trim()?.lowercase()
++            ?: WEB_POINTER_MOVE_MODE_DEFAULT
++
++    /**
++     * Focus-safe delay used by the selective mode. It falls back to [webPointerMoveMs] so an
++     * explicit `maestro.web.pointer.move.ms` keeps ruling every tap, and 0 disables the delay (and
++     * the JS probe that decides it) altogether.
++     */
++    private val webPointerMoveInputMs: Long =
++        System.getProperty("maestro.web.pointer.move.input.ms")?.trim()?.toLongOrNull()
++            ?.coerceAtLeast(0L)
++            ?: webPointerMoveMs
++
+     /** Pause between hierarchy reads in [waitForAppToSettle]; see [WEB_SETTLE_POLL_MS_DEFAULT]. */
+     private val webSettlePollMs: Long =
+         System.getProperty("maestro.web.settle.poll.ms")?.trim()?.toLongOrNull()
+@@ -646,12 +678,13 @@
+         }
+ 
+         val pixelsScrolled = scrollToPoint(point)
++        val pointerMoveMs = pointerMoveDelayMs(point.x, point.y - pixelsScrolled.toInt())
+ 
+         val mouse = PointerInput(PointerInput.Kind.MOUSE, "default mouse")
+         val actions = Sequence(mouse, 1)
+             .addAction(
+                 mouse.createPointerMove(
+-                    Duration.ofMillis(webPointerMoveMs),
++                    Duration.ofMillis(pointerMoveMs),
+                     PointerInput.Origin.viewport(),
+                     point.x,
+                     point.y - pixelsScrolled.toInt()
+@@ -663,6 +696,49 @@
+         Actions(driver).click().build().perform()
+     }
+ 
++    /**
++     * Duration of the pointer move that precedes the click at ([x], [y]), in viewport coordinates.
++     *
++     * The move exists to let the page react to the cursor before the click lands: on Flutter Web a
++     * click on a search/text field only takes text focus when the `mousemove` came first (measured:
++     * a 50 ms move still fails smoke_customers, f24_orders_search_ap_os and f25_customer_cnpj). A
++     * click on a card, a chip or a drawer item needs none of that, and it is most of the suite.
++     *
++     * So in [WEB_POINTER_MOVE_MODE_SELECTIVE] the focus-safe delay is paid only where text focus is
++     * at stake: an editable element is focused right now, or the click lands on one (the semantic
++     * `<input>` Flutter Web keeps under a text field, or a wrapper around it). Any other tap moves
++     * the pointer instantly. [WEB_POINTER_MOVE_MODE_FIXED] pays [webPointerMoveMs] everywhere, which
++     * is the escape hatch if a page ever needs the move for something else.
++     */
++    private fun pointerMoveDelayMs(x: Int, y: Int): Long {
++        if (webPointerMoveMode == WEB_POINTER_MOVE_MODE_FIXED) return webPointerMoveMs
++        if (webPointerMoveInputMs <= 0L) return 0L
++
++        val focusAtStake = try {
++            executeJS(
++                """
++                (() => {
++                  const isEditable = (el) => !!el && (
++                    el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' ||
++                    el.isContentEditable === true);
++                  if (isEditable(document.activeElement)) return true;
++                  const hit = document.elementFromPoint($x, $y);
++                  if (!hit) return false;
++                  const selector = "$WEB_EDITABLE_TAP_SELECTOR";
++                  return isEditable(hit) || hit.closest(selector) !== null ||
++                    hit.querySelector(selector) !== null;
++                })()
++                """.trimIndent()
++            ) as? Boolean
++        } catch (e: Exception) {
++            LOGGER.warn("Could not check the focus state before the tap", e)
++            null
++        }
++
++        // Unknown answer (evaluation failed or answered something unexpected): keep the safe delay.
++        return if (focusAtStake == false) 0L else webPointerMoveInputMs
++    }
++
+     private fun tapOnSyntheticCoordinateSpace(point: Point) {
+         val elements = contentDescriptor()
+ 
