@@ -30,10 +30,15 @@ bash e2e-maestro/scripts/web-start.sh                   # usa FRONT_DIR do .env 
 # Para testar tela de setup/auth (401/409):
 # bash e2e-maestro/scripts/web-start.sh --no-dev-key
 
-# 4.5. Conferir saúde da stack (read-only; não incrementa token_version)
+# 4.5. Conferir saúde da stack (read-only; não incrementa token_version nem grava ports.env)
 bash e2e-maestro/scripts/doctor.sh
-# Para validação apenas da API (sem proxy/web):
+# Só contexto efetivo da stack (sem conectar em DB/API/Web) ou apenas API+DB:
+# bash e2e-maestro/scripts/doctor.sh --context-only
 # bash e2e-maestro/scripts/doctor.sh --backend-only
+
+# 4.6. Consultar/validar Semantics(identifier:) expostos pelo Flutter:
+# bash e2e-maestro/scripts/semantics-index.sh --filter customerDetail
+# bash e2e-maestro/scripts/semantics-index.sh --check-flows
 
 # 5. Rodar flows Maestro (sempre SEQUENCIAL — usa --no-ansi e viewport base 1920x1400)
 bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
@@ -49,7 +54,9 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # bash e2e-maestro/scripts/run-suite.sh ocom        # operação comercial da OS (WORKS-17)
 # Sanidade rápida (5 flows de alta cobertura, fora da suíte completa):
 # bash e2e-maestro/scripts/run-suite.sh smoke
-# Suíte em paralelo (2–4 stacks isoladas no mesmo host; w1 deve estar de pé antes; ver docs/suite-paralela.md):
+# Suíte em paralelo em 1 comando (sobe w1 se faltar, roda --jobs 4 e derruba só o que subiu; nunca toca em e2e-maestro-db):
+# bash e2e-maestro/scripts/run-matrix.sh --jobs 4 --api-dir /caminho/api --front-dir /caminho/front --session minha-sessao
+# Ou com w1 já de pé manualmente (ver docs/suite-paralela.md):
 # bash e2e-maestro/scripts/run-suite.sh --jobs 4           # sweet spot validado (ocom roda por último em worker efêmero)
 # bash e2e-maestro/scripts/run-suite.sh --jobs 3 A D F     # grupos escolhidos, round-robin por peso
 # Grupos impactados por diff (sub-PRs):
