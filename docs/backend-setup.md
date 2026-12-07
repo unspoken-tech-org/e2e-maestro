@@ -14,7 +14,7 @@ Crie `e2e-maestro/.env` a partir de `e2e-maestro/.env.example`:
   - `E2E_DB_PORT=5545` (Postgres `16.16-alpine3.24` em `tmpfs`)
   - `E2E_API_PORT=8085` (Spring Boot `bootRun`)
   - `E2E_PROXY_PORT=8086` (`scripts/proxy.py`)
-  - `E2E_WEB_PORT=3000` (`flutter run -d web-server` em `http://localhost:3000`)
+  - `E2E_WEB_PORT=3000` (Flutter Web em `http://localhost:3000`: build `--profile` cacheado + servidor estático; `E2E_WEB_MODE=dev` volta ao `flutter run -d web-server`)
 - Chaves sintéticas em texto plano (`E2E_ADMIN_API_KEY`, `E2E_SERVICE_BOUND_API_KEY`, `E2E_REVOKED_API_KEY`), cujos hashes SHA-256 estão em `db/sql/00_auth.sql`.
 
 ---
@@ -110,8 +110,10 @@ bash e2e-maestro/scripts/web-start.sh /caminho/para/worktree-front
 ```
 
 - Sempre serve em `http://localhost:3000` (Secure Context exigido pelo WebCrypto do `FlutterSecureStorage`).
+- **Default `E2E_WEB_MODE=profile`**: um único `flutter build web --profile` por SHA do front, cacheado em `~/.cache/e2e-maestro/web-builds/<chave>/` e servido por worker pelo `scripts/web-server.py`. `--no-dev-key`, `--keep-storage` e o proxy do worker chegam por `window.__E2E_CONFIG__` (injetado no `index.html`, sem rebuildar): o mesmo cache atende todos os workers.
+- **`E2E_WEB_MODE=dev`** volta ao `flutter run -d web-server` (um build por worker, `--dart-define` por worker). Estratégia, cache e invalidação em [suite-paralela.md](./suite-paralela.md#flutter-web-build-único-cacheado-por-sha).
 - Usa `STORAGE_NAMESPACE=e2e_maestro` e `RESET_STORAGE=true` para não poluir o storage do dev local.
-- Logs em `e2e-maestro/.runs/web.log`.
+- Logs em `e2e-maestro/.runs/web.log` (build em `web-build.log`).
 
 ---
 
