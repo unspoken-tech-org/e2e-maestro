@@ -63,7 +63,7 @@ Mapeamento implementado (primeiro match vence; `--front`/`--api`/`--files` escol
 ---
 
 
-`run-suite.sh --jobs N` (N = 1..3; default 1 = sequencial, comportamento original) roda os grupos em até 3 stacks completas no mesmo host. O Worker 1 é a stack do quickstart; os demais compartilham só o container Postgres (`:5545`), cada um com database própria.
+`run-suite.sh --jobs N` (N = 1..6; default 1 = sequencial, comportamento original) roda os grupos em até 6 stacks completas no mesmo host. O Worker 1 é a stack do quickstart; os demais compartilham só o container Postgres (`:5545`), cada um com database própria.
 
 | Worker | `E2E_RUNS_DIR` | `E2E_DB_NAME` | API | Proxy | Web | Fake WAHA | `E2E_STORAGE_NAMESPACE` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -71,7 +71,7 @@ Mapeamento implementado (primeiro match vence; `--front`/`--api`/`--files` escol
 | w2 | `.runs/w2` | `workshop_db_w2` | 8095 | 8096 | 3002 | 3012 | `e2e_maestro_w2` |
 | w3 | `.runs/w3` | `workshop_db_w3` | 8105 | 8106 | 3004 | 3014 | `e2e_maestro_w3` |
 
-Fórmula para k ≥ 2: API `8085+(k-1)*10`, proxy `8086+(k-1)*10`, web `3000+(k-1)*2`, Fake WAHA (`E2E_WAHA_PORT`) `3010+(k-1)*2`. A tabela vive em um lugar só: `bash e2e-maestro/scripts/workers-up.sh --env <k>` imprime os `export` do worker.
+Fórmula para k ≥ 2: API `8085+(k-1)*10`, proxy `8086+(k-1)*10`, web `3000+(k-1)*2`, Fake WAHA (`E2E_WAHA_PORT`) `3010+(k-1)*2`. A tabela vive em um lugar só: `bash e2e-maestro/scripts/workers-up.sh --env <k>` imprime os `export` do worker. **Essas portas fixas são o modo legado (`E2E_USE_PORTLESS=0`);** no modo portless (default) API/proxy/web/Fake WAHA de cada worker sobem em porta efêmera própria — veja [Isolamento de workers com portless](#isolamento-de-workers-com-portless).
 
 ```bash
 bash e2e-maestro/scripts/workers-up.sh 2          # checa w1 e sobe w2 (idempotente: reaproveita o que já está saudável)
@@ -115,6 +115,38 @@ eval "$(bash e2e-maestro/scripts/workers-up.sh --env 2)"; bash e2e-maestro/scrip
 - **Cenários que chamam a API** devem usar `http://127.0.0.1:${E2E_API_PORT}` (nunca a porta fixa), senão o worker k bate na API do w1.
 - **CORS por worker**: `api-start.sh` exporta `CORS_ALLOWED_ORIGINS` com `http://localhost:${E2E_WEB_PORT}` e `http://127.0.0.1:${E2E_WEB_PORT}` automaticamente.
 - **Navegação intra-flow e plano de desempenho**: prefira `flows/subflows/nav_{order,new_order_lookup,customer_detail}.yaml` (sem `launchApp`) em navegações intermediárias, mantendo `boot_home`/`open_*` apenas para provas de persistência pós-reload. Histórico completo e medições em [performance-plan.md](./performance-plan.md).
+
+---
+
+## Isolamento de workers com portless
+
+Duas suítes (`--jobs N`) rodando ao mesmo tempo — dois agentes, dois checkouts — colidiam nas portas fixas da tabela acima (`:8105`, `:3020`, ...). Agora cada **sessão** publica API, proxy de falhas, Flutter Web e Fake WAHA em rotas HTTPS `.localhost` próprias, com portas efêmeras locais:
+
+```
+https://w<k>-api.<sessão>.localhost      API do worker k      (loopback HTTP por baixo)
+https://w<k>-proxy.<sessão>.localhost    proxy de falhas      -> BASE_URL do app
+https://w<k>-web.<sessão>.localhost      Flutter Web          -> URL dos flows/Maestro
+https://w<k>-waha.<sessão>.localhost     Fake WAHA            (inspeção; a API usa loopback)
+```
+
+- **Pré-requisito (uma vez por máquina):** `portless trust` — instala a CA local no SO e no NSSDB do Chrome (o Chrome headless do Maestro também precisa dela). Confira com `portless doctor`: `ok Local CA is trusted by the OS trust store`. No Linux o daemon **não precisa de root**: ele escuta HTTPS em `:443` como usuário comum quando `net.ipv4.ip_unprivileged_port_start <= 443` (este host está em `443`); se estiver em `1024`, rode `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443` ou suba o proxy em porta alta (`portless proxy start -p 1355` — as URLs passam a carregar a porta e os scripts as resolvem via `portless get`).
+- **Sessão:** `E2E_SESSION_ID` ou, por default, `<diretório do checkout>-<hash6 do caminho absoluto>` — estável entre comandos, distinto entre worktrees. É ela que entra no hostname das rotas; dois checkouts nunca geram o mesmo nome. Rodando duas suítes **no mesmo checkout**, exporte `E2E_SESSION_ID` diferente para cada uma.
+- **Portas:** em vez de `8085/8086/3000/3010 + k`, cada stack aloca portas livres efêmeras e grava em `E2E_RUNS_DIR/ports.env` (fonte da verdade entre comandos, reutilizada em restarts). Se a porta gravada for tomada por outra sessão enquanto a stack estava parada, `api-start.sh`/`proxy-start.sh`/`web-start.sh` realocam e re-registram a rota. Porta **exportada no ambiente** (`E2E_API_PORT=...`) continua vencendo e nunca é realocada.
+- **Fiação da app:** `web-start.sh` passa `--dart-define=BASE_URL=https://w<k>-proxy.<sessão>.localhost` (o `AppConfig` aceita `https://`); `api-start.sh` monta `CORS_ALLOWED_ORIGINS` com a rota HTTPS do web **mantendo** as origens de loopback e as de `stack-up.sh --extra-origin`; o proxy responde os modos sintéticos (`502`, `403*`, preflight) com CORS para essa origem — por isso o grupo `G` (faults) funciona igual no modo portless. `run-flow.sh` abre a rota do web e exporta `E2E_WEB_URL`/`E2E_PROXY_URL`/`E2E_API_URL` resolvidos (os flows continuam espelhados em `$E2E_RUNS_DIR/flows-mirror`).
+- **Como usar** (nada muda na CLI):
+
+  ```bash
+  bash e2e-maestro/scripts/workers-up.sh --env 4        # portas efêmeras + E2E_WEB_URL/E2E_PROXY_URL do w4
+  bash e2e-maestro/scripts/run-suite.sh --dry-run --jobs 4
+  bash e2e-maestro/scripts/run-suite.sh --jobs 4        # 4 stacks isoladas, sem colisão de porta
+  portless list                                         # rotas ativas da sessão e de outras sessões
+  ```
+
+- **Opt-out (portas fixas de sempre):** `E2E_USE_PORTLESS=0 bash e2e-maestro/scripts/run-suite.sh --jobs 2`. O default é ligado quando `portless` está no PATH; sem o binário os scripts caem no modo legado automaticamente. `E2E_USE_PORTLESS=1` força o modo portless e falha se o binário não existir.
+- **Teardown seletivo:** cada `*-stop.sh` remove só a rota do seu componente e `workers-down.sh` remove as que sobrarem daquela stack; a sessão inteira sai com `E2E_RUNS_DIR=.runs bash -c 'source scripts/lib.sh; e2e_routes_teardown_session'`. Nada de `portless proxy stop` nem `portless clean` nos scripts: o daemon é compartilhado e derrubá-lo quebraria qualquer outra sessão em andamento. Rotas de outra sessão (outro sufixo `<sessão>.localhost`) nunca são tocadas, nem por engano.
+- **Diagnóstico:** `portless doctor` (CA, proxy, estado), `portless list` (rotas), `bash scripts/test-portless.sh` (nomes, CORS, registro/remoção seletiva e fallback — hermético, usa um stub de `portless`; `E2E_TEST_REAL_PORTLESS=1` faz também um smoke contra o binário real). `ERR_CERT_AUTHORITY_INVALID` no Maestro = `portless trust` não rodou para o usuário/Chrome atual; rota em `404` = o componente está parado (a rota é removida no stop) ou o proxy do portless caiu (`portless proxy start`, idempotente — os `*-start.sh` já o sobem quando necessário).
+
+---
 
 ## Grupo ocom (Fake WAHA) e teardown efêmero
 

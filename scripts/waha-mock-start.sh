@@ -21,6 +21,7 @@ PORT="$E2E_WAHA_PORT"
 SESSION_NAME="$E2E_WAHA_SESSION"
 API_KEY="$E2E_WAHA_API_KEY"
 TIMEOUT_SEC="${E2E_WAHA_TIMEOUT_SEC:-15}"
+PORT_EXPLICIT=0
 
 usage() {
   sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' >&2
@@ -32,6 +33,7 @@ while [[ $# -gt 0 ]]; do
     --port)
       [[ $# -ge 2 ]] || { echo "[waha] --port exige um valor (1..65535)." >&2; exit 2; }
       PORT="$2"
+      PORT_EXPLICIT=1
       shift 2
       ;;
     --session)
@@ -86,6 +88,16 @@ if [[ -f "$PID_FILE" ]] && kill -0 "$(cat "$PID_FILE")" 2>/dev/null; then
 fi
 rm -f "$PID_FILE"
 
+# Sem --port, a porta efêmera da sessão (ports.env) pode ter sido tomada por outra
+# stack enquanto este Fake WAHA estava parado: realoca antes de subir (portless).
+if (( PORT_EXPLICIT == 0 )) && [[ "$PORT" == "$E2E_WAHA_PORT" ]]; then
+  if ! e2e_port_reserve E2E_WAHA_PORT waha; then
+    echo "[waha] porta $PORT já está ocupada por outro processo." >&2
+    exit 1
+  fi
+  PORT="$E2E_WAHA_PORT"
+fi
+
 if port_in_use "$PORT"; then
   echo "[waha] porta $PORT já está ocupada por outro processo." >&2
   exit 1
@@ -126,6 +138,9 @@ while (( SECONDS < DEADLINE )); do
   fi
   if waha_healthy; then
     echo "[waha] pronto em http://$HOST:$PORT (sessão $SESSION_NAME, pid=$WAHA_PID)."
+    # Rota da sessão: https://w<k>-waha.<sessão>.localhost -> Fake WAHA do worker. A API
+    # continua falando com ele por loopback (WAHA_BASE_URL); a rota serve para inspeção.
+    e2e_route_register "$E2E_WORKER" waha "$PORT" --upstream "http://$HOST:$PORT" || true
     echo "[waha] controle: POST /_mock/state, GET /_mock/messages, POST /_mock/reset."
     if [[ -z "$API_KEY" ]]; then
       echo "[waha] AVISO: X-Api-Key desligada (E2E_WAHA_API_KEY vazia)." >&2

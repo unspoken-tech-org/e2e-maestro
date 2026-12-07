@@ -48,6 +48,14 @@ ALLOWED_ORIGINS = {
     f"http://localhost:{WEB_PORT}",
     f"http://127.0.0.1:{WEB_PORT}",
 }
+# Origens extras (CSV): no modo portless o Flutter Web é servido em
+# https://w<k>-web.<sessão>.localhost e as respostas sintéticas (502/403/preflight)
+# precisam devolver CORS para essa origem, senão o navegador não entrega o erro
+# ao app. proxy-start.sh passa a URL do web da stack atual.
+for _origin in os.environ.get("E2E_PROXY_EXTRA_ORIGINS", "").split(","):
+    _origin = _origin.strip()
+    if _origin:
+        ALLOWED_ORIGINS.add(_origin)
 ALLOWED_HEADERS = "Authorization, Content-Type, X-API-Key, X-Request-Id, Idempotency-Key"
 ALLOWED_METHODS = "GET, POST, PUT, DELETE, PATCH, OPTIONS"
 HOP_BY_HOP = {

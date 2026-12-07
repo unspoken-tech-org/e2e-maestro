@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Teste do escalonador LPT do run-suite.sh (WORKS-64 e WORKS-69): cobertura dos
-# grupos/flows default sem duplicação nem omissão, desbalanceamento estimado entre
-# workers < 15% para --jobs 1..4 (a CLI aceita 1..3, o limite do workers-up.sh; 4 é
+# Teste do escalonador LPT do run-suite.sh (WORKS-64, WORKS-60 e WORKS-69): cobertura
+# dos grupos/flows default sem duplicação nem omissão, desbalanceamento estimado entre
+# workers < 15% para --jobs 1..4 (a CLI aceita 1..6 desde o portless/WORKS-60; 4 é
 # testado aqui para garantir que o escalonador é genérico e não tem divisão hardcoded)
 # e as regras do grupo `ocom` (Fake WAHA): sempre o ÚLTIMO da fila do worker, nunca no
 # w1 com 2+ workers ativos e nunca antes do `ocomoff` (que precisa da API em noop).

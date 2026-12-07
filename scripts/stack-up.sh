@@ -21,7 +21,7 @@
 #   --branch <ref>        ref (branch/tag/commit) usada na API e no front
 #   --api-branch <ref>    ref do workshop_rest_api (default origin/main)
 #   --front-branch <ref>  ref do flutter-workshop-front (default origin/main)
-#   --jobs <N>            sobe também os workers w2..wN (N = 1..3, default 1)
+#   --jobs <N>            sobe também os workers w2..wN (N = 1..6, default 1)
 #   --waha <modo>         none|mock|real (default none): mock sobe o Fake WAHA
 #                         local; real sobe o container WAHA em Docker. Nos dois
 #                         casos liga WHATSAPP_PROVIDER=waha na API.
@@ -116,7 +116,7 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --jobs)
-      [[ $# -ge 2 ]] || { echo "[stack] --jobs exige um valor (1..3)." >&2; exit 2; }
+      [[ $# -ge 2 ]] || { echo "[stack] --jobs exige um valor (1..6)." >&2; exit 2; }
       JOBS="$2"
       shift 2
       ;;
@@ -169,8 +169,8 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
-if [[ ! "$JOBS" =~ ^[1-3]$ ]]; then
-  echo "[stack] --jobs inválido: '$JOBS' (use 1, 2 ou 3)." >&2
+if [[ ! "$JOBS" =~ ^[1-6]$ ]]; then
+  echo "[stack] --jobs inválido: '$JOBS' (use 1..6)." >&2
   exit 2
 fi
 
@@ -1014,6 +1014,25 @@ worker_port() {
   esac
 }
 
+# URL que o usuário abre no navegador/Maestro para o componente do worker k.
+# Modo portless: a rota HTTPS da sessão (workers-up.sh --env exporta E2E_WEB_URL/
+# E2E_PROXY_URL); modo legado: loopback + porta fixa, como sempre.
+worker_url() {
+  local k="$1" comp="$2" env_out url
+  env_out="$(bash "$SCRIPTS/workers-up.sh" --env "$k")"
+  case "$comp" in
+    api)   url="http://127.0.0.1:$(sed -n 's/^export E2E_API_PORT=//p' <<<"$env_out")" ;;
+    proxy) url="$(sed -n 's/^export E2E_PROXY_URL=//p' <<<"$env_out")" ;;
+    web)   url="$(sed -n 's/^export E2E_WEB_URL=//p' <<<"$env_out")" ;;
+    *)     url="" ;;
+  esac
+  if [[ -z "$url" ]]; then
+    url="http://127.0.0.1:$(worker_port "$k" "$comp")"
+    [[ "$comp" == web ]] && url="http://localhost:$(worker_port "$k" "$comp")"
+  fi
+  printf '%s\n' "$url"
+}
+
 print_summary() {
   local k runs_rel
   echo
@@ -1064,9 +1083,9 @@ print_summary() {
     fi
     printf '  %-6s %-22s %-22s %-22s %s\n' \
       "w$k" \
-      "http://127.0.0.1:$(worker_port "$k" api)" \
-      "http://127.0.0.1:$(worker_port "$k" proxy)" \
-      "http://localhost:$(worker_port "$k" web)" \
+      "$(worker_url "$k" api)" \
+      "$(worker_url "$k" proxy)" \
+      "$(worker_url "$k" web)" \
       "$runs_rel/{api,proxy,web}.log"
   done
   echo
@@ -1078,7 +1097,7 @@ print_summary() {
     echo "  curl -s -X POST -H 'Content-Type: application/json' \\"
     echo "       -d '{\"status\":\"WORKING\"}' http://127.0.0.1:$E2E_WAHA_PORT/_mock/state"
   elif [[ "$WAHA_MODE" == "real" ]]; then
-    echo "  # Conecte o celular: Flutter Web (http://localhost:$E2E_WEB_PORT) >"
+    echo "  # Conecte o celular: Flutter Web ($(worker_url 1 web)) >"
     echo "  #   Configurações > Mensagens > Conectar WhatsApp > escaneie o QR Code."
     echo "  # QR direto do WAHA (sem dashboard):"
     echo "  #   curl -s -H \"X-Api-Key: \$E2E_WAHA_API_KEY\" \\"

@@ -486,6 +486,11 @@ IMPACTO_OUT="$(mktemp)"
 bash "$E2E_ROOT/scripts/test-e2e-impactado.sh" >"$IMPACTO_OUT" 2>&1 || { cat "$IMPACTO_OUT"; fail=1; }
 tail -1 "$IMPACTO_OUT"; rm -f "$IMPACTO_OUT"
 
+echo "4j) Testing portless session isolation (test-portless.sh: nomes, CORS, rotas por sessão)..."
+PORTLESS_TEST_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/test-portless.sh" >"$PORTLESS_TEST_OUT" 2>&1 || { cat "$PORTLESS_TEST_OUT"; fail=1; }
+tail -1 "$PORTLESS_TEST_OUT"; rm -f "$PORTLESS_TEST_OUT"
+
 if (( fail != 0 )); then
   echo "check-e2e.sh FAILED"
   exit 1

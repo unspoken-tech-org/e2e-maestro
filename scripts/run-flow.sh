@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Executa flows Maestro em modo headless + --no-ansi (reduz stdout em ~99%)
 # com viewport base configurável (E2E_VIEWPORT) e override on-the-fly (--viewport / --screen-size).
-# Também isola a URL/porta do Flutter Web por worker (E2E_WEB_URL / E2E_WEB_PORT): os flows
+# Também isola a URL do Flutter Web por worker/sessão (E2E_WEB_URL / E2E_WEB_PORT; no modo
+# portless, a rota https://w<k>-web.<sessão>.localhost dos workers-up.sh --env): os flows
 # declaram http://localhost:3000, então fora do default eles rodam a partir de um espelho.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
@@ -25,8 +26,10 @@ Maestro (ver [run-flow] no stderr):
   Sem fork e sem opt-out o script FALHA: compile com bash e2e-maestro/scripts/maestro-fork.sh
   ou use E2E_USE_STOCK_MAESTRO=1 para aceitar o Maestro stock (~2,5x mais lento).
 
-URL do Flutter Web: E2E_WEB_URL (vence) > http://localhost:${E2E_WEB_PORT} > http://localhost:3000.
+URL do Flutter Web: E2E_WEB_URL (vence) > rota portless do worker/sessão
+(https://w<k>-web.<sessão>.localhost) > http://localhost:${E2E_WEB_PORT} > http://localhost:3000.
 Fora do default, os flows rodam espelhados em $E2E_RUNS_DIR/flows-mirror com a URL trocada.
+E2E_API_URL/E2E_PROXY_URL resolvidos são exportados para o filho (e para o Maestro).
 EOF
 }
 
@@ -50,10 +53,21 @@ resolve_viewport() {
 # vez de 80 seds. No default (3000) nada é copiado e $E2E_ROOT/flows/ é usado
 # direto, sem overhead.
 DEFAULT_WEB_URL="http://localhost:3000"
-TARGET_WEB_URL="${E2E_WEB_URL:-http://localhost:${E2E_WEB_PORT:-3000}}"
+TARGET_WEB_URL="${E2E_WEB_URL:-$(e2e_web_url)}"
 TARGET_WEB_URL="${TARGET_WEB_URL%/}"  # `url:` do Maestro não aceita barra final
 FLOWS_SRC_DIR="$E2E_ROOT/flows"
 FLOWS_MIRROR_DIR=""
+
+# URLs efetivas deste worker/sessão (portless: HTTPS .localhost). Exportadas para o
+# Maestro e para cenários/subflows que precisem falar com a API/proxy sem assumir
+# porta fixa (http://localhost:<porta> hardcoded).
+E2E_API_URL="$(e2e_api_url)"
+E2E_PROXY_URL="$(e2e_proxy_url)"
+E2E_WEB_URL="$TARGET_WEB_URL"
+export E2E_API_URL E2E_PROXY_URL E2E_WEB_URL
+if [[ "$E2E_PORTLESS" == 1 ]]; then
+  echo "[run-flow] sessão $E2E_SESSION (worker $E2E_WORKER): web=$E2E_WEB_URL proxy=$E2E_PROXY_URL api=$E2E_API_URL" >&2
+fi
 
 # Sincroniza só os .yaml (preservando subflows/, faults/, auth/, config.yaml).
 sync_flows_mirror() {
