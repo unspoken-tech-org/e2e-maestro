@@ -4,15 +4,19 @@
 #
 # Uso:
 #   bash e2e-maestro/scripts/doctor.sh
+#   bash e2e-maestro/scripts/doctor.sh --context-only   # só cabeçalho + contexto efetivo
 #   bash e2e-maestro/scripts/doctor.sh --backend-only
 #   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_API_PORT=8095 \
 #     E2E_PROXY_PORT=8096 E2E_WEB_PORT=3002 bash e2e-maestro/scripts/doctor.sh
 set -euo pipefail
 
+# Estritamente read-only: nunca cria $RUNS_DIR nem grava/altera ports.env no source de lib.sh.
+E2E_LIB_READONLY=1
 # shellcheck source=lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 BACKEND_ONLY=false
+CONTEXT_ONLY=false
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -20,12 +24,16 @@ while [[ $# -gt 0 ]]; do
       BACKEND_ONLY=true
       shift
       ;;
+    --context-only)
+      CONTEXT_ONLY=true
+      shift
+      ;;
     -h|--help)
-      sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'
       exit 0
       ;;
     *)
-      echo "Flag desconhecida: $1 (use --backend-only ou --help)" >&2
+      echo "Flag desconhecida: $1 (use --backend-only, --context-only ou --help)" >&2
       exit 2
       ;;
   esac
@@ -73,6 +81,70 @@ check_managed_process() {
 
 echo "=== e2e-maestro doctor (read-only) ==="
 echo "RUNS_DIR=$RUNS_DIR | DB=$E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME | API=:$E2E_API_PORT | PROXY=:$E2E_PROXY_PORT | WEB=:$E2E_WEB_PORT"
+
+# Contexto efetivo da stack: o que os checks abaixo vão ASSUMIR. Boa parte dos falsos
+# negativos do doctor é a stack apontando para outro modo/sessão/cache, não um bug.
+# Tudo aqui é leitura de env/arquivo — nenhuma conexão em DB/API/Proxy/Web.
+
+# Mesma cadeia de precedência do run-flow.sh (a fonte da verdade do binário), só que
+# sem executar nada: MAESTRO_BIN do ambiente (custom) > fork no cache XDG
+# (E2E_FORK_DIR) > fork legado em .runs/ > stock apenas com E2E_USE_STOCK_MAESTRO=1.
+maestro_context() {
+  local cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro"
+  local fork_root="${E2E_FORK_DIR:-$cache_root/maestro-fork}"
+  local legacy_root="$E2E_ROOT/.runs/maestro-fork"
+
+  if [[ -n "${MAESTRO_BIN:-}" ]]; then
+    printf 'custom (%s)' "$MAESTRO_BIN"
+    return 0
+  fi
+  if [[ "${E2E_USE_STOCK_MAESTRO:-0}" == "1" ]]; then
+    printf 'stock (%s, E2E_USE_STOCK_MAESTRO=1; ~2,5x mais lento)' "${MAESTRO_HOME:-$HOME/.maestro}/bin/maestro"
+    return 0
+  fi
+
+  local root="$fork_root" label="fork"
+  if [[ ! -x "$fork_root/bin/maestro" ]]; then
+    if [[ -z "${E2E_FORK_DIR:-}" && -x "$legacy_root/bin/maestro" ]]; then
+      root="$legacy_root"
+      label="fork-legado"
+    else
+      printf 'ausente (compile com: bash e2e-maestro/scripts/maestro-fork.sh)'
+      return 0
+    fi
+  fi
+
+  local details="" patches version
+  if [[ -f "$root/.fork-meta" ]]; then
+    # .fork-meta é gravado por maestro-fork.sh (write_meta): patch_sha256 + versão.
+    patches="$(sed -n 's/^patch_sha256=//p' "$root/.fork-meta" | head -n1)"
+    version="$(sed -n 's/^maestro_version=//p' "$root/.fork-meta" | head -n1)"
+    [[ -n "$patches" ]] && details+="patches ${patches:0:12}"
+    [[ -n "$version" ]] && details+="${details:+, }v$version"
+  else
+    details="binário presente, sem .fork-meta"
+  fi
+  printf '%s (%s%s)' "$label" "$root" "${details:+, $details}"
+}
+
+print_stack_context() {
+  local web_url proxy_url
+  web_url="$(e2e_web_url)"
+  proxy_url="$(e2e_proxy_url)"
+  echo "--- contexto efetivo da stack ---"
+  echo "WEB_MODE=${E2E_WEB_MODE:-profile} | SESSION=${E2E_SESSION:-<vazio>} | PORTLESS=${E2E_PORTLESS:-0} | WORKER=${E2E_WORKER:-1}"
+  echo "WEB_URL=$web_url | PROXY_URL=$proxy_url"
+  echo "POINTER_MOVE_MODE=${MAESTRO_WEB_POINTER_MOVE_MODE:-selective}"
+  echo "MAESTRO=$(maestro_context)"
+}
+
+print_stack_context
+
+# Diagnóstico rápido (e base dos testes offline): cabeçalho + contexto, sem tocar em
+# DB/API/Proxy/Web. Sai 0 mesmo com a stack toda parada — é só leitura de ambiente.
+if [[ "$CONTEXT_ONLY" == "true" ]]; then
+  exit 0
+fi
 
 # 1) Configuração local (.env e chave admin)
 if [[ -f "$E2E_ROOT/.env" ]]; then
