@@ -89,6 +89,38 @@ WhatsApp e perde o app. Valide a existência do atalho por `id:` e, para o modal
 de contato, use "Adicionar Contato" (o registro assistido usa os mesmos padrões:
 Mensagem, telefone principal e data atual). Exemplo: `f26_whatsapp_registro_assistido.yaml`.
 
+### 3.7. `pointerMove` seletivo no `maestro-fork` (patch 04)
+
+O driver Web do Maestro move o ponteiro antes de cada clique (`Duration.ofMillis(400)` no
+upstream). Esse movimento não é decorativo: no Flutter Web o clique só **entrega o foco de texto**
+se o `mousemove` vier antes. Medido nesta suíte: com um move de `50 ms`, `smoke_customers`,
+`f24_orders_search_ap_os` e `f25_customer_cnpj` falham no foco do `<input>` de busca mesmo sem
+animação de rota; com `300 ms` os 5/5 do `smoke` ficam verdes.
+
+O patch `scripts/maestro-fork/04-selective-pointer-move.patch` para de pagar esse tempo em todo
+tap. No modo seletivo (default) o driver faz **uma** avaliação JS por tap — `document.activeElement`
+mais `document.elementFromPoint(x, y)` no alvo do clique — e decide:
+
+| Situação | Move antes do clique |
+| :--- | :--- |
+| há um editável focado (`INPUT`, `TEXTAREA`, `SELECT`, `isContentEditable`), ou o clique cai nele/num wrapper dele | delay de foco (default `300 ms`) |
+| qualquer outro alvo (card, chip, item de drawer, botão) | `0 ms` (move instantâneo) |
+| a avaliação JS falhou | delay de foco (nunca arrisca o foco) |
+
+Variáveis (todas repassadas pelo shim do `maestro-fork.sh`):
+
+```bash
+MAESTRO_WEB_POINTER_MOVE_MODE=selective  # default; "fixed" volta ao comportamento antigo
+MAESTRO_WEB_POINTER_MOVE_INPUT_MS=300    # delay de foco do modo seletivo (default = MOVE_MS)
+MAESTRO_WEB_POINTER_MOVE_MS=300          # delay fixo de todo tap no modo "fixed"
+```
+
+`MAESTRO_WEB_POINTER_MOVE_MODE=fixed` é a saída de emergência: se um flow novo revelar flake de
+foco (`erro: no focused element` do `inputText`/`eraseText`, ou um campo que não recebe o texto),
+rode com `fixed` para confirmar a causa antes de investigar o flow, e volte para `selective`
+depois. O custo da decisão são ~20–40 ms por tap (um `Runtime.evaluate` avulso, o mesmo canal
+cacheado do `executeJS`), contra os `300 ms` que ele evita em todo tap que não é de campo.
+
 ---
 
 ## 4. Depuração de Falhas (Triagem Enxuta: UI, Rede, Backend e Console)

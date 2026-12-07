@@ -62,6 +62,8 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 #   MAESTRO_WEB_INPUT_MODE=bulk        inputText em lote ("char" = loop antigo; MAESTRO_WEB_INPUT_DELAY_MS=0 só no "char")
 #   MAESTRO_WEB_ERASE_SELECTALL=true   eraseText via select-all (false = só backspaces)
 #   MAESTRO_WEB_POINTER_MOVE_MS=300    movimento do ponteiro no tap (upstream 400; 50ms falha no foco de <input> no Flutter Web mesmo sem animação de rota)
+#   MAESTRO_WEB_POINTER_MOVE_MODE=selective  pointer move só nos taps de campo (fixed = delay em todo tap; ver docs/maestro-guide.md §3.7)
+#   MAESTRO_WEB_POINTER_MOVE_INPUT_MS=300    delay de foco do modo selective (default = MOVE_MS)
 #   MAESTRO_WEB_SETTLE_POLL_MS=50      polling da espera por tela estável (upstream 200)
 # Opt-out para o maestro do PATH: E2E_USE_STOCK_MAESTRO=1 bash e2e-maestro/scripts/run-flow.sh <flow>
 # Override explícito (vence os dois): MAESTRO_BIN=/caminho/maestro bash e2e-maestro/scripts/run-flow.sh <flow>

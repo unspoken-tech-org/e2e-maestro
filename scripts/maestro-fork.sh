@@ -49,6 +49,20 @@
 #      troca de janela (detectWindowChange), close e em qualquer erro de avaliação — que então
 #      tenta de novo uma vez contra um target recém-listado.
 #
+# O item 9 vem do patch 04-selective-pointer-move.patch:
+#
+#   9. pointerMove SELETIVO: o move antes do clique só existe para dar tempo ao foco de texto
+#      no Flutter Web (medido: um move de 50 ms ainda quebra o foco do <input> de busca em
+#      smoke_customers, f24_orders_search_ap_os e f25_customer_cnpj). Clique em card/chip/item
+#      de drawer não precisa dele, e é a maior parte da suíte. No modo seletivo (default) o
+#      driver pergunta UMA vez por tap ao DOM (activeElement + elementFromPoint no alvo):
+#        - alvo/activeElement editável  => delay de foco (default 300 ms)
+#        - qualquer outro alvo          => 0 ms (move instantâneo)
+#        -Dmaestro.web.pointer.move.mode     (default "selective"; "fixed" = delay em todo tap)
+#        -Dmaestro.web.pointer.move.input.ms (default = pointer.move.ms, 300 no shim)
+#      Volte para o comportamento antigo com MAESTRO_WEB_POINTER_MOVE_MODE=fixed se algum flow
+#      revelar flake de foco.
+#
 # Intocado de propósito (load-bearing): scrollToPoint de 3000 ms, waitUntilScreenIsStatic.
 #
 # A cópia fica no cache compartilhado entre worktrees, FORA de .runs/ (que é por
@@ -82,6 +96,8 @@
 #            MAESTRO_WEB_INPUT_DELAY_MS (default 0; só no modo "char"),
 #            MAESTRO_WEB_ERASE_SELECTALL (default true; false = só backspaces),
 #            MAESTRO_WEB_POINTER_MOVE_MS (default 300; upstream 400),
+#            MAESTRO_WEB_POINTER_MOVE_MODE (default selective; fixed = delay em todo tap),
+#            MAESTRO_WEB_POINTER_MOVE_INPUT_MS (default = MAESTRO_WEB_POINTER_MOVE_MS),
 #            MAESTRO_WEB_SETTLE_POLL_MS (default 50; upstream 200).
 set -uo pipefail
 
@@ -108,6 +124,7 @@ PATCHES=(
   "$PATCH_DIR/maestro-2.13.0-inject-web-script-once.patch"
   "$PATCH_DIR/02-fast-input-erase.patch"
   "$PATCH_DIR/03-fast-tap-settle-cache.patch"
+  "$PATCH_DIR/04-selective-pointer-move.patch"
 )
 SRC_JAR="$MAESTRO_HOME/lib/maestro-client.jar"
 EXPECTED_VERSION="2.13.0"
@@ -117,6 +134,8 @@ MARKER="__maestroWebScriptMissing"
 INPUT_MODE_PROP="maestro.web.input.mode"
 # Assinatura do patch 03 no jar.
 POINTER_MOVE_PROP="maestro.web.pointer.move.ms"
+# Assinatura do patch 04 no jar (modo seletivo do pointer move).
+POINTER_MOVE_MODE_PROP="maestro.web.pointer.move.mode"
 
 # Properties do driver Web que o shim liga: sistema:variável de ambiente:default. Os defaults
 # ficam gravados no shim e no .fork-meta; trocá-los não exige recompilar o jar.
@@ -127,6 +146,8 @@ FORK_PROPS=(
   "maestro.web.input.delay.ms:MAESTRO_WEB_INPUT_DELAY_MS:0"
   "maestro.web.erase.selectall:MAESTRO_WEB_ERASE_SELECTALL:true"
   "maestro.web.pointer.move.ms:MAESTRO_WEB_POINTER_MOVE_MS:300"
+  "maestro.web.pointer.move.mode:MAESTRO_WEB_POINTER_MOVE_MODE:selective"
+  "maestro.web.pointer.move.input.ms:MAESTRO_WEB_POINTER_MOVE_INPUT_MS:"
   "maestro.web.settle.poll.ms:MAESTRO_WEB_SETTLE_POLL_MS:50"
 )
 PROP_NAMES=()
@@ -153,6 +174,8 @@ Variáveis: MAESTRO_HOME (default ~/.maestro),
            MAESTRO_WEB_INPUT_DELAY_MS (default 0; só no modo "char"),
            MAESTRO_WEB_ERASE_SELECTALL (default true; false = só backspaces),
            MAESTRO_WEB_POINTER_MOVE_MS (default 300; upstream 400),
+           MAESTRO_WEB_POINTER_MOVE_MODE (default selective; fixed = delay em todo tap),
+           MAESTRO_WEB_POINTER_MOVE_INPUT_MS (default = MAESTRO_WEB_POINTER_MOVE_MS),
            MAESTRO_WEB_SETTLE_POLL_MS (default 50; upstream 200).
 EOF
 }
@@ -200,13 +223,15 @@ version_of() {
 is_number() { [[ "$1" =~ ^[0-9]+$ ]]; }
 
 # O jar do fork carrega o marcador do probe no CdpWebDriver — é a assinatura do patch 01 —, a
-# property de input (patch 02) e a property do pointer move (patch 03).
+# property de input (patch 02), a property do pointer move (patch 03) e a do modo seletivo
+# (patch 04).
 jar_is_fork() {
   local jar="${1:-$OUT/lib/maestro-client.jar}"
   [[ -f "$jar" ]] || return 1
   unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$MARKER" || return 1
   unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$INPUT_MODE_PROP" || return 1
-  unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$POINTER_MOVE_PROP"
+  unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$POINTER_MOVE_PROP" || return 1
+  unzip -p "$jar" maestro/drivers/CdpWebDriver.class 2>/dev/null | grep -qa "$POINTER_MOVE_MODE_PROP"
 }
 
 # Hash do conjunto de patches: qualquer mudança em qualquer um deles força recompilação.
@@ -232,6 +257,15 @@ resolve_defaults() {
     IFS=: read -r prop env def <<<"$spec"
     value="${!env:-$def}"
     case "$prop" in
+      # Opcional: vazio = herda pointer.move.ms (quem decide é o driver).
+      "maestro.web.pointer.move.input.ms")
+        [[ -z "$value" ]] || is_number "$value" \
+          || die "$env deve ser inteiro >= 0 ou vazio (herda MAESTRO_WEB_POINTER_MOVE_MS); recebido '$value'"
+        ;;
+      "maestro.web.pointer.move.mode")
+        [[ "$value" == "fixed" || "$value" == "selective" ]] \
+          || die "$env deve ser 'fixed' ou 'selective' (recebido '$value')"
+        ;;
       *".ms")
         is_number "$value" || die "$env deve ser inteiro >= 0 (recebido '$value')"
         ;;
@@ -504,9 +538,9 @@ status() {
       sed 's/^/  /' "$OUT/.fork-meta"
     fi
     if jar_is_fork; then
-      echo "Patches:          aplicados (injeção única + sleeps configuráveis + input em bloco + eraseText com Ctrl+A + tap/settle rápidos + caches CDP)"
+      echo "Patches:          aplicados (injeção única + sleeps configuráveis + input em bloco + eraseText com Ctrl+A + tap/settle rápidos + caches CDP + pointer move seletivo)"
     else
-      echo "Patches:          NÃO aplicados (jar sem o marcador, sem o patch de input ou sem o patch 03)"
+      echo "Patches:          NÃO aplicados (jar sem o marcador, sem o patch de input, sem o patch 03 ou sem o patch 04)"
       return 1
     fi
     if [[ -d "$SRC_DIR/.git" ]]; then
@@ -519,6 +553,7 @@ status() {
     echo "Runtime:          MAESTRO_WEB_JS_SLEEP_MS / MAESTRO_WEB_JS_INJECT_SLEEP_MS /"
     echo "                  MAESTRO_WEB_INPUT_MODE / MAESTRO_WEB_INPUT_DELAY_MS /"
     echo "                  MAESTRO_WEB_ERASE_SELECTALL / MAESTRO_WEB_POINTER_MOVE_MS /"
+    echo "                  MAESTRO_WEB_POINTER_MOVE_MODE / MAESTRO_WEB_POINTER_MOVE_INPUT_MS /"
     echo "                  MAESTRO_WEB_SETTLE_POLL_MS"
   else
     echo "Cópia fork:       não criada"
