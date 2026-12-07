@@ -10,6 +10,7 @@
 #   bash e2e-maestro/scripts/run-suite.sh ocom               # operação comercial da OS (WORKS-17)
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 2           # suíte completa em 2 workers paralelos
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 3 A D F     # grupos escolhidos em até 3 workers
+#   bash e2e-maestro/scripts/run-suite.sh --dry-run --jobs 3 # imprime a distribuição LPT sem rodar nada
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 2 --ref feature/x A F  # API de todos na ref
 #
 # --ref <ref> (fallback: E2E_API_REF; a flag vence): garante a matriz inteira na mesma
@@ -26,12 +27,27 @@
 #   - garante os workers 2..N no ar via workers-up.sh (stacks isoladas: DB/portas/.runs/w<k>);
 #     workers que ESTE comando subiu são derrubados no EXIT, salvo E2E_KEEP_WORKERS=1
 #     (ou --keep-workers). Workers que já estavam saudáveis nunca são derrubados;
-#   - distribui os grupos (exceto G) entre os workers por peso estimado; `--jobs 2` na
-#     suíte completa usa a divisão medida: w1=(A B cnpj) e w2=(F D E C base);
-#   - G (faults do proxy) roda SEMPRE por último, isolado, no Worker 1;
+#   - distribui os grupos por LPT dinâmico (Largest Processing Time): ordena os grupos
+#     selecionados por peso decrescente e dá cada um ao worker de menor carga acumulada,
+#     seguido de um refinamento por movimentos/trocas entre pares (ver lpt_schedule);
+#   - G (faults do proxy) é agendado pelo LPT como qualquer grupo, no proxy daquele
+#     worker (nada em G fixa a porta :8086). Dentro do worker ele roda por último;
 #   - log por worker em .runs/suite-w<k>.log; resumo consolidado lê os grupos-*.tsv de
 #     cada worker e o total de falhas (exit) soma as falhas de todos.
 #
+# --dry-run: imprime a distribuição (grupos, carga estimada e desbalanceamento) e sai,
+# sem tocar na stack; é o caminho para conferir o escalonador antes de rodar a suíte.
+#
+# Grupos fatiados: `A` (14 flows) roda como A1+A2 e `D` (13 flows) como D1+D2 em
+# --jobs N>=2 (metades independentes: cada uma refaz o seed/cenário do lote). Em
+# --jobs 1 os aliases A e D rodam o lote inteiro como um batch único. `legib` foi
+# absorvido por `base` (mesmo seed `none`): o default não o repete e passar
+# `base legib` junto não duplica (aviso e legib é ignorado).
+#
+# Orçamento por flow: ao final, o resumo emite `WARN: flows acima do orçamento (30s)`
+# para os flows cuja duração medida passou de E2E_FLOW_WARN_SECONDS (default 30).
+# É só aviso: não muda o exit code.
+
 # Falhas conhecidas (quarentena): flows listados em flows/known-failures.tsv (flow,
 # motivo, WORKS-id, expira YYYY-MM-DD; entrada vencida não vale) que falharem saem
 # como KNOWN no resumo, separados das NOVA. O exit conta só as NOVA.
@@ -40,7 +56,8 @@
 # gravados nesses arquivos (um por worker ou o consolidado -all). O resumo de toda
 # suíte com grupo vermelho imprime esse comando pronto.
 #
-# Grupos disponíveis: base, A, B, C, D, E, F, G, cnpj, ocom, ocomoff, legib, smoke
+# Grupos disponíveis: base, A1, A2, B, C, D1, D2, E, F, G, cnpj, ocom, ocomoff, smoke
+# Aliases: A (= A1 A2), D (= D1 D2) e legib (já roda dentro de base; avulso ainda roda).
 # `smoke` fica fora do default (SELECTED abaixo) de propósito: são flows já cobertos
 # pelos lotes A/C/F/cnpj e rodá-lo junto duplicaria cada um deles.
 # Os smokes onda2_* ficam fora do `base`: os lotes A–F cobrem o mesmo (U1–U5 do
@@ -56,22 +73,33 @@ BASE_FLOWS=(
   onda2_customer_notes.yaml
 )
 
-LOTE_A_FLOWS=(
+# Lote A (Nova OS) fatiado em duas metades independentes (WORKS-64). Cada metade
+# refaz `db-seed --reset` + `onda2_lote_a.sh`, então nada passa de A1 para A2: os
+# flows só consomem a massa do cenário (CARLA/DIEGO/ELISA/FABIO/GABI) e nenhum
+# depende do que outro gravou. Cargas medidas (.runs/suite-jobs-*.tsv): A1=127 s,
+# A2=127 s; a ordem original do lote é preservada dentro de cada metade.
+LOTE_A1_FLOWS=(
   f24_new_order_select_only.yaml
   f24_new_order_atomic.yaml
   f24_new_order_search_by_ap.yaml
-  f24_new_order_search_by_os.yaml
-  f24_new_order_search_by_customer.yaml
   f24_new_order_search_not_found.yaml
-  f24_device_has_open_order.yaml
   f24_device_disposed.yaml
-  f24_clone_device.yaml
-  f24_new_order_revision_in_warranty.yaml
   f24_revision_expired_confirm.yaml
   f24_customer_register_secondary_phones.yaml
+)
+
+LOTE_A2_FLOWS=(
+  f24_new_order_search_by_os.yaml
+  f24_new_order_search_by_customer.yaml
+  f24_device_has_open_order.yaml
+  f24_clone_device.yaml
+  f24_new_order_revision_in_warranty.yaml
   f24_new_order_customer_secondary_phones.yaml
   f24_new_order_accessories.yaml
 )
+
+# Alias retrocompatível: `A` na CLI = lote inteiro (batch único em --jobs 1).
+LOTE_A_FLOWS=("${LOTE_A1_FLOWS[@]}" "${LOTE_A2_FLOWS[@]}")
 
 LOTE_B_FLOWS=(
   f24_revision_mark_with_payments_409.yaml
@@ -89,21 +117,32 @@ LOTE_C_FLOWS=(
   f24_device_warranty_last_delivered.yaml
 )
 
-LOTE_D_FLOWS=(
+# Lote D (OS encerradas/pagamentos/datas/contatos) fatiado em duas metades
+# independentes (WORKS-64), mesmo critério do lote A: cada metade refaz
+# `db-seed --reset` + `onda2_lote_d.sh` e os flows só usam a massa do cenário
+# (ANA/CARLA/IARA/JOANA/DIEGO/EDU/FLAVIA/GABRIEL/HELENA). Cargas medidas:
+# D1=99 s, D2=103 s; ordem original preservada dentro de cada metade.
+LOTE_D1_FLOWS=(
   f24_closed_order_readonly.yaml
+  f24_closed_payment_add.yaml
+  f24_closed_contacts.yaml
+  f24_dates_open_order.yaml
+  f24_undo_close_disposed.yaml
+  f24_order_accessories_edit.yaml
+)
+
+LOTE_D2_FLOWS=(
   f24_new_order_from_delivered.yaml
   f24_closed_order_disposed.yaml
   f24_closed_payments.yaml
-  f24_closed_payment_add.yaml
   f24_contact_to_delivered.yaml
-  f24_closed_contacts.yaml
   f24_departure_fix_closed.yaml
-  f24_dates_open_order.yaml
   f24_undo_close_restores_status.yaml
-  f24_undo_close_disposed.yaml
   f24_undo_close_hidden_subsequent.yaml
-  f24_order_accessories_edit.yaml
 )
+
+# Alias retrocompatível: `D` na CLI = lote inteiro (batch único em --jobs 1).
+LOTE_D_FLOWS=("${LOTE_D1_FLOWS[@]}" "${LOTE_D2_FLOWS[@]}")
 
 LOTE_E_FLOWS=(
   f24_device_open_order_and_disposed.yaml
@@ -144,7 +183,8 @@ OCOMOFF_FLOWS=(
 )
 
 # Legibilidade (WORKS-54..57): seletor de tamanho da fonte em Configurações.
-# Independe de massa específica: roda sobre o seed base (`none`), como `base`.
+# Independe de massa específica: roda sobre o seed base (`none`), como `base` —
+# por isso foi absorvido por `base` (WORKS-64) e o default não o repete.
 LEGIB_FLOWS=(
   f27_tamanho_fonte_configuracoes.yaml
 )
@@ -165,9 +205,13 @@ group_tsv_names() {
   case "$1" in
     base) echo base ;;
     A|a) echo lote_a ;;
+    A1|a1) echo lote_a1 ;;
+    A2|a2) echo lote_a2 ;;
     B|b) echo lote_b ;;
     C|c) echo lote_c ;;
     D|d) echo lote_d ;;
+    D1|d1) echo lote_d1 ;;
+    D2|d2) echo lote_d2 ;;
     E|e) echo lote_e ;;
     F|f) echo lote_f ;;
     cnpj|CNPJ) echo cnpj ;;
@@ -177,6 +221,259 @@ group_tsv_names() {
     smoke)
       for g in "${SMOKE_BATCHES[@]}"; do g="${g#*:}"; echo "smoke_${g%.yaml}"; done ;;
   esac
+}
+
+# Flows de cada grupo (o G entra com os faults). Usado por --dry-run/test-lpt.sh
+# para conferir cobertura sem duplicação; a lista de execução real continua em run_group.
+group_flows() {
+  case "$1" in
+    base) echo "${BASE_FLOWS[@]}" "${LEGIB_FLOWS[@]}" ;;
+    A|a) echo "${LOTE_A_FLOWS[@]}" ;;
+    A1|a1) echo "${LOTE_A1_FLOWS[@]}" ;;
+    A2|a2) echo "${LOTE_A2_FLOWS[@]}" ;;
+    B|b) echo "${LOTE_B_FLOWS[@]}" ;;
+    C|c) echo "${LOTE_C_FLOWS[@]}" ;;
+    D|d) echo "${LOTE_D_FLOWS[@]}" ;;
+    D1|d1) echo "${LOTE_D1_FLOWS[@]}" ;;
+    D2|d2) echo "${LOTE_D2_FLOWS[@]}" ;;
+    E|e) echo "${LOTE_E_FLOWS[@]}" ;;
+    F|f) echo "${LOTE_F_FLOWS[@]}" ;;
+    cnpj|CNPJ) echo "${CNPJ_FLOWS[@]}" ;;
+    ocom|OCOM) echo "${OCOM_FLOWS[@]}" ;;
+    ocomoff|OCOMOFF) echo "${OCOMOFF_FLOWS[@]}" ;;
+    legib|LEGIB) echo "${LEGIB_FLOWS[@]}" ;;
+    G|g) echo sad_proxy_502_boot.yaml f24_new_order_atomic_502.yaml f24_merge_502.yaml ;;
+    smoke)
+      for g in "${SMOKE_BATCHES[@]}"; do echo "${g#*:}"; done ;;
+  esac
+}
+
+# --- Escalonador LPT (Largest Processing Time) -------------------------------------
+# Peso estimado de cada grupo em SEGUNDOS: soma das durações medidas dos flows
+# (.runs/suite-jobs-*.tsv, execução de referência com maestro-fork) + ~10 s do
+# `db-seed --reset`/cenário que todo grupo paga. Casos especiais:
+#   ocom     = flows (86 s) + os 2 reboots da API do waha-group.sh (~44 s)
+#   base     = flows do base (61 s) + legib (f27 ~25 s) + setup
+#   G        = 3 faults do proxy (nenhum flow, cada um com o seu seed)
+#   ocomoff  = f26_templates_bloqueados (1 flow) + setup
+# Ajuste estes números quando as medições mudarem (doc: docs/suite-paralela.md).
+group_weight() {
+  case "$1" in
+    F|f) echo 151 ;;
+    E|e) echo 140 ;;
+    A|a) echo 274 ;;   # A = A1+A2 (só aparece sem expansão, ex.: --jobs 1)
+    A1|a1) echo 137 ;;
+    A2|a2) echo 137 ;;
+    ocom|OCOM) echo 130 ;;
+    D|d) echo 222 ;;   # D = D1+D2
+    D2|d2) echo 113 ;;
+    D1|d1) echo 109 ;;
+    base) echo 96 ;;
+    G|g) echo 95 ;;
+    cnpj|CNPJ) echo 90 ;;
+    C|c) echo 73 ;;
+    B|b) echo 47 ;;
+    ocomoff|OCOMOFF) echo 30 ;;
+    legib|LEGIB) echo 35 ;;  # avulso (dentro do base já conta nele)
+    *) echo 5 ;;
+  esac
+}
+
+# Expande os aliases dos grupos fatiados/absorvidos (retrocompatibilidade da CLI):
+#   A -> A1 A2, D -> D1 D2; `legib` quando junto de `base` é ignorado (já roda nele).
+# Preenche EXPANDED (não usar GROUPS: é variável especial do bash).
+expand_groups() {
+  local g have_base=0 have_legib=0
+  EXPANDED=()
+  for g in "$@"; do
+    case "$g" in
+      base) have_base=1 ;;
+      legib|LEGIB) have_legib=1 ;;
+    esac
+  done
+  for g in "$@"; do
+    case "$g" in
+      A|a) EXPANDED+=(A1 A2) ;;
+      D|d) EXPANDED+=(D1 D2) ;;
+      legib|LEGIB)
+        (( have_base == 1 && have_legib == 1 )) || EXPANDED+=("$g") ;;
+      *) EXPANDED+=("$g") ;;
+    esac
+  done
+  if (( have_base == 1 && have_legib == 1 )); then
+    echo "[suite] legib já roda dentro de base (mesmo seed); ignorando o grupo legib." >&2
+  fi
+}
+
+# Distribui os grupos entre <jobs> workers: LPT puro (ordena por peso decrescente e
+# entrega cada grupo ao worker de menor carga) + refinamento por movimentos e trocas
+# entre pares de workers, aceitando só o que reduz makespan (e, no empate, o spread).
+# Preenche LPT_JOBS, LPT_W[k] (grupos de cada worker) e LPT_LOAD[k] (carga estimada).
+# O grupo G fica por último na lista do worker dele (faults do proxy ao final).
+lpt_schedule() {
+  local jobs="$1"; shift
+  local -a groups=("$@") load=()
+  local -A gw=() asg=()
+  local g k best i h iter improved
+  local cur_mk cur_sp best_mk best_sp bi bk bg bh nm ns
+  local -a sorted=()
+
+  for g in "${groups[@]}"; do gw[$g]=$(group_weight "$g"); done
+  for ((k = 1; k <= jobs; k++)); do load[k]=0; done
+  mapfile -t sorted < <(for g in "${groups[@]}"; do
+    printf '%s\t%s\n' "${gw[$g]}" "$g"
+  done | sort -t$'\t' -k1,1nr -k2,2 | cut -f2)
+
+  # 1) LPT guloso: cada grupo no worker de menor carga (empate -> menor k).
+  for g in "${sorted[@]}"; do
+    best=1
+    for ((k = 2; k <= jobs; k++)); do
+      (( load[k] < load[best] )) && best=$k
+    done
+    asg[$g]=$best
+    load[best]=$(( load[best] + gw[$g] ))
+  done
+
+  # Helpers abaixo leem as variáveis locais do chamador (escopo dinâmico do bash):
+  # makespan/spread (span) e avaliação de um candidato (load_of) sem tocar em load[].
+  _lpt_span() {
+    local k m=0 n=9999999
+    for ((k = 1; k <= jobs; k++)); do
+      (( load[k] > m )) && m=${load[k]}
+      (( load[k] < n )) && n=${load[k]}
+    done
+    printf '%s %s\n' "$m" "$(( m - n ))"
+  }
+  _lpt_load_of() {
+    local k gr m=0 n=9999999
+    local -a l=()
+    for ((k = 1; k <= jobs; k++)); do l[k]=0; done
+    for gr in "${groups[@]}"; do
+      k=${asg[$gr]}
+      l[k]=$(( l[k] + gw[$gr] ))
+    done
+    for ((k = 1; k <= jobs; k++)); do
+      (( l[k] > m )) && m=${l[k]}
+      (( l[k] < n )) && n=${l[k]}
+    done
+    printf '%s %s\n' "$m" "$(( m - n ))"
+  }
+
+  # 2) Refinamento local: movimentos e trocas entre pares, só se melhorarem (custo =
+  #    makespan*1000 + spread; determinístico e limitado a 100 passos).
+  read -r cur_mk cur_sp < <(_lpt_span)
+  for ((iter = 0; iter < 100; iter++)); do
+    best_mk=$cur_mk; best_sp=$cur_sp; bi=0; bk=0; bg=""; bh=""; improved=0
+    for ((i = 1; i <= jobs; i++)); do
+      for ((k = i + 1; k <= jobs; k++)); do
+        for g in "${groups[@]}"; do
+          # move g entre os dois workers
+          if (( ${asg[$g]} == i )); then
+            asg[$g]=$k
+            read -r nm ns < <(_lpt_load_of)
+            (( nm * 1000 + ns < best_mk * 1000 + best_sp )) && \
+              { best_mk=$nm; best_sp=$ns; bi=$i; bk=$k; bg="m:$g"; bh=""; improved=1; }
+            asg[$g]=$i
+          elif (( ${asg[$g]} == k )); then
+            asg[$g]=$i
+            read -r nm ns < <(_lpt_load_of)
+            (( nm * 1000 + ns < best_mk * 1000 + best_sp )) && \
+              { best_mk=$nm; best_sp=$ns; bi=$k; bk=$i; bg="m:$g"; bh=""; improved=1; }
+            asg[$g]=$k
+          fi
+        done
+        for g in "${groups[@]}"; do
+          (( ${asg[$g]} == i )) || continue
+          for h in "${groups[@]}"; do
+            (( ${asg[$h]} == k )) || continue
+            asg[$g]=$k; asg[$h]=$i
+            read -r nm ns < <(_lpt_load_of)
+            if (( nm * 1000 + ns < best_mk * 1000 + best_sp )); then
+              best_mk=$nm; best_sp=$ns; bi=$i; bk=$k; bg="s:$g"; bh="$h"; improved=1
+            fi
+            asg[$g]=$i; asg[$h]=$k
+          done
+        done
+      done
+    done
+    (( improved == 1 )) || break
+    case "$bg" in
+      m:*) asg[${bg#m:}]=$bk ;;
+      s:*)
+        asg[${bg#s:}]=$bk
+        asg[$bh]=$bi
+        ;;
+    esac
+    load=()
+    for ((k = 1; k <= jobs; k++)); do load[k]=0; done
+    for g in "${groups[@]}"; do
+      k=${asg[$g]}
+      load[k]=$(( load[k] + gw[$g] ))
+    done
+    read -r cur_mk cur_sp < <(_lpt_span)
+  done
+
+  # 3) Listas por worker, mais pesado primeiro e G por último (faults ao final).
+  LPT_JOBS=$jobs
+  LPT_W=()
+  LPT_LOAD=()
+  for ((k = 1; k <= jobs; k++)); do
+    LPT_W[k]=""
+    LPT_LOAD[k]=0
+    for g in "${sorted[@]}"; do
+      (( ${asg[$g]} == k )) || continue
+      [[ "$g" == "G" || "$g" == "g" ]] && continue
+      LPT_W[k]="${LPT_W[k]:-}${LPT_W[k]:+ }$g"
+    done
+  done
+  for g in "${sorted[@]}"; do
+    (( ${asg[$g]} == 0 )) && continue
+    [[ "$g" == "G" || "$g" == "g" ]] || continue
+    k=${asg[$g]}
+    LPT_W[k]="${LPT_W[k]:-}${LPT_W[k]:+ }$g"
+  done
+  for g in "${groups[@]}"; do
+    k=${asg[$g]}
+    LPT_LOAD[k]=$(( ${LPT_LOAD[$k]:-0} + gw[$g] ))
+  done
+}
+
+# Desbalanceamento estimado entre workers ativos (carga máxima - mínima) / máxima, em %
+# (0 = perfeito; plano com um worker só nunca é desbalanceado).
+lpt_imbalance_pct() {
+  local k mx=0 mn=9999999 active=0
+  for ((k = 1; k <= ${LPT_JOBS:-1}; k++)); do
+    [[ -n "${LPT_W[$k]:-}" ]] || continue
+    active=$((active + 1))
+    (( ${LPT_LOAD[$k]:-0} > mx )) && mx=${LPT_LOAD[$k]:-0}
+    (( ${LPT_LOAD[$k]:-0} < mn )) && mn=${LPT_LOAD[$k]:-0}
+  done
+  (( active > 1 && mx > 0 )) || { echo 0; return; }
+  echo $(( (mx - mn) * 100 / mx ))
+}
+
+# Plano do escalonador (usado por --dry-run e pelo cabeçalho do modo paralelo).
+print_lpt_plan() {
+  local k
+  for ((k = 1; k <= ${LPT_JOBS:-1}; k++)); do
+    [[ -n "${LPT_W[$k]:-}" ]] || continue
+    printf '    w%s: %s (carga estimada %ss)\n' "$k" "${LPT_W[$k]}" "${LPT_LOAD[$k]:-0}"
+  done
+  printf '    desbalanceamento estimado: %s%%\n' "$(lpt_imbalance_pct)"
+}
+
+# WARN de flows acima do orçamento por flow (não afeta o exit code). Aceita tanto
+# `grupo flow status classe dur` (sequencial) quanto `worker/grupo flow status classe
+# dur` (consolidado do paralelo): em ambos o flow é o campo 2 e a duração o campo 5.
+warn_slow_flows() {
+  local file="$1" budget="${E2E_FLOW_WARN_SECONDS:-30}" slow
+  [[ -f "$file" ]] || return 0
+  slow="$(awk -F'\t' -v budget="$budget" '
+    NF >= 5 && $5 ~ /^[0-9]+(\.[0-9]+)?s$/ && $5 + 0 > budget { print $2 " (" $5 ")" }
+  ' "$file" | paste -sd, - | sed 's/,/, /g')"
+  if [[ -n "$slow" ]]; then
+    echo "  WARN: flows acima do orçamento (${budget}s): $slow"
+  fi
 }
 
 # --- Falhas conhecidas (flows/known-failures.tsv) ---------------------------------
@@ -260,12 +557,14 @@ if [[ "${RUN_SUITE_SOURCE_ONLY:-0}" == "1" ]]; then
 fi
 
 if [[ "${1:-}" == "--list" ]]; then
-  echo "Grupos: base A B C D E F G cnpj ocom ocomoff legib smoke"
+  echo "Grupos: base A1 A2 B C D1 D2 E F G cnpj ocom ocomoff smoke"
+  echo "Aliases: A (= A1 A2) D (= D1 D2) legib (já roda dentro de base)"
   echo "smoke: ${SMOKE_BATCHES[*]}"
   exit 0
 fi
 
 JOBS=1
+DRY_RUN=0
 KEEP_WORKERS="${E2E_KEEP_WORKERS:-0}"
 API_REF="${E2E_API_REF:-}"
 FRONT_REF="${E2E_FRONT_REF:-}"
@@ -274,10 +573,12 @@ ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --list)
-      echo "Grupos: base A B C D E F G cnpj ocom ocomoff legib smoke"
+      echo "Grupos: base A1 A2 B C D1 D2 E F G cnpj ocom ocomoff smoke"
+      echo "Aliases: A (= A1 A2) D (= D1 D2) legib (já roda dentro de base)"
       echo "smoke: ${SMOKE_BATCHES[*]}"
       exit 0
       ;;
+    --dry-run) DRY_RUN=1; shift ;;
     --jobs|-j)
       [[ $# -ge 2 ]] || { echo "--jobs exige um valor (1..3)." >&2; exit 2; }
       JOBS="$2"; shift 2 ;;
@@ -317,7 +618,7 @@ fi
 REF_ARGS=()
 [[ -n "$API_REF" ]] && REF_ARGS+=(--ref "$API_REF")
 [[ -n "$FRONT_REF" ]] && REF_ARGS+=(--front-ref "$FRONT_REF")
-if (( ${#REF_ARGS[@]} > 0 )); then
+if (( ${#REF_ARGS[@]} > 0 && DRY_RUN == 0 )); then
   if [[ "$JOBS" -eq 1 ]]; then
     bash "$E2E_ROOT/scripts/workers-up.sh" "${REF_ARGS[@]}" --verify-ref || {
       echo "[suite] ERRO: ${REF_ARGS[*]} recusado (veja acima); nenhum flow rodou." >&2
@@ -345,9 +646,62 @@ if (( ${#RERUN_FILES[@]} > 0 )); then
   fi
   echo "=== --rerun-failed: grupos com falha NOVA: ${SELECTED[*]} ==="
 elif [[ ${#ARGS[@]} -eq 0 ]]; then
-  SELECTED=(base A B C D E F cnpj ocom ocomoff legib G)
+  SELECTED=(base A B C D E F cnpj ocom ocomoff G)
 else
   SELECTED=("${ARGS[@]}")
+fi
+
+# Grupos fatiados (`A`/`D`) e a absorção de `legib` por `base` (WORKS-64). No modo
+# paralelo as metades viram grupos independentes agendados pelo LPT; em --jobs 1 os
+# aliases A/D rodam o lote inteiro em um batch (menos um seed/cenário).
+if [[ "$JOBS" -eq 1 ]]; then
+  have_legib=0 have_base=0
+  for g in "${SELECTED[@]}"; do
+    case "$g" in
+      base) have_base=1 ;;
+      legib|LEGIB) have_legib=1 ;;
+    esac
+  done
+  if (( have_base == 1 && have_legib == 1 )); then
+    echo "[suite] legib já roda dentro de base (mesmo seed); ignorando o grupo legib." >&2
+    mapfile -t SELECTED < <(printf '%s\n' "${SELECTED[@]}" | grep -vx 'legib\|LEGIB')
+  fi
+  EXPANDED=("${SELECTED[@]}")
+else
+  expand_groups "${SELECTED[@]}"
+  # Valida já expandido (antes de subir worker nenhum).
+  for g in "${EXPANDED[@]}"; do
+    if [[ -z "$(group_tsv_names "$g")" && "$g" != "G" && "$g" != "g" ]]; then
+      echo "Grupo desconhecido: $g (use --list)" >&2
+      exit 2
+    fi
+  done
+fi
+
+# --dry-run: imprime o plano do escalonador e sai, sem tocar na stack.
+if (( DRY_RUN == 1 )); then
+  if [[ "$JOBS" -eq 1 ]]; then
+    echo "=== PLANO (--jobs 1, sequencial): grupos=(${EXPANDED[*]}) ==="
+    total=0
+    for g in "${EXPANDED[@]}"; do total=$(( total + $(group_weight "$g") )); done
+    echo "    ordem: ${EXPANDED[*]}"
+    echo "    carga estimada total: ${total}s"
+    flows_n=0
+    for g in "${EXPANDED[@]}"; do
+      for _f in $(group_flows "$g"); do flows_n=$(( flows_n + 1 )); done
+    done
+    echo "    flows: $flows_n"
+    exit 0
+  fi
+  lpt_schedule "$JOBS" "${EXPANDED[@]}"
+  echo "=== PLANO LPT (--jobs $JOBS): grupos=(${EXPANDED[*]}) ==="
+  print_lpt_plan
+  flows_n=0
+  for g in "${EXPANDED[@]}"; do
+    for _f in $(group_flows "$g"); do flows_n=$(( flows_n + 1 )); done
+  done
+  echo "    flows: $flows_n"
+  exit 0
 fi
 
 TOTAL_FAILS=0
@@ -380,11 +734,16 @@ run_fault() {
 run_group() {
   local g="$1"
   case "$g" in
-    base) bash "$E2E_ROOT/scripts/run-flows.sh" base none "${BASE_FLOWS[@]}" ;;
+    # `base` absorveu os flows de legib (mesmo seed `none`): mesma massa, um seed só.
+    base) bash "$E2E_ROOT/scripts/run-flows.sh" base none "${BASE_FLOWS[@]}" "${LEGIB_FLOWS[@]}" ;;
     A|a)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_a onda2_lote_a.sh "${LOTE_A_FLOWS[@]}" ;;
+    A1|a1) bash "$E2E_ROOT/scripts/run-flows.sh" lote_a1 onda2_lote_a.sh "${LOTE_A1_FLOWS[@]}" ;;
+    A2|a2) bash "$E2E_ROOT/scripts/run-flows.sh" lote_a2 onda2_lote_a.sh "${LOTE_A2_FLOWS[@]}" ;;
     B|b)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_b onda2_lote_b.sh "${LOTE_B_FLOWS[@]}" ;;
     C|c)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_c onda2_lote_c.sh "${LOTE_C_FLOWS[@]}" ;;
     D|d)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_d onda2_lote_d.sh "${LOTE_D_FLOWS[@]}" ;;
+    D1|d1) bash "$E2E_ROOT/scripts/run-flows.sh" lote_d1 onda2_lote_d.sh "${LOTE_D1_FLOWS[@]}" ;;
+    D2|d2) bash "$E2E_ROOT/scripts/run-flows.sh" lote_d2 onda2_lote_d.sh "${LOTE_D2_FLOWS[@]}" ;;
     E|e)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_e onda2_lote_e.sh "${LOTE_E_FLOWS[@]}" ;;
     F|f)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_f onda2_lote_f.sh "${LOTE_F_FLOWS[@]}" ;;
     cnpj|CNPJ) bash "$E2E_ROOT/scripts/run-flows.sh" cnpj w2f2_cnpj.sh "${CNPJ_FLOWS[@]}" ;;
@@ -482,6 +841,7 @@ if [[ "$JOBS" -eq 1 ]]; then
   if (( ${#RED_GROUPS[@]} > 0 )) && [[ -z "${E2E_SUITE_RESULT_FILE:-}" ]]; then
     print_rerun "$SEQ_RESULT_FILE"
   fi
+  warn_slow_flows "$SEQ_FLOWS_FILE"
   echo "=== RESUMO SUÍTE: grupos=(${SELECTED[*]}) falhas=$TOTAL_FAILS (NOVA) known=$KNOWN_TOTAL ==="
   suite_exit
 fi
@@ -490,56 +850,14 @@ fi
 # Modo paralelo (--jobs N >= 2)
 # ---------------------------------------------------------------------------
 
-# Peso estimado (tempo relativo medido na suíte); ordem decrescente:
-# A, F, D, B, E, cnpj, C, base (smoke por último).
-group_weight() {
-  case "$1" in
-    A|a) echo 80 ;;
-    F|f) echo 70 ;;
-    D|d) echo 60 ;;
-    B|b) echo 50 ;;
-    E|e) echo 40 ;;
-    cnpj|CNPJ) echo 30 ;;
-    ocom|OCOM) echo 45 ;;
-    ocomoff|OCOMOFF) echo 10 ;;
-    legib|LEGIB) echo 15 ;;
-    C|c) echo 20 ;;
-    base) echo 10 ;;
-    *) echo 5 ;;
-  esac
-}
-
-RUN_G=0
-PAR_GROUPS=()
-for g in "${SELECTED[@]}"; do
-  case "$g" in
-    G|g) RUN_G=1 ;;
-    *)
-      if [[ -z "$(group_tsv_names "$g")" ]]; then
-        echo "Grupo desconhecido: $g (use --list)" >&2
-        exit 2
-      fi
-      PAR_GROUPS+=("$g") ;;
-  esac
-done
-
-# Distribuição: W[k] = "g1 g2 ..." (índice 1..JOBS).
+# Distribuição: W[k] = "g1 g2 ..." (índice 1..JOBS), calculada pelo LPT dinâmico
+# (lpt_schedule, definido acima com os pesos em segundos). Sem divisão hardcoded:
+# mudou o conjunto de grupos, o escalonador recalcula.
+PAR_GROUPS=("${EXPANDED[@]}")
+lpt_schedule "$JOBS" "${PAR_GROUPS[@]}"
 declare -a W=()
-canon=$(printf '%s\n' "${PAR_GROUPS[@]}" | tr '[:lower:]' '[:upper:]' | sort | tr '\n' ' ')
-if [[ "$JOBS" -eq 2 && "$canon" == "A B BASE C CNPJ D E F " ]]; then
-  # Divisão medida para a suíte completa (tempo real equilibrado entre os dois workers).
-  W[1]="A B cnpj"
-  W[2]="F D E C base"
-else
-  # Round-robin por peso decrescente.
-  mapfile -t SORTED < <(for g in "${PAR_GROUPS[@]}"; do printf '%s\t%s\n' "$(group_weight "$g")" "$g"; done | sort -t$'\t' -k1,1nr -s | cut -f2)
-  i=0
-  for g in "${SORTED[@]}"; do
-    k=$(( i % JOBS + 1 ))
-    W[k]="${W[k]:-}${W[k]:+ }$g"
-    i=$((i + 1))
-  done
-fi
+for ((k = 1; k <= JOBS; k++)); do W[k]="${LPT_W[$k]:-}"; done
+
 # Workers efetivos = os que receberam algum grupo (W[1] sempre existe se houver grupos).
 ACTIVE=()
 for ((k = 1; k <= JOBS; k++)); do
@@ -552,10 +870,7 @@ MAIN_RUNS="$E2E_ROOT/.runs"
 mkdir -p "$MAIN_RUNS"
 
 echo "=== SUÍTE PARALELA: jobs=$JOBS grupos=(${SELECTED[*]}) ==="
-for k in "${ACTIVE[@]}"; do
-  echo "    w$k: ${W[k]}"
-done
-[[ $RUN_G -eq 1 ]] && echo "    w1 (ao final, isolado): G"
+print_lpt_plan
 
 # Com --ref/--front-ref: TODO worker k>=2 com algum componente no ar é conferido
 # antes do trap (only_up: confere só o que está de pé). Componente no ar em outra ref
@@ -711,22 +1026,10 @@ for k in "${ACTIVE[@]}"; do
   KNOWN_TOTAL=$((KNOWN_TOTAL + wk))
 done
 
-# G: faults do proxy, isolado no Worker 1 depois que todos os workers terminaram.
-G_FAILS=0
-if [[ $RUN_G -eq 1 ]]; then
-  echo "=== G (faults) no Worker 1 — isolado ==="
-  (
-    eval "$(bash "$E2E_ROOT/scripts/workers-up.sh" --env 1)"
-    run_group G
-  )
-  G_FAILS=$?
-  printf '%s\t%s\t%s\t%s\n' G "$G_FAILS" "$G_FAILS" 0 >>"$ALL_RESULT"
-  if [[ $G_FAILS -ne 0 ]]; then
-    TOTAL_FAILS=$((TOTAL_FAILS + G_FAILS))
-    FAILED_GROUPS+=("w1:G(nova=$G_FAILS)")
-    RED_GROUPS+=(G)
-  fi
-fi
+# G (faults do proxy) é agendado pelo LPT como qualquer grupo: roda no worker que
+# recebeu ele, com o proxy/DB/flows-mirror daquele worker (nada em G fixa :8086 —
+# os faults só mexem em $RUNS_DIR/proxy.mode, que é por worker). Dentro do worker
+# ele é o último grupo da lista, para as trocas de modo do proxy ficarem isoladas.
 
 # Consolidação: lê os grupos-*.tsv de cada worker (só os gravados nesta execução) num
 # TSV único worker/grupo/flow/status/duração/classe (OK, NOVA ou KNOWN).
@@ -762,9 +1065,9 @@ for k in "${ACTIVE[@]}"; do
   printf '  w%s: grupos=(%s) nova=%s known=%s exit=%s wall=%ss log=%s\n' \
     "$k" "${W[k]}" "${WFAILS[$k]}" "${WKNOWN[$k]}" "${WRC[$k]}" "${WWALL[$k]}" "${LOG_FILE[$k]#"$E2E_ROOT"/}"
 done
-[[ $RUN_G -eq 1 ]] && echo "  w1: grupos=(G) falhas=$G_FAILS (isolado, ao final)"
 echo "  flows consolidados: $(wc -l <"$CONSOLIDATED") em ${CONSOLIDATED#"$E2E_ROOT"/}"
 print_flow_classes "$FLOW_CLASSES"
+warn_slow_flows "$FLOW_CLASSES"
 if (( ${#FAILED_GROUPS[@]} > 0 )); then
   echo "  grupos com falha NOVA: ${FAILED_GROUPS[*]}"
 fi
