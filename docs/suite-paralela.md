@@ -4,16 +4,18 @@
 
 | Área alterada | Grupos no `run-suite.sh` |
 | :--- | :--- |
-| Nova OS / Acessórios / Telefones secundários | `A` |
-| Detalhes da OS / Datas / Pagamentos / Contatos / Revisão / Garantia | `B C D` |
-| Clientes / Notas / Duplicados / Merge | `base E` |
+| Nova OS / Acessórios / Telefones secundários | `A1 A2` (alias `A`) |
+| Detalhes da OS / Datas / Pagamentos / Contatos / Revisão / Garantia | `B C D1 D2` (alias `D`) |
+| Clientes / Notas / Duplicados / Merge / Tamanho da fonte | `base E` |
 | CNPJ / Gênero | `cnpj` |
 | Lista de OS / Filtros / Busca / Dashboard | `F` |
 | Operações comerciais de OS (alertas, ciclo médio, WhatsApp, templates) | `ocom` |
 | Templates/notificações com WhatsApp desconectado (bloqueios) | `ocomoff` |
-| Legibilidade / tamanho da fonte em Configurações | `legib` |
 | Proxy / Falhas 502 | `G` |
 | Sanity check rápido (excluído da suíte padrão) | `smoke` |
+
+- **Aliases (retrocompatibilidade da CLI):** `A` = `A1 A2` e `D` = `D1 D2`. Em `--jobs 1` o alias roda o lote inteiro num batch único; em `--jobs N` as metades viram grupos independentes e o escalonador pode mandá-las para workers diferentes.
+- **`legib` foi absorvido por `base`** (`f27_tamanho_fonte_configuracoes` usa o mesmo seed `none`): a suíte default tem 65 flows e não repete o flow. `legib` continua aceito avulso; passar `base legib` junto emite aviso e ignora o `legib` (não duplica).
 
 ---
 
@@ -31,6 +33,7 @@ Fórmula para k ≥ 2: API `8085+(k-1)*10`, proxy `8086+(k-1)*10`, web `3000+(k-
 ```bash
 bash e2e-maestro/scripts/workers-up.sh 2          # checa w1 e sobe w2 (idempotente: reaproveita o que já está saudável)
 bash e2e-maestro/scripts/workers-up.sh --check 2  # exit 0 se o w2 está saudável
+bash e2e-maestro/scripts/run-suite.sh --dry-run --jobs 2   # imprime a distribuição LPT e sai (não toca na stack)
 bash e2e-maestro/scripts/run-suite.sh --jobs 2    # sobe o que faltar, roda, derruba o que subiu
 bash e2e-maestro/scripts/run-suite.sh --jobs 2 --ref origin/feature/x --front-ref origin/feature/x A F   # matriz inteira na ref da feature
 E2E_KEEP_WORKERS=1 bash e2e-maestro/scripts/run-suite.sh --jobs 2   # (ou --keep-workers) mantém os workers no fim
@@ -46,7 +49,21 @@ eval "$(bash e2e-maestro/scripts/workers-up.sh --env 2)"; bash e2e-maestro/scrip
 - **`E2E_RUNS_DIR`**: estado por execução (pids, logs, `proxy-trace.jsonl`, `maestro-out`, `grupos-*.tsv`, `scenario-*.env`). Vindo do ambiente, vence o `.env` (vale também para `E2E_DB_NAME`, portas e `E2E_STORAGE_NAMESPACE`). Triagem de um worker: `E2E_RUNS_DIR=.runs/w2 bash e2e-maestro/scripts/triage.sh`.
 - **`db-create-worker.sh <db_name>`**: cria a database extra (idempotente, nunca faz DROP). O schema nasce no boot da API do worker (Flyway), antes do primeiro `db-seed.sh --reset`.
 - **Flutter Web**: cada worker roda o próprio `flutter run -d web-server` no mesmo `flutter-workshop-front`. `workers-up.sh` sobe os workers **em série** (o `flutter run` pega o startup lock do SDK e roda `pub get`); depois do boot cada instância compila em `.dart_tool/flutter_build/<hash>` próprio (o hash muda com os `--dart-define`, que diferem por worker). Flows apontam para `localhost:3000`; fora do w1 o `run-flow.sh` roda um espelho em `$E2E_RUNS_DIR/flows-mirror` com a porta trocada.
-- **Distribuição**: `G` (faults do proxy) roda sempre por último, isolado, no w1. `--jobs 2` na suíte completa usa a divisão medida w1=`A B cnpj` / w2=`F D E C base`; nos demais casos é round-robin por peso decrescente (`A F D B E cnpj C base`). `smoke` é um grupo único (não é fatiado entre workers).
+- **Distribuição (LPT dinâmico)**: não há divisão fixa. `run-suite.sh --jobs N` ordena os grupos selecionados pelo peso estimado (decrescente) e entrega cada um ao worker de menor carga acumulada (LPT — Largest Processing Time), seguido de um refinamento por movimentos/trocas entre pares que só aceita o que reduz o makespan. Peso = segundos medidos em `.runs/suite-jobs-*.tsv` + ~10 s de `db-seed --reset`/cenário por grupo:
+
+  | Grupo | Peso (s) | Grupo | Peso (s) |
+  | :--- | ---: | :--- | ---: |
+  | `F` | 151 | `base` | 96 |
+  | `E` | 140 | `G` | 95 |
+  | `A1` | 137 | `cnpj` | 90 |
+  | `A2` | 137 | `C` | 73 |
+  | `ocom` | 130 | `B` | 47 |
+  | `D2` | 113 | `legib` (avulso) | 35 |
+  | `D1` | 109 | `ocomoff` | 30 |
+
+  `ocom` soma os 2 reboots da API do `waha-group.sh`; `base` inclui o flow de `legib`. Ajuste `group_weight()` quando as medições mudarem. Distribuição da suíte default (65 flows): `--jobs 2` → `w1=(F A2 D2 D1 cnpj B ocomoff)` 677 s / `w2=(E A1 ocom base C G)` 671 s (0%); `--jobs 3` → 450/452/446 s (1%). Confira sem tocar na stack com `run-suite.sh --dry-run --jobs N [...]`, que imprime grupos, carga estimada e desbalanceamento; `bash e2e-maestro/scripts/test-lpt.sh` valida cobertura (65 flows sem omissão/duplicação) e desbalanceamento `< 15%` para `--jobs 1..4`.
+- **`G` (faults) em paralelo**: não há mais barreira "G no w1 ao final". `G` entra no LPT como qualquer grupo e roda no worker que o recebeu, usando o proxy/DB/flows-mirror daquele worker — nada em `flows/faults/` fixa `:8086` (as falhas só mudam `$RUNS_DIR/proxy.mode`, que é por worker). Dentro do worker, `G` é o último grupo da lista. `smoke` continua sendo grupo único (não é fatiado entre workers).
+- **Orçamento por flow (30 s)**: o resumo final emite `WARN: flows acima do orçamento (30s): <flow> (<Xs>), ...` para os flows medidos acima do limite de `E2E_FLOW_WARN_SECONDS` (default 30). É aviso, não muda o exit code (coordenado com WORKS-61).
 - **Interrupção no meio de `--jobs N`**: cancelar o processo pai pode deixar subshells `run-suite.sh`/`maestro` rodando em background no `w1`, causando `db-seed --reset` concorrente na execução seguinte. Antes de re-rodar após cancelamento, limpe órfãos com `pkill -f '[r]un-suite.sh'; pkill -f '[m]aestro-fork/bin/maestro'`.
 - **Resultado**: log por worker em `.runs/suite-w<k>.log`. Cada grupo grava `grupo rc NOVA KNOWN` no `suite-result-<ts>.tsv` do `E2E_RUNS_DIR` do worker; o paralelo consolida em `.runs/suite-result-<ts>-all.tsv` (com `G`) e em `.runs/suite-jobs-<ts>.tsv` (`worker grupo flow status duração classe`, classe `OK`/`NOVA`/`KNOWN`/`OK_KNOWN`). O resumo lista os flows `NOVA` e `KNOWN`, avisa `[quarentena] <flow> passou` e imprime o `--rerun-failed` pronto. Exit = total de falhas `NOVA` (limitado a 255; falha de seed/cenário conta 1).
 - **Falhas conhecidas (`flows/known-failures.tsv`)**: colunas `flow motivo WORKS-id expira` (TAB, `expira` em YYYY-MM-DD). Flow listado que falhar sai como `KNOWN` no resumo, separado de `NOVA`; o exit conta só as `NOVA`. `check-e2e.sh` reprova entrada vencida, sem `WORKS-id` ou com flow inexistente, e emite `WARN` (sem falhar) quando o `WORKS-id` é a WI da branch atual (`*WORKS-<n>*`; `E2E_CHECK_BRANCH` ou `GITHUB_HEAD_REF` sobrescrevem o git). Cada grupo grava `grupo rc NOVA KNOWN` no `suite-result-*.tsv` (o paralelo consolida em `.runs/suite-result-<ts>-all.tsv`, incluindo `G`).
