@@ -1,0 +1,74 @@
+rule	flow	match	motivo	WORKS-id	expira
+# Allowlist LEGADA do lint de flows (check-e2e.sh, check 4d). Uma linha tolera UMA violação:
+# um caso novo na mesma regra/flow falha, e a linha que sobra vira 'obsoleta' (o check pede
+# a remoção) — a allowlist se autolimpa. Colunas separadas por TAB.
+# Regras: wait-animation, extended-timeout, reload-multi, tap-on-no-id, flow-size, retry-block, blind-scroll.
+extended-timeout	f24_duplicate_physical_device.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+extended-timeout	f24_merge_customer_sheet.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+extended-timeout	f26_templates_bloqueados.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+extended-timeout	f26_templates_bloqueados.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+extended-timeout	f26_templates_bloqueados.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+extended-timeout	f26_templates_bloqueados.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+extended-timeout	f26_templates_notificacoes.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+extended-timeout	f26_templates_notificacoes.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+extended-timeout	f26_templates_notificacoes.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+extended-timeout	f26_templates_notificacoes.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+extended-timeout	f26_whatsapp_registro_assistido.yaml	timeout:20000	legado: escrita+refresh da OS/cliente estoura 15 s sob carga paralela; baixar para <=15000 quando estabilizar	WORKS-61	2027-03-31
+flow-size	f24_new_order_accessories.yaml	size	legado: flow da Etapa 5 acima do teto de 50 comandos; dividir em 1 jornada por flow na próxima revisão	WORKS-61	2027-03-31
+flow-size	f24_orders_search_ap_os.yaml	size	legado: flow da Etapa 5 acima do teto de 50 comandos; dividir em 1 jornada por flow na próxima revisão	WORKS-61	2027-03-31
+flow-size	f26_templates_bloqueados.yaml	size	legado: flow da Etapa 5 acima do teto de 50 comandos; dividir em 1 jornada por flow na próxima revisão	WORKS-61	2027-03-31
+flow-size	f26_templates_notificacoes.yaml	size	legado: flow da Etapa 5 acima do teto de 50 comandos; dividir em 1 jornada por flow na próxima revisão	WORKS-61	2027-03-31
+flow-size	onda2_customer_notes.yaml	size	legado: flow da Etapa 5 acima do teto de 50 comandos; dividir em 1 jornada por flow na próxima revisão	WORKS-61	2027-03-31
+reload-multi	f24_closed_payment_add.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_contact_to_delivered.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_dates_open_order.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_departure_fix_closed.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_duplicates_skip.yaml	reload:subflows/open_customer_detail.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_merge_customer_sheet.yaml	reload:subflows/open_customer_detail.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_new_order_atomic.yaml	reload:subflows/open_customer_detail.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_new_order_revision_in_warranty.yaml	reload:subflows/open_customer_detail.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_order_accessories_edit.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_revision_unmark_keeps_origin.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_undo_close_restores_status.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f24_warranty_restore_from_not_approved.yaml	reload:subflows/open_order.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	f25_customer_gender_sheet.yaml	reload:subflows/open_customer_detail.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	faults/f24_merge_502.yaml	reload:subflows/open_customer_detail.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+reload-multi	faults/f24_new_order_atomic_502.yaml	reload:subflows/open_customer_detail.yaml	legado: reabre o app (2o boot) para provar o estado persistido após a escrita; novos flows exigem '# PERSISTENCE_RELOAD:'	WORKS-61	2027-03-31
+retry-block	f24_customer_register_secondary_phones.yaml	retry	legado: retry cobre instabilidade conhecida do overlay do Flutter Web; remover quando o Front estabilizar	WORKS-61	2027-03-31
+retry-block	f24_new_order_customer_secondary_phones.yaml	retry	legado: retry cobre instabilidade conhecida do overlay do Flutter Web; remover quando o Front estabilizar	WORKS-61	2027-03-31
+retry-block	f24_new_order_from_customer_detail.yaml	retry	legado: retry cobre instabilidade conhecida do overlay do Flutter Web; remover quando o Front estabilizar	WORKS-61	2027-03-31
+retry-block	f24_new_order_from_customer_detail.yaml	retry	legado: retry cobre instabilidade conhecida do overlay do Flutter Web; remover quando o Front estabilizar	WORKS-61	2027-03-31
+retry-block	f26_referencia_prazo_ciclo_medio.yaml	retry	legado: retry cobre instabilidade conhecida do overlay do Flutter Web; remover quando o Front estabilizar	WORKS-61	2027-03-31
+retry-block	f26_templates_bloqueados.yaml	retry	legado: retry cobre instabilidade conhecida do overlay do Flutter Web; remover quando o Front estabilizar	WORKS-61	2027-03-31
+retry-block	f26_templates_notificacoes.yaml	retry	legado: retry cobre instabilidade conhecida do overlay do Flutter Web; remover quando o Front estabilizar	WORKS-61	2027-03-31
+retry-block	onda2_customer_notes.yaml	retry	legado: retry cobre instabilidade conhecida do overlay do Flutter Web; remover quando o Front estabilizar	WORKS-61	2027-03-31
+tap-on-no-id	f24_clone_device.yaml	tapOn:.*11988880003.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_device_disposed.yaml	tapOn:.*11988880004.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_device_has_open_order.yaml	tapOn:.*11988880003.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_duplicate_physical_device.yaml	tapOn:.*Criar nova cor.*Azul.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_new_order_accessories.yaml	tapOn:.*11988880003.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_new_order_accessories.yaml	tapOn:.*11988880005.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_new_order_accessories.yaml	tapOn:Criar novo acessório: "Capa E2E Azul"	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_new_order_accessories.yaml	tapOn:Criar novo modelo: "Galaxy Tab A9"	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_new_order_atomic.yaml	tapOn:.*11988880005.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_new_order_atomic.yaml	tapOn:Criar novo modelo: "Ideapad 3"	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_new_order_revision_in_warranty.yaml	tapOn:.*11988880001.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_new_order_search_by_ap.yaml	tapOn:.*11988880001.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_new_order_search_by_os.yaml	tapOn:.*11988880003.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_new_order_select_only.yaml	tapOn:.*11988880005.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_orders_filters.yaml	tapOn:${R50_RANGE_END_LABEL}	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_orders_filters.yaml	tapOn:${R50_RANGE_START_LABEL}	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	f24_revision_expired_confirm.yaml	tapOn:.*11988880002.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	faults/f24_new_order_atomic_502.yaml	tapOn:.*11988880005.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	faults/f24_new_order_atomic_502.yaml	tapOn:Criar novo modelo: "Ideapad 502"	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	onda2_customer_notes.yaml	tapOn:.*11977770010.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	onda2_customer_notes.yaml	tapOn:Criar novo modelo: "Galaxy Note D14"	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+tap-on-no-id	onda2_new_service_order.yaml	tapOn:.*11999991111.*	legado: alvo é texto dinâmico (telefone/opção de overlay/célula nativa) sem id utilizável; revisar quando o Front expor id	WORKS-61	2027-03-31
+wait-animation	f24_dates_open_order.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
+wait-animation	f24_departure_fix_closed.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
+wait-animation	f24_new_order_from_customer_detail.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
+wait-animation	f24_new_order_search_not_found.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
+wait-animation	f24_new_order_search_not_found.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
+wait-animation	f26_referencia_prazo_ciclo_medio.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
+wait-animation	f26_templates_bloqueados.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31
+wait-animation	f26_templates_notificacoes.yaml	waitForAnimationToEnd	legado: espera fixa por animação; trocar por extendedWaitUntil na condição real da UI	WORKS-61	2027-03-31

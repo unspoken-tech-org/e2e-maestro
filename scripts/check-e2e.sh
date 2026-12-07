@@ -4,6 +4,328 @@ set -euo pipefail
 # Static guardrails for e2e-maestro scripts, scenarios, and flows.
 E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 fail=0
+FLOWS_DIR="$E2E_ROOT/flows"
+ALLOWLIST="$E2E_ROOT/scripts/lint-allowlist.tsv"
+LINT_ONLY=0
+
+usage() {
+  cat <<'USAGE'
+Uso: check-e2e.sh [--lint-only] [--flows-dir DIR] [--allowlist FILE]
+
+  --lint-only        roda apenas o lint de flows (checks 4d) — usado por test-check-e2e.sh
+  --flows-dir DIR    diretório de flows a lintar (padrão: <repo>/flows)
+  --allowlist FILE   allowlist legada do lint (padrão: <repo>/scripts/lint-allowlist.tsv)
+USAGE
+}
+
+while (( $# )); do
+  case "$1" in
+    --lint-only) LINT_ONLY=1; shift ;;
+    --flows-dir) FLOWS_DIR="${2:?--flows-dir exige um diretório}"; shift 2 ;;
+    --allowlist) ALLOWLIST="${2:?--allowlist exige um arquivo}"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "check-e2e.sh: argumento desconhecido: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+# Lint determinístico contra flows Maestro lentos/não otimizados (checks 4d). Roda também
+# isolado (--lint-only) sobre diretórios sintéticos em scripts/test-check-e2e.sh.
+run_flow_lint() {
+  python3 - "$FLOWS_DIR" "$ALLOWLIST" <<'PY'
+import collections, datetime, glob, os, re, sys
+
+flows_dir, allowlist_path = sys.argv[1], sys.argv[2]
+
+# Teto de comandos por flow (1 flow = 1 jornada). Allowlist legada cobre os flows da Etapa 5.
+MAX_CMDS = 50
+# Teto de timeout de extendedWaitUntil: o flow deve reagir à condição real da UI, não esperar
+# pelo pior caso. Só boot/fault/auth podem esperar até 30 s (cold start do Flutter Web).
+DEFAULT_CAP_MS = 15000
+CAP_MS = 30000
+CAP_EXCEPTIONS = {
+    "subflows/boot_home.yaml",
+    "faults/sad_proxy_502_boot.yaml",
+    "auth/sad_auth_setup.yaml",
+}
+# Widgets nativos do Material (date picker): não expõem Semantics id; o rótulo é estável.
+NATIVE_TAP_LABELS = {
+    "OK",
+    "Cancelar",
+    "Próximo mês",
+    "Mudar para modo de entrada",
+    "Salvar data",
+    "${PICK_VALID_LABEL}",
+}
+RETRY_EXCEPTIONS = {"subflows/open_customer_detail.yaml", "subflows/nav_customer_detail.yaml"}
+RELOAD_PREFIX = "# PERSISTENCE_RELOAD:"
+BUSINESS_RULE_PREFIX = "# BUSINESS_RULE:"
+FAIL_RULES = {"wait-animation", "extended-timeout", "reload-multi", "tap-on-no-id",
+              "flow-size", "retry-block", "blind-scroll"}
+WARN_RULES = {"assert-not-visible", "assert-visible-cascade"}
+
+CMD = re.compile(r"^(\s*)-\s")
+
+
+def norm_selector(text):
+    """Normaliza o seletor textual: sem aspas externas e sem espaços nas pontas."""
+    s = text.strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'":
+        s = s[1:-1]
+    return s.strip()
+
+
+flows = sorted(glob.glob(os.path.join(flows_dir, "**", "*.yaml"), recursive=True))
+flows = [f for f in flows if os.path.basename(f) != "config.yaml"]
+if not flows:
+    print("FAIL: lint de flows: nenhum flow YAML encontrado em " + flows_dir)
+    sys.exit(1)
+
+violations = []
+warns = collections.defaultdict(list)
+boot_cache = {}
+
+
+def count_boots(path, seen=()):
+    """Recargas do app que o flow realmente executa: launchApp + subflows incluídos.
+
+    Resolve `runFlow`/`file:` transitivamente porque `nav_*.yaml` navega sem relançar e
+    `open_*.yaml`/`boot_home.yaml` relançam — contar a inclusão crua daria falso positivo
+    no par canônico `boot_home` + `open_customers`.
+    """
+    key = os.path.normpath(path)
+    if key in boot_cache:
+        return boot_cache[key]
+    if not os.path.isfile(key) or key in seen:
+        return 0
+    seen = seen + (key,)
+    total = 0
+    for line in open(key, encoding="utf-8").read().splitlines():
+        if re.match(r"^\s*-\s*launchApp\b", line):
+            total += 1
+            continue
+        m = re.match(r"^\s*-\s*runFlow\s*:\s*(\S+)\s*$", line) or re.search(r"file:\s*([^\s#]+)", line)
+        if m:
+            inc = os.path.normpath(os.path.join(os.path.dirname(key), norm_selector(m.group(1))))
+            total += count_boots(inc, seen)
+    boot_cache[key] = total
+    return total
+
+
+def add(rule, flow, match, line, detail):
+    violations.append({"rule": rule, "flow": flow, "match": match, "line": line, "detail": detail})
+
+
+for path in flows:
+    flow = os.path.relpath(path, flows_dir).replace("\\", "/")
+    lines = open(path, encoding="utf-8").read().splitlines()
+
+    # Comandos de topo: `- cmd` no menor recuo do arquivo. Blocos aninhados (retry/commands)
+    # não contam para o orçamento nem para as regras por comando.
+    indents = [len(m.group(1)) for m in (CMD.match(l) for l in lines) if m]
+    base_indent = min(indents) if indents else 0
+    top = [(i, l) for i, l in enumerate(lines) if CMD.match(l) and len(CMD.match(l).group(1)) == base_indent]
+
+    def block_end(i):
+        j = i + 1
+        while j < len(lines) and not CMD.match(lines[j]):
+            j += 1
+        return j
+
+    # Regra 2: waitForAnimationToEnd esconde a condição real da UI (espera fixa ~3 s).
+    for i, l in top:
+        if re.match(r"^\s*-\s*waitForAnimationToEnd\b", l):
+            add("wait-animation", flow, "waitForAnimationToEnd", i + 1,
+                "waitForAnimationToEnd (use extendedWaitUntil na condição real da UI)")
+
+    # Regra 3: teto de timeout do extendedWaitUntil.
+    cap = CAP_MS if flow in CAP_EXCEPTIONS else DEFAULT_CAP_MS
+    for i, l in top:
+        if not re.match(r"^\s*-\s*extendedWaitUntil\b", l):
+            continue
+        for j in range(i + 1, block_end(i)):
+            m = re.search(r"timeout:\s*(\d+)", lines[j])
+            if m and int(m.group(1)) > cap:
+                ms = int(m.group(1))
+                add("extended-timeout", flow, "timeout:%d" % ms, j + 1,
+                    "extendedWaitUntil timeout: %d > teto %d ms" % (ms, cap))
+
+    # Regra 4: >=2 recargas do app no mesmo flow, salvo '# PERSISTENCE_RELOAD: <motivo>'.
+    boots = 0
+    for i, l in top:
+        gained, target = 0, None
+        if re.match(r"^\s*-\s*launchApp\b", l):
+            gained, target = 1, "launchApp"
+        elif re.match(r"^\s*-\s*runFlow\b", l):
+            candidates = []
+            inline = re.match(r"^\s*-\s*runFlow\s*:\s*(\S.*)$", l)
+            if inline:
+                candidates.append(norm_selector(inline.group(1)))
+            for j in range(i + 1, block_end(i)):
+                m = re.search(r"file:\s*([^\s#]+)", lines[j])
+                if m:
+                    candidates.append(m.group(1))
+                    break
+            for cand in candidates:
+                resolved = os.path.normpath(os.path.join(os.path.dirname(path), cand))
+                gained = count_boots(resolved)
+                if gained:
+                    target = os.path.relpath(resolved, flows_dir).replace("\\", "/")
+                    break
+        if not gained:
+            continue
+        boots += gained
+        if boots < 2:
+            continue
+        if i > 0 and lines[i - 1].strip().startswith(RELOAD_PREFIX):
+            continue
+        add("reload-multi", flow, "reload:" + target, i + 1,
+            "%d recargas do app no mesmo flow (subflow incluso): adicione '%s <motivo>' na linha anterior"
+            % (boots, RELOAD_PREFIX))
+
+    # Regra 5: tapOn sem id (texto frágil), salvo rótulo estável de widget nativo do Material.
+    for i, l in top:
+        inline = re.match(r"^\s*-\s*tapOn\s*:\s*(\S.*)$", l)
+        if inline:
+            sel = norm_selector(inline.group(1))
+        elif re.match(r"^\s*-\s*tapOn\s*:\s*$", l):
+            body = lines[i + 1:block_end(i)]
+            if any(re.match(r"^\s*id:", b) for b in body):
+                continue
+            sel, depth = None, None
+            for b in body:
+                mm = re.match(r"^(\s*)(\w+):\s*(.*)$", b)
+                if not mm:
+                    continue
+                if depth is None:
+                    depth = len(mm.group(1))
+                if len(mm.group(1)) == depth and mm.group(2) == "text":
+                    sel = norm_selector(mm.group(3))
+                    break
+            if sel is None:
+                sel = "<sem id/text>"
+        else:
+            continue
+        if sel in NATIVE_TAP_LABELS:
+            continue
+        add("tap-on-no-id", flow, "tapOn:" + sel, i + 1, 'tapOn sem id: "%s"' % sel)
+
+    # Regra 6 (WARN): >2 assertNotVisible no mesmo flow, salvo '# BUSINESS_RULE: <motivo>'.
+    n_not_visible = sum(1 for i, l in top if re.match(r"^\s*-\s*assertNotVisible\b", l))
+    if n_not_visible > 2 and not any(l.strip().startswith(BUSINESS_RULE_PREFIX) for l in lines):
+        warns["assert-not-visible"].append("%s(%d)" % (flow, n_not_visible))
+
+    # Regra 7: orçamento de comandos.
+    if len(top) > MAX_CMDS:
+        add("flow-size", flow, "size", 1,
+            "%d comandos > teto %d (1 flow = 1 jornada)" % (len(top), MAX_CMDS))
+
+    # Regra 8: blocos retry: novos (mascaram a condição em vez de corrigi-la).
+    if flow not in RETRY_EXCEPTIONS:
+        for i, l in top:
+            if re.match(r"^\s*-\s*retry\b", l):
+                add("retry-block", flow, "retry", i + 1,
+                    "retry: esconde instabilidade: corrija a espera/extendedWaitUntil")
+
+    # Regra 9 (WARN): cascata de 4+ assertVisible sem ação intermediária.
+    run = 0
+    for i, l in top:
+        run = run + 1 if re.match(r"^\s*-\s*assertVisible\b", l) else 0
+        if run == 4:
+            warns["assert-visible-cascade"].append(flow)
+            break
+
+    # Regra 10: scroll/swipe cego (use scrollUntilVisible com a condição alvo).
+    for i, l in top:
+        m = re.match(r"^\s*-\s*(scroll|swipe)\s*:", l)
+        if m:
+            add("blind-scroll", flow, m.group(1), i + 1,
+                "%s cego: use scrollUntilVisible com a condição alvo" % m.group(1))
+
+# ---- allowlist legada ----
+header = ["rule", "flow", "match", "motivo", "WORKS-id", "expira"]
+allow_errors = 0
+if not os.path.exists(allowlist_path):
+    print("FAIL: allowlist ausente: " + allowlist_path)
+    sys.exit(1)
+raw = open(allowlist_path, encoding="utf-8").read().splitlines()
+if not raw or raw[0].split("\t") != header:
+    print("FAIL: " + os.path.basename(allowlist_path) + ": cabeçalho deve ser " + "\\t".join(header))
+    sys.exit(1)
+
+flow_set = {os.path.relpath(p, flows_dir).replace("\\", "/") for p in flows}
+today = datetime.date.today()
+allowed = collections.Counter()
+
+for n, line in enumerate(raw[1:], start=2):
+    if not line.strip() or line.startswith("#"):
+        continue
+    cols = line.split("\t")
+    if len(cols) != 6:
+        print("FAIL: allowlist:%d: esperadas 6 colunas separadas por TAB, achei %d" % (n, len(cols)))
+        allow_errors += 1
+        continue
+    rule, flow, match, motivo, works, expira = (c.strip() for c in cols)
+    problems = []
+    if rule in WARN_RULES:
+        problems.append("'%s' é WARN e não entra na allowlist" % rule)
+    elif rule not in FAIL_RULES:
+        problems.append("regra desconhecida '%s'" % rule)
+    if flow not in flow_set:
+        problems.append("flow inexistente '%s'" % flow)
+    if not motivo:
+        problems.append("motivo vazio")
+    if not re.fullmatch(r"WORKS-\d+", works):
+        problems.append("WORKS-id ausente/inválido '%s'" % works)
+    try:
+        exp = datetime.date.fromisoformat(expira)
+    except ValueError:
+        problems.append("expira inválida '%s' (YYYY-MM-DD)" % expira)
+    if problems:
+        print("FAIL: allowlist:%d: %s" % (n, "; ".join(problems)))
+        allow_errors += 1
+        continue
+    if exp < today:
+        print("FAIL: allowlist:%d: entrada vencida em %s ('%s'): reduza o flow ou renove com motivo"
+              % (n, expira, flow))
+        allow_errors += 1
+        continue
+    allowed[(rule, flow, match)] += 1
+
+# Cada linha tolera exatamente UMA violação idêntica: um caso novo na mesma regra/flow falha.
+fails = allow_errors
+tolerated = 0
+for v in violations:
+    key = (v["rule"], v["flow"], v["match"])
+    if allowed[key] > 0:
+        allowed[key] -= 1
+        tolerated += 1
+        continue
+    fails += 1
+    print("FAIL: %s: flows/%s:%d %s" % (v["rule"], v["flow"], v["line"], v["detail"]))
+
+for (rule, flow, match), n in sorted(allowed.items()):
+    if n > 0:
+        fails += n
+        print("FAIL: allowlist: entrada obsoleta (%s, %s, %s): a violação sumiu, remova a linha"
+              % (rule, flow, match))
+
+for rule, items in sorted(warns.items()):
+    pretty = [i if i.startswith("flows/") else "flows/" + i for i in items]
+    print("WARN: %s: %d flow(s) legado(s): %s" % (rule, len(pretty), ", ".join(pretty)))
+
+if fails:
+    print("lint de flows: %d falha(s) em %d flow(s)" % (fails, len(flows)))
+    sys.exit(1)
+
+print("OK: lint de flows: %d flow(s), %d violação(ões) tolerada(s) pela allowlist legada, 0 pendente(s)"
+      % (len(flows), tolerated))
+PY
+}
+
+if (( LINT_ONLY != 0 )); then
+  run_flow_lint
+  exit 0
+fi
 
 echo "1) Checking shell syntax (bash -n)..."
 while IFS= read -r -d '' sh_file; do
@@ -13,12 +335,13 @@ while IFS= read -r -d '' sh_file; do
   fi
 done < <(find "$E2E_ROOT/scripts" -maxdepth 3 -name "*.sh" -print0)
 
-echo "2) Checking scenario scripts do not hardcode API port 8085..."
-if [[ -d "$E2E_ROOT/scripts/scenarios" ]]; then
-  if grep -rnE '127\.0\.0\.1:8085|localhost:8085' "$E2E_ROOT/scripts/scenarios/"; then
-    echo "FAIL: scenario scripts must use \${E2E_API_PORT}, not hardcoded 8085"
-    fail=1
-  fi
+echo "2) Checking scenario scripts (db/scenarios) do not hardcode API port 8085..."
+if [[ ! -d "$E2E_ROOT/db/scenarios" ]]; then
+  echo "FAIL: diretório de cenários ausente: $E2E_ROOT/db/scenarios (atualize o caminho do check)"
+  fail=1
+elif grep -rnE '127\.0\.0\.1:8085|localhost:8085' "$E2E_ROOT/db/scenarios/"; then
+  echo "FAIL: scenario scripts must use \${E2E_API_PORT}, not hardcoded 8085"
+  fail=1
 fi
 
 echo "3) Checking .env, .runs/, and .evidence/ are not tracked in git..."
@@ -133,6 +456,14 @@ CLASSIFY_OUT="$(mktemp)"
 trap 'rm -f "$CLASSIFY_OUT"' EXIT
 bash "$E2E_ROOT/scripts/test-classify.sh" >"$CLASSIFY_OUT" 2>&1 || { cat "$CLASSIFY_OUT"; fail=1; }
 tail -1 "$CLASSIFY_OUT"; rm -f "$CLASSIFY_OUT"
+
+echo "4d) Checking flow lint rules (animação, timeout, recarga, tapOn, tamanho, retry, scroll)..."
+run_flow_lint || fail=1
+
+echo "4e) Testing the flow lint (test-check-e2e.sh: casos bons e ruins por regra)..."
+LINT_TEST_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/test-check-e2e.sh" >"$LINT_TEST_OUT" 2>&1 || { cat "$LINT_TEST_OUT"; fail=1; }
+tail -1 "$LINT_TEST_OUT"; rm -f "$LINT_TEST_OUT"
 
 if (( fail != 0 )); then
   echo "check-e2e.sh FAILED"
