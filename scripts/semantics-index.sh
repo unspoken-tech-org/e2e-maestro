@@ -96,7 +96,8 @@ INTERP = re.compile(r"\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*")
 # Interpolação no início da string seguida de ponto: composição de widget
 # (`'$semanticsPrefix.notifyCustomer'`, `'${widget.semanticsIdentifier}.clear'`).
 COMPOSITION = re.compile(r"^\$\{?\s*(?:widget\.|this\.)?([A-Za-z_][A-Za-z0-9_]*)\s*\}?\.")
-# Nomes de família: o widget compõe `<prefixo>.<elemento>` para qualquer base da família.
+# Nomes de família no lado da composição (`$identifier.`, `$semanticsIdentifier.`).
+# No lado da base, só `PREFIX` e `BASE_ARGS` entram em expansão (`identifier:` é terminal).
 FAMILIES = {
     PREFIX: {"prefix", "semanticsprefix"},
     IDENTIFIER: {"identifier", "semanticsidentifier", "semanticsid"},
@@ -280,6 +281,63 @@ def unregex(pattern):
     return "".join(out)
 
 
+def enclosing_widget_class(masked, pos):
+    """Nome da classe/widget Dart onde `pos` está declarado (`_FooState<T>` -> `Foo`)."""
+    best = None
+    for m in re.finditer(
+        r"\bclass\s+([A-Za-z_][A-Za-z0-9_]*)(?:\s*<[^>]*>)?\s*"
+        r"(?:extends\s+State\s*<\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*<[^>]*>)?\s*>)?",
+        masked[:pos],
+    ):
+        cls = m.group(2) or m.group(1)
+        best = cls.lstrip("_")
+    return best
+
+
+def enclosing_call_widget(masked, arg_pos):
+    """Nome do construtor/widget cuja lista de argumentos contém `arg_pos`."""
+    depth = 0
+    i = arg_pos - 1
+    while i >= 0:
+        c = masked[i]
+        if c in ")]}":
+            depth += 1
+        elif c in "([{":
+            if depth == 0:
+                if c != "(":
+                    return None
+                j = i - 1
+                while j >= 0 and masked[j] in " \t\r\n":
+                    j -= 1
+                # Pula argumentos genéricos `<Foo, Bar>` antes de `(`.
+                if j >= 0 and masked[j] == ">":
+                    gdepth = 1
+                    j -= 1
+                    while j >= 0 and gdepth > 0:
+                        if masked[j] == ">":
+                            gdepth += 1
+                        elif masked[j] == "<":
+                            gdepth -= 1
+                        j -= 1
+                    while j >= 0 and masked[j] in " \t\r\n":
+                        j -= 1
+                end = j + 1
+                while j >= 0 and (masked[j].isalnum() or masked[j] in "_."):
+                    j -= 1
+                callee = masked[j + 1:end]
+                if not callee:
+                    return None
+                # `Foo.named` -> `Foo`; `pkg.Foo` -> `Foo`
+                parts = callee.split(".")
+                for part in parts:
+                    if part and part[0].isupper():
+                        return part
+                return parts[0].lstrip("_")
+            depth -= 1
+        i -= 1
+    return None
+
+
 def collect_index():
     """Templates declarados no Dart + templates relativos de composição dos widgets."""
     dart_files = sorted(
@@ -296,9 +354,9 @@ def collect_index():
         sys.exit(2)
 
     entries = set()  # (template, arquivo relativo, linha)
-    bases = []       # (template, nome, papel, arquivo, linha)
-    comps = []       # (resto, nome, papel, arg, arquivo, linha)
-    helpers = {}     # nome do helper -> (parâmetro, template)
+    bases = []       # (template, nome, papel, caller_widget, arquivo, linha)
+    comps = []       # (resto, nome, papel, arg, comp_widget, callee_widget, arquivo, linha)
+    delegates = {}   # widget pai -> set(widget filho que recebe semanticsIdentifier/Prefix repassado)
 
     for path in dart_files:
         rel = os.path.relpath(path, front_dir)
@@ -307,6 +365,7 @@ def collect_index():
         literals = iter_dart_strings(src)
         masked = blank(src, [(s, e) for s, e, _l, _c in literals])
         starts = {s: (e, l, c) for s, e, l, c in literals}
+        helpers = {}  # nome do helper local ao arquivo -> (parâmetro, template)
 
         # -- helpers de composição: `String _x(String el) => '...$el...'` --------
         for m in re.finditer(
@@ -332,7 +391,7 @@ def collect_index():
                 return template.replace("${%s}" % param, lit).replace("$" + param, lit)
             return starts[at][2]
 
-        def add_value(at, arg_name, role, rel=rel, starts=starts):
+        def add_value(at, arg_name, role, caller_widget=None, rel=rel, starts=starts, masked=masked):
             """Registra um valor de posição semântica (id direto ou composição)."""
             template = resolve(at)
             line = starts[at][1]
@@ -346,13 +405,15 @@ def collect_index():
                             normalize_name(m.group(1)),
                             c_role,
                             normalize_name(arg_name),
+                            enclosing_widget_class(masked, at),
+                            caller_widget,
                             rel,
                             line,
                         )
                     )
                 return
             entries.add((template, rel, line))
-            bases.append((template, normalize_name(arg_name), role, rel, line))
+            bases.append((template, normalize_name(arg_name), role, caller_widget, rel, line))
 
         # -- argumentos `*Identifier:` / `*SemanticsId:` / `*Prefix:` ------------
         arg_spans = []
@@ -363,6 +424,7 @@ def collect_index():
             role = role_of(name)
             if role is None:
                 continue
+            caller_widget = enclosing_call_widget(masked, m.start())
             depth, k = 0, m.end()
             while k < len(masked):
                 c = masked[k]
@@ -376,9 +438,17 @@ def collect_index():
                     break
                 k += 1
             arg_spans.append((m.end(), k))
+            found_lit = False
             for lit_start in starts:
                 if m.end() <= lit_start < k:
-                    add_value(lit_start, name, role)
+                    add_value(lit_start, name, role, caller_widget)
+                    found_lit = True
+            # Repasse de `semanticsIdentifier`/`semanticsPrefix` do widget pai ao filho:
+            # ex.: `NotifyCustomerControls(semanticsPrefix: _prefix)`.
+            if not found_lit and caller_widget and (role == PREFIX or normalize_name(name) in BASE_ARGS):
+                owner = enclosing_widget_class(masked, m.start())
+                if owner and owner != caller_widget:
+                    delegates.setdefault(owner, set()).add(caller_widget)
 
         # `id:` de um modelo consumido em `identifier: spec.id` (abas, cards): o id
         # terminal nasce no dado, não no `Semantics`. Regra local ao arquivo.
@@ -412,33 +482,80 @@ def collect_index():
             at = skip_ws(masked, m.end())
             if at not in starts or any(a <= at < b for a, b in arg_spans):
                 continue
-            add_value(at, name, role)
+            add_value(at, name, role, enclosing_widget_class(masked, at))
 
-    return entries, bases, comps, len(dart_files)
+        # -- composições em `return '$identifier....'` dentro de widgets ---------
+        # Ex.: `String? _optionIdentifier(...) { return '$identifier.${...}'; }`
+        for m in re.finditer(r"\breturn\s+", masked):
+            at = skip_ws(masked, m.end())
+            if at not in starts or any(a <= at < b for a, b in arg_spans):
+                continue
+            template = starts[at][2]
+            cm = COMPOSITION.match(template)
+            if cm and role_of(cm.group(1)) is not None:
+                add_value(at, cm.group(1), role_of(cm.group(1)), enclosing_widget_class(masked, at))
+
+    return entries, bases, comps, delegates, len(dart_files)
 
 
-def expand_composition(bases, comps):
+def reachable_widgets(root, delegates):
+    """Conjunto de widgets alcançáveis a partir de `root` por repasse de argumento."""
+    if not root:
+        return set()
+    seen = {root}
+    stack = [root]
+    while stack:
+        cur = stack.pop()
+        for nxt in delegates.get(cur, ()):
+            if nxt not in seen:
+                seen.add(nxt)
+                stack.append(nxt)
+    return seen
+
+
+def widget_matches(caller_widget, comp_widget, comp_rest, delegates):
+    """Restringe composição ao widget (ou sub-widget delegado) que a declara."""
+    if comp_widget and caller_widget:
+        return comp_widget in reachable_widgets(caller_widget, delegates)
+    # Sufixos dinâmicos (`.$item`, `.${_semanticsKeyOf(item)}`) só expandem com match
+    # explícito do widget chamador quando declarados dentro de uma classe de widget.
+    if is_dynamic(comp_rest) and comp_widget:
+        return False
+    return True
+
+
+def expand_composition(bases, comps, delegates):
     """Ids que só existem em runtime: `<base><sufixo>` dos widgets do front."""
     expanded = set()
-    for tpl, bname, b_role, rel, line in bases:
-        for rest, cname, c_role, _arg, _crel, _cline in comps:
+    for tpl, bname, b_role, caller_widget, rel, line in bases:
+        if b_role != PREFIX and bname not in BASE_ARGS:
+            continue
+        for rest, cname, c_role, _arg, comp_widget, _c_callee, _crel, _cline in comps:
             if b_role != c_role or not compatible(c_role, cname, bname):
+                continue
+            if not widget_matches(caller_widget, comp_widget, rest, delegates):
                 continue
             expanded.add((tpl + rest, rel, line))
-    # Segundo nível: `semanticsIdentifier: '$_prefix.messageInput'` recebe um campo que
-    # ainda compõe (`.chip.<i>.<chave>`, `.clear`, `.create`).
+    # Segundo nível: `semanticsIdentifier: '$_prefix.messageInput'` dentro de um widget
+    # composto passa o id derivado para o widget filho (ex.: `CustomDropdown...`).
     derived = set()
-    for rest, cname, c_role, arg, _crel, _cline in comps:
+    for rest, cname, c_role, arg, comp_widget, c_callee, _crel, _cline in comps:
         if arg not in BASE_ARGS or is_dynamic(rest):
             continue
-        for tpl, bname, b_role, rel, line in bases:
+        for tpl, bname, b_role, caller_widget, rel, line in bases:
+            if b_role != PREFIX and bname not in BASE_ARGS:
+                continue
             if b_role != c_role or not compatible(c_role, cname, bname):
                 continue
-            derived.add((tpl + rest, rel, line))
-    expanded |= derived
-    for tpl, rel, line in derived:
-        for rest, cname, _c_role, _arg, _crel, _cline in comps:
+            if not widget_matches(caller_widget, comp_widget, rest, delegates):
+                continue
+            derived.add((tpl + rest, c_callee, rel, line))
+    expanded |= {(tpl, rel, line) for tpl, _callee, rel, line in derived}
+    for tpl, callee_widget, rel, line in derived:
+        for rest, cname, _c_role, _arg, comp_widget, _c2_callee, _crel, _cline in comps:
             if not compatible(IDENTIFIER, cname, "semanticsidentifier"):
+                continue
+            if not widget_matches(callee_widget, comp_widget, rest, delegates):
                 continue
             expanded.add((tpl + rest, rel, line))
     return expanded
@@ -496,7 +613,31 @@ def collect_flow_selectors():
     return selectors
 
 
-def flow_verdict(value, rows):
+def compile_rows(rows):
+    """Pré-compila os padrões do índice uma única vez antes de auditar os flows."""
+    compiled = []
+    for row in rows:
+        try:
+            index_rx = re.compile("^" + row["pattern"] + "$")
+        except re.error:
+            continue
+        compiled.append((index_rx, sample_of_template(row["id"])))
+    return compiled
+
+
+def flow_literal_pattern(value):
+    """Escapa trechos literais de `id:` preservando `${VAR}` do Maestro como `[^.]+`."""
+    out = []
+    pos = 0
+    for m in re.finditer(r"\$\{[^}]*\}", value):
+        out.append(re.escape(value[pos:m.start()]))
+        out.append("[^.]+")
+        pos = m.end()
+    out.append(re.escape(value[pos:]))
+    return "".join(out)
+
+
+def flow_verdict(value, compiled_rows):
     """'ok' | 'var-only' | 'text-like' | 'missing' para um seletor `id:` do flow."""
     head, n_vars = re.subn(r"\$\{[^}]*\}", "", value)
     if n_vars and not head.strip():
@@ -505,29 +646,28 @@ def flow_verdict(value, rows):
     if not regex_like and "." not in value:
         return "text-like"
 
-    if regex_like:
-        flow_rx = re.compile("^" + re.sub(r"\$\{[^}]*\}", "[^.]+", value) + "$")
-        samples = {unregex(value)}
-        samples |= {s.rstrip(".") for s in list(samples)}
-    else:
-        flow_rx = re.compile("^" + re.sub(r"\$\{[^}]*\}", "[^.]+", re.escape(value)) + "$")
-        samples = set()
+    try:
+        if regex_like:
+            flow_rx = re.compile("^" + re.sub(r"\$\{[^}]*\}", "[^.]+", value) + "$")
+            samples = {unregex(value)}
+            samples |= {s.rstrip(".") for s in list(samples)}
+        else:
+            flow_rx = re.compile("^" + flow_literal_pattern(value) + "$")
+            samples = set()
+    except re.error:
+        return "missing"
 
-    for row in rows:
-        try:
-            index_rx = re.compile("^" + row["pattern"] + "$")
-        except re.error:
-            continue
+    for index_rx, sample_id in compiled_rows:
         if not regex_like and index_rx.fullmatch(value):
             return "ok"
-        if flow_rx.fullmatch(sample_of_template(row["id"])):
+        if flow_rx.fullmatch(sample_id):
             return "ok"
         if samples and any(index_rx.fullmatch(s) for s in samples):
             return "ok"
     return "missing"
 
 
-entries, bases, comps, dart_files = collect_index()
+entries, bases, comps, delegates, dart_files = collect_index()
 index_rows = to_rows(entries)
 
 if check_flows:
@@ -536,11 +676,12 @@ if check_flows:
             "semantics-index.sh: diretório de flows ausente: %s\n" % flows_dir
         )
         sys.exit(2)
-    check_rows = index_rows + to_rows(expand_composition(bases, comps))
+    check_rows = index_rows + to_rows(expand_composition(bases, comps, delegates))
+    compiled_rows = compile_rows(check_rows)
     selectors = collect_flow_selectors()
     orphans, var_only, text_like, audited = [], 0, 0, 0
     for rel, number, value in selectors:
-        verdict = flow_verdict(value, check_rows)
+        verdict = flow_verdict(value, compiled_rows)
         if verdict == "var-only":
             var_only += 1
         elif verdict == "text-like":

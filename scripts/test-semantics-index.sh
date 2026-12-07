@@ -269,6 +269,103 @@ bash "$IDX" --front-dir "$TMP/c5" >"$TMP/c5.out" 2>&1
 check "Caso 5: front sem lib/ falha (exit 2)" "2" "$?"
 check_has "Caso 5: mensagem orienta --front-dir" "nenhum .dart em" "$TMP/c5.out"
 
+# --- Caso 6: composição escopada por widget (sem produto cartesiano global) --------
+front c6 widgets/my_dropdown.dart <<'DART'
+class MyDropdown<T> extends StatefulWidget {
+  final String? semanticsIdentifier;
+  const MyDropdown({this.semanticsIdentifier});
+}
+class _MyDropdownState<T> extends State<MyDropdown<T>> {
+  String? _optionIdentifier(T item) {
+    final identifier = widget.semanticsIdentifier;
+    if (identifier == null) return null;
+    return '$identifier.$item';
+  }
+}
+DART
+
+front c6 widgets/ws_primary_button.dart <<'DART'
+class WsPrimaryButton extends StatelessWidget {
+  final String? semanticsIdentifier;
+  const WsPrimaryButton({this.semanticsIdentifier});
+}
+DART
+
+front c6 pages/screen.dart <<'DART'
+class Screen extends StatelessWidget {
+  Widget build(context) => Column(children: [
+    const MyDropdown<String>(semanticsIdentifier: 'order.category'),
+    const WsPrimaryButton(semanticsIdentifier: 'customerDetail.edit'),
+    Semantics(identifier: 'bootstrapError.retry'),
+    Semantics(identifier: 'customersList.card.${customerId}'),
+  ]);
+}
+DART
+
+flow c6 f24_scoped_ok.yaml <<'YAML'
+appId: com.example.app
+---
+- tapOn:
+    id: "order.category.service"
+- tapOn:
+    id: "customerDetail.edit"
+- tapOn:
+    id: "bootstrapError.retry"
+- tapOn:
+    id: "customersList.card.${output.customerId}"
+YAML
+
+OUT6_OK="$TMP/c6_ok.out"
+bash "$IDX" --front-dir "$TMP/c6" --flows-dir "$TMP/c6/flows" --check-flows >"$OUT6_OK" 2>&1
+check "Caso 6a: dropdown + botão + terminal + \${output.var} passam" "0" "$?"
+
+flow c6 f24_scoped_fail.yaml <<'YAML'
+appId: com.example.app
+---
+- tapOn:
+    id: "customerDetail.edit.naoExiste"
+- tapOn:
+    id: "bootstrapError.retry.naoExiste"
+- tapOn:
+    id: "bad.[unclosed"
+YAML
+
+OUT6_FAIL="$TMP/c6_fail.out"
+bash "$IDX" --front-dir "$TMP/c6" --flows-dir "$TMP/c6/flows" --check-flows >"$OUT6_FAIL" 2>&1
+check "Caso 6b: botão/terminal com sufixo inexistente e regex quebrada falham" "1" "$?"
+check_has "Caso 6b: rejeita <botao>.naoExiste" "id 'customerDetail.edit.naoExiste'" "$OUT6_FAIL"
+check_has "Caso 6b: rejeita <terminal>.naoExiste" "id 'bootstrapError.retry.naoExiste'" "$OUT6_FAIL"
+check_has "Caso 6b: trata regex inválida como missing" "id 'bad.[unclosed'" "$OUT6_FAIL"
+if grep -q "Traceback" "$OUT6_FAIL"; then
+  echo "FAIL Caso 6b: regex inválida gerou Traceback"
+  fails=$((fails + 1))
+else
+  echo "ok   Caso 6b: regex inválida sem Traceback"
+fi
+
+# --- Caso 7: helper local não vaza entre arquivos Dart -----------------------------
+front c7 a_first.dart <<'DART'
+class A {
+  String _identifier(String el) => 'onlyA.$el';
+  void f() { Semantics(identifier: _identifier('ok')); }
+}
+DART
+front c7 b_second.dart <<'DART'
+class B {
+  void f() { Semantics(identifier: _identifier('leaked')); }
+}
+DART
+OUT7="$TMP/c7.out"
+bash "$IDX" --front-dir "$TMP/c7" >"$OUT7" 2>&1
+check "Caso 7: indexação exit 0" "0" "$?"
+check_has "Caso 7: resolve helper no próprio arquivo" "onlyA.ok" "$OUT7"
+if grep -qF "onlyA.leaked" "$OUT7"; then
+  echo "FAIL Caso 7: helper _identifier vazou de a_first.dart para b_second.dart"
+  fails=$((fails + 1))
+else
+  echo "ok   Caso 7: helper local isolado ao arquivo"
+fi
+
 if (( fails > 0 )); then
   echo "test-semantics-index.sh: $fails falha(s)"
   exit 1
