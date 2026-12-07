@@ -23,6 +23,8 @@ _E2E_OVERRIDE_VARS=(
   E2E_WAHA_MODE E2E_WAHA_CONTAINER E2E_WAHA_IMAGE E2E_WAHA_VOLUME
   E2E_WAHA_TIMEOUT_SEC E2E_WAHA_PHONE E2E_WAHA_PUSH_NAME E2E_WAHA_START_STATUS
   E2E_STORAGE_NAMESPACE
+  # Flutter Web (WORKS-68): modo (profile|dev) e diretório do cache de builds.
+  E2E_WEB_MODE E2E_WEB_CACHE_DIR
   # Isolamento de workers por sessão (WORKS-60): o chamador decide a sessão/modo.
   E2E_USE_PORTLESS E2E_SESSION_ID E2E_WORKER
   # WhatsApp da API: stack-up.sh exporta estes valores para a API e eles não
@@ -98,6 +100,10 @@ E2E_WAHA_TIMEOUT_SEC="${E2E_WAHA_TIMEOUT_SEC:-120}"
 # Namespace do storage local do Flutter Web (por worker: e2e_maestro_w2, ...).
 E2E_STORAGE_NAMESPACE="${E2E_STORAGE_NAMESPACE:-e2e_maestro}"
 E2E_VIEWPORT="${E2E_VIEWPORT:-1920x1400}"
+# Modo do Flutter Web (WORKS-68): `profile` (default) builda uma vez por SHA e serve
+# o bundle estático por worker; `dev` mantém o caminho legado (`flutter run -d
+# web-server`, um build por worker). A validação do valor fica no web-start.sh.
+E2E_WEB_MODE="${E2E_WEB_MODE:-profile}"
 
 e2e_psql() {
   PGPASSWORD="$E2E_DB_PASSWORD" psql \
