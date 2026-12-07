@@ -61,6 +61,11 @@ if ! e2e_port_reserve E2E_WEB_PORT web; then
   exit 1
 fi
 
+# Modo portless: garante o daemon do proxy no ar antes de resolver BASE_URL/WEB_URL.
+if [[ "$E2E_PORTLESS" == 1 ]]; then
+  e2e_portless_ensure_proxy || exit 1
+fi
+
 # Host de bind: no modo legado o default do Flutter (`localhost`); no portless a rota
 # aponta para 127.0.0.1:<porta>, então o servidor precisa escutar ali de fato.
 WEB_HOSTNAME="localhost"

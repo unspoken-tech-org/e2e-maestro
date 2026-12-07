@@ -19,6 +19,11 @@ if ! e2e_port_reserve E2E_PROXY_PORT proxy; then
   exit 1
 fi
 
+# Modo portless: garante o proxy daemon no ar antes de resolver e2e_web_url (CORS).
+if [[ "$E2E_PORTLESS" == 1 ]]; then
+  e2e_portless_ensure_proxy || exit 1
+fi
+
 echo "pass" > "$MODE_FILE"
 : > "$LOG_FILE"
 : > "$TRACE_FILE"

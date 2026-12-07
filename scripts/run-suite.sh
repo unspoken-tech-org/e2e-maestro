@@ -876,7 +876,7 @@ print_lpt_plan
 
 # Modo portless (WORKS-60): cada worker tem rota própria na sessão atual; o teardown
 # remove só essas rotas (workers-down.sh / *-stop.sh nunca derrubam o proxy).
-PORTLESS_INFO="$(bash -c 'source "$1" >/dev/null; [[ "$E2E_PORTLESS" == 1 ]] && printf "%s" "$E2E_SESSION"' _ "$E2E_ROOT/scripts/lib.sh")"
+PORTLESS_INFO="$(bash -c 'source "$1" >/dev/null; if [[ "$E2E_PORTLESS" == 1 ]]; then printf "%s" "$E2E_SESSION"; fi' _ "$E2E_ROOT/scripts/lib.sh")"
 if [[ -n "$PORTLESS_INFO" ]]; then
   echo "=== portless: sessão $PORTLESS_INFO (rotas https://w<k>-<serviço>.$PORTLESS_INFO.localhost) ==="
 fi

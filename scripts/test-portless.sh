@@ -348,6 +348,15 @@ check_true "CORS da API tem a rota HTTPS do web" grep -q 'https://w1-web.api-e2e
 check_true "rota da API registrada na porta efêmera" grep -qx "w1-api.api-e2e	$api_port" "$routes_file"
 api_case "$E2E_ROOT/scripts/api-stop.sh" >/dev/null 2>&1 || true
 check "api-stop remove só a rota da API" "0" "$(grep -c 'w1-api[.]api-e2e' "$routes_file" | head -1)"
+
+echo "9b) regressão: PORTLESS_INFO com E2E_USE_PORTLESS=0 não aborta sob set -e"
+rc=0
+out="$(E2E_USE_PORTLESS=0 bash -euo pipefail -c '
+  PORTLESS_INFO="$(bash -c '\''source "$1" >/dev/null; if [[ "$E2E_PORTLESS" == 1 ]]; then printf "%s" "$E2E_SESSION"; fi'\'' _ "$1")"
+  printf "ok:%s" "$PORTLESS_INFO"
+' _ "$E2E_ROOT/scripts/lib.sh" 2>&1)" || rc=$?
+check "PORTLESS_INFO com E2E_USE_PORTLESS=0 sai 0" "0" "$rc"
+check "PORTLESS_INFO vazio em modo legado" "ok:" "$out"
 check_true "rota do proxy sobrevive ao api-stop (waha-group religa a API)" \
   grep -qx "w1-proxy.api-e2e	$(sed -n 's/^E2E_PROXY_PORT=//p' "$TMP/api/runs/ports.env")" "$routes_file"
 api_case "$E2E_ROOT/scripts/proxy-stop.sh" >/dev/null 2>&1 || true

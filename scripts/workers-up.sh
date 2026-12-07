@@ -187,7 +187,7 @@ ensure_component() {
     echo "[workers] w$K: $label já saudável em :$port — reaproveitando."
     return 0
   fi
-  if port_open "$port"; then
+  if (( E2E_PORTLESS == 0 )) && port_open "$port"; then
     echo "[workers] ERRO w$K: porta $port ocupada mas $label não responde. Rode workers-down.sh $K." >&2
     return 1
   fi
@@ -195,7 +195,15 @@ ensure_component() {
   local stop_script="$SCRIPTS/${label}-stop.sh"
   bash "$stop_script" >/dev/null 2>&1 || true
   echo "[workers] w$K: subindo $label em :$port..."
-  bash "$@"
+  if (( E2E_PORTLESS == 1 )); then
+    # Não repassa E2E_*_PORT como pin do chamador: o componente lê ports.env e pode
+    # realocar uma porta efêmera sem ser revertido pelo componente seguinte.
+    env -u E2E_API_PORT -u E2E_PROXY_PORT -u E2E_WEB_PORT -u E2E_WAHA_PORT bash "$@"
+    unset E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_WAHA_PORT
+    worker_scope "$K"
+  else
+    bash "$@"
+  fi
 }
 
 # Confere as refs pedidas (API: $API_REF/$API_SHA; front: $FRONT_REF/$FRONT_SHA) do
@@ -288,6 +296,9 @@ check_flyway() {
 up_worker() {
   K="$1"
   (
+    if (( PORTLESS_MODE == 1 )); then
+      e2e_portless_ensure_proxy || exit 1
+    fi
     worker_scope "$K"
     mkdir -p "$E2E_RUNS_DIR"
     echo "[workers] === w$K: db=$E2E_DB_NAME api=:$E2E_API_PORT proxy=:$E2E_PROXY_PORT web=:$E2E_WEB_PORT runs=${E2E_RUNS_DIR#"$E2E_ROOT"/}${API_REF:+ ref=$API_REF}${FRONT_REF:+ front-ref=$FRONT_REF}$([[ "$E2E_PORTLESS" == 1 ]] && echo " sessao=$E2E_SESSION web=$(e2e_web_url)") ==="

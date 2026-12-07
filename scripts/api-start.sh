@@ -245,6 +245,12 @@ else
   rm -f "$RUNS_DIR/api.whatsapp"
 fi
 
+# Modo portless: garante o daemon do proxy de pé ANTES de resolver URLs/CORS
+# (com o proxy parado, `portless get` devolve fallback http://...:1355 em vez de https://).
+if [[ "$E2E_PORTLESS" == 1 ]]; then
+  e2e_portless_ensure_proxy || { cleanup_worktree; exit 1; }
+fi
+
 # Origens aceitas pela API: loopback do worker + URL pública do Flutter Web desta
 # sessão (HTTPS do portless) + `stack-up.sh --extra-origin`. Sem duplicatas.
 CORS_ORIGINS="$(e2e_cors_origins)"
