@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Triagem pós-falha em 1 chamada (~20-40 linhas): Maestro FAILED + HTTP >=400 + api.log por rid=.
+# Triagem pós-falha em 1 chamada (~20-40 linhas): Maestro FAILED + HTTP >=400 + api.log por rid=
+# + dicas determinísticas (seção 4) quando o Maestro aponta foco/texto ou seletor ausente.
 set -euo pipefail
 source "$(dirname "$0")/lib.sh"
 
@@ -56,6 +57,17 @@ if maestro_out.exists():
 else:
     run_dirs = []
 
+# Sinais usados pela seção 4 (dicas determinísticas). Só são preenchidos a partir do
+# que o Maestro registrou em commands.json — nada de heurística sobre rede/log.
+focus_hit = None    # (flow, seq, desc) — entrada de texto/foco
+selector_hit = None # (flow, seq, msg) — seletor/elemento não encontrado
+FOCUS_ERRORS = ("focus", "not focused", "no focus")
+SELECTOR_ERRORS = ("element not found", "unable to find", "not visible")
+
+
+def first_key(obj):
+    return next(iter(obj.keys()), "") if isinstance(obj, dict) else ""
+
 if not run_dirs:
     print("[maestro] nenhuma execução encontrada em .runs/maestro-out/")
 else:
@@ -85,6 +97,33 @@ else:
                 print(f"  seq={seq} {desc}")
                 if msg:
                     print(f"    erro: {trunc(msg, 300)}")
+
+            # Seção 4: sinais por comando falhado (o primeiro de cada tipo é o que a dica cita).
+            for idx, c in enumerate(cmds):
+                if not isinstance(c, dict) or c.get("metadata", {}).get("status") != "FAILED":
+                    continue
+                meta = c.get("metadata", {})
+                seq = meta.get("sequenceNumber", "?")
+                cmd_name = first_key(c.get("command", {}))
+                err = meta.get("error") or {}
+                msg = err.get("message") if isinstance(err, dict) else str(err)
+                text = f"{cmd_name} {msg or ''}".lower()
+                prev_name = first_key(cmds[idx - 1].get("command", {})) if idx > 0 and isinstance(cmds[idx - 1], dict) else ""
+
+                # Regra A: digitação/foco — o comando é inputText, o erro fala de foco, ou a
+                # falha vem imediatamente depois de um inputText no mesmo flow.
+                if focus_hit is None and (
+                    "inputtext" in cmd_name.lower()
+                    or "inputtext" in prev_name.lower()
+                    or any(k in text for k in FOCUS_ERRORS)
+                ):
+                    reason = "falha em/após inputText" if "inputtext" in f"{cmd_name}{prev_name}".lower() else "erro de foco"
+                    focus_hit = (flow_name, seq, f"{desc} ({reason})")
+
+                # Regra B: seletor/elemento não encontrado nas mensagens do Maestro.
+                if selector_hit is None and any(k in (msg or "").lower() for k in SELECTOR_ERRORS):
+                    selector_hit = (flow_name, seq, trunc(msg, 200))
+
             hier = flow_dir / "screen-hierarchy"
             if hier.exists() and any(hier.iterdir()):
                 print(f"  hierarchy: {hier}")
@@ -169,4 +208,32 @@ else:
     else:
         res = subprocess.run(["bash", api_log_sh, "--errors", "--last", "20"], capture_output=True, text=True)
         print(res.stdout.rstrip() or "[api-log] nenhum WARN/ERROR pós-boot.")
+
+# --- 4. Dicas determinísticas -----------------------------------------------------
+# Emitido só quando algum sinal de fato casou: sem match, nenhuma seção (sem ruído).
+TIPS = []
+if focus_hit:
+    flow, seq, detail = focus_hit
+    TIPS.append(
+        f"[foco/texto] {flow} seq={seq}: {detail}\n"
+        "  Rode o mesmo flow com o pointer move fixo para isolar se é regressão de foco do modo\n"
+        "  seletivo (default do fork):\n"
+        f"    MAESTRO_WEB_POINTER_MOVE_MODE=fixed bash e2e-maestro/scripts/run-flow.sh <flow de {flow}>\n"
+        "  Se passar em fixed, o problema está no patch seletivo (selective) do Maestro, não no app."
+    )
+if selector_hit:
+    flow, seq, msg = selector_hit
+    TIPS.append(
+        f"[seletor] {flow} seq={seq}: {msg}\n"
+        "  Confira o Semantics(identifier:) do widget e o id usado no flow:\n"
+        "    bash e2e-maestro/scripts/semantics-index.sh\n"
+        "    (equivalente manual: grep -rn 'semanticsIdentifier' no lib/ do flutter-workshop-front)\n"
+        "  Se o run gerou screen-hierarchy, a árvore do que estava na tela está em\n"
+        f"  {maestro_out}/<run>/{flow}/screen-hierarchy."
+    )
+
+if TIPS:
+    print("\n=== 4. DICAS DETERMINÍSTICAS ===")
+    for tip in TIPS:
+        print(tip)
 PY
