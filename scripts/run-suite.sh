@@ -31,7 +31,13 @@
 #     selecionados por peso decrescente e dá cada um ao worker de menor carga acumulada,
 #     seguido de um refinamento por movimentos/trocas entre pares (ver lpt_schedule);
 #   - G (faults do proxy) é agendado pelo LPT como qualquer grupo, no proxy daquele
-#     worker (nada em G fixa a porta :8086). Dentro do worker ele roda por último;
+#     worker (nada em G fixa a porta :8086). Dentro do worker ele roda por último —
+#     exceto o `ocom`, que é sempre o último da fila (WORKS-69);
+#   - `ocom` (Fake WAHA) é sempre o ÚLTIMO grupo do worker que o recebe e, com 2+ workers
+#     ativos, nunca cai no w1 (o único que a suíte não derruba). Num worker efêmero
+#     (k>=2 que esta execução subiu e derruba no EXIT) o teardown do `ocom` pula o reboot
+#     que devolveria a API ao noop (E2E_WAHA_SKIP_TEARDOWN_REBOOT=1: 1 boot a menos); em
+#     qualquer outro caso o reboot de restauração é obrigatório;
 #   - log por worker em .runs/suite-w<k>.log; resumo consolidado lê os grupos-*.tsv de
 #     cada worker e o total de falhas (exit) soma as falhas de todos.
 #
@@ -305,18 +311,35 @@ expand_groups() {
   fi
 }
 
+# WORKS-69: o `down` do grupo `ocom` só pode pular o reboot que devolve a API ao noop
+# quando NADA mais vai rodar naquele ambiente: o grupo é o ÚLTIMO da fila deste worker E
+# o worker é efêmero (k>=2 que esta execução subiu e derruba no EXIT, sem --keep-workers).
+# O orquestrador paralelo traduz isso em E2E_SUITE_WORKER_EPHEMERAL=1 para o filho; em
+# --jobs 1 avulso a variável não existe e o teardown é sempre o completo.
+ocom_skip_teardown_reboot() { # <grupo>
+  [[ "${E2E_SUITE_WORKER_EPHEMERAL:-0}" == "1" ]] || return 1
+  [[ "${SELECTED[${#SELECTED[@]}-1]:-}" == "$1" ]]
+}
+
 # Distribui os grupos entre <jobs> workers: LPT puro (ordena por peso decrescente e
 # entrega cada grupo ao worker de menor carga) + refinamento por movimentos e trocas
 # entre pares de workers, aceitando só o que reduz makespan (e, no empate, o spread).
 # Preenche LPT_JOBS, LPT_W[k] (grupos de cada worker) e LPT_LOAD[k] (carga estimada).
-# O grupo G fica por último na lista do worker dele (faults do proxy ao final).
+# Ordem dentro do worker: `ocom` por ÚLTIMO (só ele liga o Fake WAHA e, num worker
+# efêmero, o teardown não devolve a API ao noop — nada pode rodar depois dele), com `G`
+# (faults do proxy) imediatamente antes; o resto em ordem decrescente de peso. Com 2+
+# workers ativos o `ocom` também sai do w1 (o único que a suíte nunca derruba).
 lpt_schedule() {
   local jobs="$1"; shift
   local -a groups=("$@") load=()
   local -A gw=() asg=()
-  local g k best i h iter improved
+  local g k best i h iter improved ocom="" active_n=0
   local cur_mk cur_sp best_mk best_sp bi bk bg bh nm ns
   local -a sorted=()
+
+  # Nomes normalizados: a CLI aceita `ocom`/`OCOM` e `G`/`g`.
+  _lpt_is_ocom() { [[ "${1,,}" == ocom ]]; }
+  _lpt_is_g() { [[ "${1,,}" == g ]]; }
 
   for g in "${groups[@]}"; do gw[$g]=$(group_weight "$g"); done
   for ((k = 1; k <= jobs; k++)); do load[k]=0; done
@@ -413,7 +436,47 @@ lpt_schedule() {
     read -r cur_mk cur_sp < <(_lpt_span)
   done
 
-  # 3) Listas por worker, mais pesado primeiro e G por último (faults ao final).
+  # 2b) `ocom` em worker efêmero (WORKS-69). O w1 é o único worker que a suíte nunca
+  #     derruba (e pode estar no ar há dias): com 2+ workers ativos o `ocom` sai do w1,
+  #     via o movimento ou a troca que minimize makespan+spread. Com um único worker
+  #     ativo nada muda: não existe worker efêmero para derrubar e o `ocom` roda no fim
+  #     da fila do próprio w1 (teardown completo, com reboot de restauração).
+  for g in "${groups[@]}"; do _lpt_is_ocom "$g" && ocom="$g"; done
+  if [[ -n "$ocom" && "$jobs" -ge 2 ]]; then
+    for ((k = 1; k <= jobs; k++)); do
+      for g in "${groups[@]}"; do
+        (( ${asg[$g]} == k )) && { active_n=$((active_n + 1)); break; }
+      done
+    done
+    if (( active_n >= 2 && ${asg[$ocom]} == 1 )); then
+      best_mk=999999999; best_sp=999999999; bg=""
+      for ((k = 2; k <= jobs; k++)); do
+        asg[$ocom]=$k
+        read -r nm ns < <(_lpt_load_of)
+        (( nm * 1000 + ns < best_mk * 1000 + best_sp )) && { best_mk=$nm; best_sp=$ns; bg="m:$k"; }
+        for g in "${groups[@]}"; do
+          (( ${asg[$g]} == k )) || continue
+          [[ "$g" == "$ocom" ]] && continue
+          asg[$ocom]=$k; asg[$g]=1
+          read -r nm ns < <(_lpt_load_of)
+          if (( nm * 1000 + ns < best_mk * 1000 + best_sp )); then
+            best_mk=$nm; best_sp=$ns; bg="s:$k:$g"
+          fi
+          asg[$ocom]=1; asg[$g]=$k
+        done
+        asg[$ocom]=1
+      done
+      case "$bg" in
+        m:*) asg[$ocom]="${bg#m:}" ;;
+        s:*) h="${bg#s:}"; asg[$ocom]="${h%%:*}"; asg[${h#*:}]=1 ;;
+      esac
+      [[ -n "$bg" ]] && \
+        echo "[suite] ocom alocado no w${asg[$ocom]} (worker efêmero: o w1 não é derrubado pela suíte)." >&2
+    fi
+  fi
+
+  # 3) Listas por worker: mais pesado primeiro, `G` e `ocom` no fim (nesta ordem: nada
+  #    roda depois do `ocom`, que pode deixar a API com WAHA até o worker ser derrubado).
   LPT_JOBS=$jobs
   LPT_W=()
   LPT_LOAD=()
@@ -422,15 +485,20 @@ lpt_schedule() {
     LPT_LOAD[k]=0
     for g in "${sorted[@]}"; do
       (( ${asg[$g]} == k )) || continue
-      [[ "$g" == "G" || "$g" == "g" ]] && continue
+      _lpt_is_g "$g" && continue
+      _lpt_is_ocom "$g" && continue
       LPT_W[k]="${LPT_W[k]:-}${LPT_W[k]:+ }$g"
     done
-  done
-  for g in "${sorted[@]}"; do
-    (( ${asg[$g]} == 0 )) && continue
-    [[ "$g" == "G" || "$g" == "g" ]] || continue
-    k=${asg[$g]}
-    LPT_W[k]="${LPT_W[k]:-}${LPT_W[k]:+ }$g"
+    for g in "${sorted[@]}"; do
+      (( ${asg[$g]} == k )) || continue
+      _lpt_is_g "$g" || continue
+      LPT_W[k]="${LPT_W[k]:-}${LPT_W[k]:+ }$g"
+    done
+    for g in "${groups[@]}"; do
+      (( ${asg[$g]} == k )) || continue
+      _lpt_is_ocom "$g" || continue
+      LPT_W[k]="${LPT_W[k]:-}${LPT_W[k]:+ }$g"
+    done
   done
   for g in "${groups[@]}"; do
     k=${asg[$g]}
@@ -752,16 +820,26 @@ run_group() {
       # waha-group.sh down desfaz o que o up mexeu e os demais grupos seguem com noop.
       # Interrupção no meio (Ctrl-C, SIGTERM do orquestrador): o trap EXIT chama
       # waha_group_cleanup enquanto WAHA_GROUP_ACTIVE=1.
-      local o_rc=0
+      # WORKS-69: se o `ocom` é o ÚLTIMO grupo desta fila E o worker é efêmero (k>=2 que
+      # esta execução subiu e derruba no fim), o down pula o reboot que devolve a API ao
+      # noop — 1 boot economizado, a API cai com o worker. Em qualquer outro caso (w1,
+      # --keep-workers, componente já no ar, ou algum grupo depois do ocom) o reboot
+      # completo é obrigatório: há quem rode depois e precise da API em noop.
+      local o_rc=0 ocom_skip=0
+      if ocom_skip_teardown_reboot "$g"; then
+        ocom_skip=1
+        echo "[suite] ocom é o último grupo do w${E2E_SUITE_WORKER:-?} (worker efêmero): o teardown NÃO religa a API sem WAHA (E2E_WAHA_SKIP_TEARDOWN_REBOOT=1; 1 boot economizado)."
+      fi
+      WAHA_SKIP_REBOOT=$ocom_skip
       WAHA_GROUP_ACTIVE=1
       if ! bash "$E2E_ROOT/scripts/waha-group.sh" up; then
-        bash "$E2E_ROOT/scripts/waha-group.sh" down || true
+        E2E_WAHA_SKIP_TEARDOWN_REBOOT="$ocom_skip" bash "$E2E_ROOT/scripts/waha-group.sh" down || true
         WAHA_GROUP_ACTIVE=0
         printf 'WAHA_SETUP_FAIL\tVERMELHO\t-\n' >"$SUITE_RUNS_DIR/grupos-ocom.tsv"
         return 92
       fi
       bash "$E2E_ROOT/scripts/run-flows.sh" ocom works17_operacao_comercial.sh "${OCOM_FLOWS[@]}" || o_rc=$?
-      if ! bash "$E2E_ROOT/scripts/waha-group.sh" down; then
+      if ! E2E_WAHA_SKIP_TEARDOWN_REBOOT="$ocom_skip" bash "$E2E_ROOT/scripts/waha-group.sh" down; then
         # API possivelmente ainda com WAHA (ou fora do ar): os grupos seguintes dariam
         # NOVA falso. Marca o ocom vermelho e o run_sequential para por aqui.
         echo "[suite] ERRO: waha-group.sh down falhou; confira a API :${E2E_API_PORT:-?} e o Fake WAHA (rode down de novo). Grupos restantes deste worker pulados." >&2
@@ -824,13 +902,16 @@ run_sequential() {
 
 # Desfaz o waha-group.sh up de um ocom interrompido no meio (este processo, --jobs 1).
 WAHA_GROUP_ACTIVE=0
+WAHA_SKIP_REBOOT=0
 WAHA_TEARDOWN_FAILED=0
 # shellcheck disable=SC2329 # chamada pelo trap EXIT
 waha_group_cleanup() {
   (( WAHA_GROUP_ACTIVE == 1 )) || return 0
   WAHA_GROUP_ACTIVE=0
   echo "[suite] ocom interrompido; desfazendo waha-group.sh up..." >&2
-  bash "$E2E_ROOT/scripts/waha-group.sh" down || echo "[suite] AVISO: waha-group.sh down falhou; rode-o de novo neste ambiente." >&2
+  # Mesma decisão do down normal: no worker efêmero com o `ocom` por último não há para
+  # quem restaurar a API (o worker está sendo derrubado).
+  E2E_WAHA_SKIP_TEARDOWN_REBOOT="$WAHA_SKIP_REBOOT" bash "$E2E_ROOT/scripts/waha-group.sh" down || echo "[suite] AVISO: waha-group.sh down falhou; rode-o de novo neste ambiente." >&2
 }
 
 if [[ "$JOBS" -eq 1 ]]; then
@@ -897,6 +978,18 @@ if (( NEED >= 2 )); then
 fi
 WORKERS_UP_RAN=0
 
+# Worker efêmero (WORKS-69): a API dele vai ser derrubada por este comando no EXIT.
+# Verdadeiro só para k>=2 quando a API não estava no ar antes do workers-up.sh (aí o
+# cleanup a para: worker inteiro fora -> workers-down.sh; parcial -> api-stop.sh) e sem
+# --keep-workers. O w1 nunca é derrubado pela suíte. É a única condição em que o último
+# grupo `ocom` daquele worker pode pular o reboot de restauração da API.
+worker_ephemeral() { # <k>
+  local k="$1"
+  (( k >= 2 )) || return 1
+  [[ "$KEEP_WORKERS" != "1" ]] || return 1
+  [[ " ${UP_BEFORE[$k]:-} " != *" api "* ]]
+}
+
 # Para no worker k só os componentes que não estavam no ar antes (web -> proxy -> api).
 stop_started_components() {
   local k="$1" comp
@@ -914,7 +1007,7 @@ stop_started_components() {
 PIDS=()
 declare -A RUNS_OF=()
 cleanup() {
-  local pid k
+  local pid k wskip
   for pid in "${PIDS[@]}"; do
     # Cada worker roda em sessão própria (setsid): mata o grupo inteiro (maestro/JVM).
     kill -TERM -- "-$pid" 2>/dev/null || true
@@ -926,7 +1019,12 @@ cleanup() {
   for k in "${!RUNS_OF[@]}"; do
     [[ -s "${RUNS_OF[$k]}/waha-group.state" ]] || continue
     echo "[suite] w$k: desfazendo waha-group.sh up pendente..." >&2
-    ( eval "$(bash "$E2E_ROOT/scripts/workers-up.sh" --env "$k")"; bash "$E2E_ROOT/scripts/waha-group.sh" down ) || true
+    # Num worker efêmero a API cai logo abaixo: pular o reboot de restauração (o que o
+    # próprio worker faria) evita um boot inútil também neste caminho de exceção.
+    wskip=0
+    worker_ephemeral "$k" && wskip=1
+    ( eval "$(bash "$E2E_ROOT/scripts/workers-up.sh" --env "$k")";
+      E2E_WAHA_SKIP_TEARDOWN_REBOOT="$wskip" bash "$E2E_ROOT/scripts/waha-group.sh" down ) || true
   done
   # Nada foi subido se o workers-up.sh nem chegou a rodar.
   (( WORKERS_UP_RAN == 1 )) || return 0
@@ -968,6 +1066,14 @@ for k in "${ACTIVE[@]}"; do
   (
     eval "$env_lines"
     export E2E_SUITE_RESULT_FILE="${RESULT_FILE[$k]}"
+    # Identidade do worker para o filho: o grupo `ocom` só pula o reboot de restauração
+    # da API se for o ÚLTIMO da fila E o worker for efêmero (WORKS-69; ver run_group).
+    export E2E_SUITE_WORKER="$k"
+    if worker_ephemeral "$k"; then
+      export E2E_SUITE_WORKER_EPHEMERAL=1
+    else
+      export E2E_SUITE_WORKER_EPHEMERAL=0
+    fi
     # A ref já foi conferida/aplicada pelo orquestrador; o filho (--jobs 1) não reconfere.
     unset E2E_API_REF E2E_FRONT_REF
     exec setsid bash "$E2E_ROOT/scripts/run-suite.sh" --jobs 1 ${W[k]}
