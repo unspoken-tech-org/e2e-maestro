@@ -465,6 +465,17 @@ LINT_TEST_OUT="$(mktemp)"
 bash "$E2E_ROOT/scripts/test-check-e2e.sh" >"$LINT_TEST_OUT" 2>&1 || { cat "$LINT_TEST_OUT"; fail=1; }
 tail -1 "$LINT_TEST_OUT"; rm -f "$LINT_TEST_OUT"
 
+# Escalonador e teardown do `ocom` (WORKS-69): só bash + cópia temporária, sem stack.
+echo "4f) Testing run-suite.sh scheduler (test-lpt.sh: ocom por último/worker efêmero)..."
+LPT_TEST_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/test-lpt.sh" >"$LPT_TEST_OUT" 2>&1 || { cat "$LPT_TEST_OUT"; fail=1; }
+tail -1 "$LPT_TEST_OUT"; rm -f "$LPT_TEST_OUT"
+
+echo "4g) Testing waha-group.sh teardown (test-waha-teardown.sh: skip x reboot da API)..."
+WAHA_TEARDOWN_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/tests/test-waha-teardown.sh" >"$WAHA_TEARDOWN_OUT" 2>&1 || { cat "$WAHA_TEARDOWN_OUT"; fail=1; }
+tail -1 "$WAHA_TEARDOWN_OUT"; rm -f "$WAHA_TEARDOWN_OUT"
+
 if (( fail != 0 )); then
   echo "check-e2e.sh FAILED"
   exit 1

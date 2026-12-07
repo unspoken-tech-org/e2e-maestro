@@ -61,14 +61,64 @@ eval "$(bash e2e-maestro/scripts/workers-up.sh --env 2)"; bash e2e-maestro/scrip
   | `D2` | 113 | `legib` (avulso) | 35 |
   | `D1` | 109 | `ocomoff` | 30 |
 
-  `ocom` soma os 2 reboots da API do `waha-group.sh`; `base` inclui o flow de `legib`. Ajuste `group_weight()` quando as medições mudarem. Distribuição da suíte default (65 flows): `--jobs 2` → `w1=(F A2 D2 D1 cnpj B ocomoff)` 677 s / `w2=(E A1 ocom base C G)` 671 s (0%); `--jobs 3` → 450/452/446 s (1%). Confira sem tocar na stack com `run-suite.sh --dry-run --jobs N [...]`, que imprime grupos, carga estimada e desbalanceamento; `bash e2e-maestro/scripts/test-lpt.sh` valida cobertura (65 flows sem omissão/duplicação) e desbalanceamento `< 15%` para `--jobs 1..4`.
+  `ocom` soma os 2 reboots da API do `waha-group.sh`; `base` inclui o flow de `legib`. Ajuste `group_weight()` quando as medições mudarem. Distribuição da suíte default (65 flows): `--jobs 2` → `w1=(F A2 D2 D1 cnpj B ocomoff)` 677 s / `w2=(E A1 base C G ocom)` 671 s (0%); `--jobs 3` → 450/452/446 s (1%). Confira sem tocar na stack com `run-suite.sh --dry-run --jobs N [...]`, que imprime grupos, carga estimada e desbalanceamento; `bash e2e-maestro/scripts/test-lpt.sh` valida cobertura (65 flows sem omissão/duplicação), desbalanceamento `< 15%` para `--jobs 1..4` e as regras do `ocom` (último da fila, fora do w1, depois do `ocomoff`).
 - **`G` (faults) em paralelo**: não há mais barreira "G no w1 ao final". `G` entra no LPT como qualquer grupo e roda no worker que o recebeu, usando o proxy/DB/flows-mirror daquele worker — nada em `flows/faults/` fixa `:8086` (as falhas só mudam `$RUNS_DIR/proxy.mode`, que é por worker). Dentro do worker, `G` é o último grupo da lista. `smoke` continua sendo grupo único (não é fatiado entre workers).
 - **Orçamento por flow (30 s)**: o resumo final emite `WARN: flows acima do orçamento (30s): <flow> (<Xs>), ...` para os flows medidos acima do limite de `E2E_FLOW_WARN_SECONDS` (default 30). É aviso, não muda o exit code (coordenado com WORKS-61).
 - **Interrupção no meio de `--jobs N`**: cancelar o processo pai pode deixar subshells `run-suite.sh`/`maestro` rodando em background no `w1`, causando `db-seed --reset` concorrente na execução seguinte. Antes de re-rodar após cancelamento, limpe órfãos com `pkill -f '[r]un-suite.sh'; pkill -f '[m]aestro-fork/bin/maestro'`.
 - **Resultado**: log por worker em `.runs/suite-w<k>.log`. Cada grupo grava `grupo rc NOVA KNOWN` no `suite-result-<ts>.tsv` do `E2E_RUNS_DIR` do worker; o paralelo consolida em `.runs/suite-result-<ts>-all.tsv` (com `G`) e em `.runs/suite-jobs-<ts>.tsv` (`worker grupo flow status duração classe`, classe `OK`/`NOVA`/`KNOWN`/`OK_KNOWN`). O resumo lista os flows `NOVA` e `KNOWN`, avisa `[quarentena] <flow> passou` e imprime o `--rerun-failed` pronto. Exit = total de falhas `NOVA` (limitado a 255; falha de seed/cenário conta 1).
 - **Falhas conhecidas (`flows/known-failures.tsv`)**: colunas `flow motivo WORKS-id expira` (TAB, `expira` em YYYY-MM-DD). Flow listado que falhar sai como `KNOWN` no resumo, separado de `NOVA`; o exit conta só as `NOVA`. `check-e2e.sh` reprova entrada vencida, sem `WORKS-id` ou com flow inexistente, e emite `WARN` (sem falhar) quando o `WORKS-id` é a WI da branch atual (`*WORKS-<n>*`; `E2E_CHECK_BRANCH` ou `GITHUB_HEAD_REF` sobrescrevem o git). Cada grupo grava `grupo rc NOVA KNOWN` no `suite-result-*.tsv` (o paralelo consolida em `.runs/suite-result-<ts>-all.tsv`, incluindo `G`).
 - **Re-run só dos vermelhos**: `run-suite.sh [--jobs N] [--ref X --front-ref Y] --rerun-failed <suite-result-*.tsv...>` roda de novo só os grupos com falha `NOVA` desses arquivos (um por worker ou o `-all`). Todo resumo com grupo vermelho imprime esse comando pronto.
-- **WhatsApp no grupo `ocom` (Fake WAHA por worker)**: só o grupo `ocom` roda com o WhatsApp automático ligado; os demais (inclusive o `ocomoff`, que cobre os bloqueios com WhatsApp desconectado no mesmo cenário) seguem com o provider `noop` (status `DISABLED`). Antes do grupo, o `run-suite.sh` chama `scripts/waha-group.sh up` no ambiente do worker: sobe o Fake WAHA em `E2E_WAHA_PORT` (porta própria por worker; se já havia um, guarda `status`/`exists` da sessão para restaurar), aplica a sessão `WORKING` e religa a API do worker **no mesmo código**: `api-start.sh` grava em `$E2E_RUNS_DIR/api.source` o modo, o diretório e o SHA de toda API que sobe (inclusive no modo posicional do `stack-up.sh`); com `--ref` a API volta com `--ref <SHA>`, sem ref volta do mesmo diretório só se o HEAD dele ainda for esse SHA. Sem registro confiável o `up` recusa (`WAHA_SETUP_FAIL`, NOVA) em vez de cair no `API_DIR` do `.env`. A API religada usa `WHATSAPP_NOTIFICATIONS_ENABLED=true`, `WHATSAPP_PROVIDER=waha`, `WAHA_BASE_URL=http://127.0.0.1:$E2E_WAHA_PORT` e `WAHA_SESSION`/`WAHA_API_KEY` = `E2E_WAHA_SESSION`/`E2E_WAHA_API_KEY` do `.env`. Na stack padrão com `stack-up.sh --watch`, o watchdog é pausado durante o grupo e retomado no `down` (a API religada fica fora da unidade systemd; o `stack-down` a derruba pelo `api.pid`). Depois do grupo, `waha-group.sh down` religa a API sem WAHA, para o Fake WAHA que o `up` subiu (ou restaura o status anterior) e retoma o watchdog. O estado (`$E2E_RUNS_DIR/waha-group.state`) é cumulativo: `up` nunca o trunca e `down` desfaz tudo o que qualquer `up` anterior fez, mantendo só o que falhou. Ctrl-C/SIGTERM no meio do `ocom` dispara `down` pelo trap do `run-suite.sh` (e o orquestrador `--jobs N` espera os workers e roda `down` nos que ficaram pendentes). Custa dois boots da API (~20 s cada). Flow avulso: `waha-group.sh up`, `run-flow.sh …`, `waha-group.sh down` (`status` mostra o estado).
+- **WhatsApp no grupo `ocom` (Fake WAHA por worker)**: só o grupo `ocom` roda com o WhatsApp automático ligado; os demais (inclusive o `ocomoff`, que cobre os bloqueios com WhatsApp desconectado no mesmo cenário) seguem com o provider `noop` (status `DISABLED`). Antes do grupo, o `run-suite.sh` chama `scripts/waha-group.sh up` no ambiente do worker: sobe o Fake WAHA em `E2E_WAHA_PORT` (porta própria por worker; se já havia um, guarda `status`/`exists` da sessão para restaurar), aplica a sessão `WORKING` e religa a API do worker **no mesmo código**: `api-start.sh` grava em `$E2E_RUNS_DIR/api.source` o modo, o diretório e o SHA de toda API que sobe (inclusive no modo posicional do `stack-up.sh`); com `--ref` a API volta com `--ref <SHA>`, sem ref volta do mesmo diretório só se o HEAD dele ainda for esse SHA. Sem registro confiável o `up` recusa (`WAHA_SETUP_FAIL`, NOVA) em vez de cair no `API_DIR` do `.env`. A API religada usa `WHATSAPP_NOTIFICATIONS_ENABLED=true`, `WHATSAPP_PROVIDER=waha`, `WAHA_BASE_URL=http://127.0.0.1:$E2E_WAHA_PORT` e `WAHA_SESSION`/`WAHA_API_KEY` = `E2E_WAHA_SESSION`/`E2E_WAHA_API_KEY` do `.env`. Na stack padrão com `stack-up.sh --watch`, o watchdog é pausado durante o grupo e retomado no `down` (a API religada fica fora da unidade systemd; o `stack-down` a derruba pelo `api.pid`). Depois do grupo, `waha-group.sh down` religa a API sem WAHA, para o Fake WAHA que o `up` subiu (ou restaura o status anterior) e retoma o watchdog. O estado (`$E2E_RUNS_DIR/waha-group.state`) é cumulativo: `up` nunca o trunca e `down` desfaz tudo o que qualquer `up` anterior fez, mantendo só o que falhou. Ctrl-C/SIGTERM no meio do `ocom` dispara `down` pelo trap do `run-suite.sh` (e o orquestrador `--jobs N` espera os workers e roda `down` nos que ficaram pendentes). Custa dois boots da API (~20 s cada) — num worker efêmero o `down` pula o segundo reboot (ver *Grupo ocom (Fake WAHA) e teardown efêmero*, no fim deste arquivo). Flow avulso: `waha-group.sh up`, `run-flow.sh …`, `waha-group.sh down` (`status` mostra o estado).
 - **Cenários que chamam a API** devem usar `http://127.0.0.1:${E2E_API_PORT}` (nunca a porta fixa), senão o worker k bate na API do w1.
 - **CORS por worker**: `api-start.sh` exporta `CORS_ALLOWED_ORIGINS` com `http://localhost:${E2E_WEB_PORT}` e `http://127.0.0.1:${E2E_WEB_PORT}` automaticamente.
 - **Navegação intra-flow e plano de desempenho**: prefira `flows/subflows/nav_{order,new_order_lookup,customer_detail}.yaml` (sem `launchApp`) em navegações intermediárias, mantendo `boot_home`/`open_*` apenas para provas de persistência pós-reload. Histórico completo e medições em [performance-plan.md](./performance-plan.md).
+
+## Grupo ocom (Fake WAHA) e teardown efêmero
+
+`ocom` é o único grupo que precisa do WhatsApp automático ligado: antes dele o
+`run-suite.sh` roda `scripts/waha-group.sh up` (Fake WAHA em `E2E_WAHA_PORT` + API do
+worker religada com `WHATSAPP_PROVIDER=waha`) e depois `waha-group.sh down` devolve a API
+ao modo `noop`. Isso custa **dois boots da API** (~20 s cada) por execução do grupo.
+
+Num worker que a suíte vai destruir em seguida, o segundo boot não serve a ninguém.
+Por isso (WORKS-69):
+
+- **`ocom` é sempre o ÚLTIMO grupo da fila do worker** que o recebe. O escalonador
+  (`lpt_schedule`) move ele para o fim da lista depois de fechar a distribuição; `G`
+  (faults do proxy) fica imediatamente antes dele — nada roda depois do `ocom`, então
+  ninguém herda uma API com WAHA nem o proxy mexido.
+- **Com 2+ workers ativos, `ocom` sai do `w1`**: o `w1` é o único worker que a suíte
+  nunca derruba (é o que o desenvolvedor mantém no ar), então lá o teardown é sempre
+  completo. O escalonador troca/move o `ocom` para um worker `k >= 2` (worker efêmero)
+  aceitando só o movimento que minimize makespan, mantendo o desbalanceamento baixo.
+  Com um único worker ativo nada muda: o `ocom` roda no fim da fila do `w1`.
+- **`ocom` é o último e o worker é efêmero → teardown sem reboot.** O filho do worker
+  recebe `E2E_SUITE_WORKER_EPHEMERAL=1` do orquestrador (só para `k >= 2` que este
+  comando subiu do zero e vai derrubar no `EXIT`) e, sendo o `ocom` o último grupo da
+  fila, exporta `E2E_WAHA_SKIP_TEARDOWN_REBOOT=1` no `waha-group.sh down`: o Fake WAHA é
+  derrubado, `waha-group.state` é limpo, mas a API **não** é religada em `noop` — ela cai
+  junto com o worker no `workers-down.sh`. **1 boot da API economizado** por execução
+  paralela que roda `ocom` (o resumo do worker loga
+  `ocom é o último grupo do wN (worker efêmero): o teardown NÃO religa a API sem WAHA`).
+- **`w1`, worker reutilizado e CLI manual mantêm o teardown completo.** O reboot de
+  restauração só é pulado quando as três condições valem juntas: último grupo da fila,
+  worker efêmero (`k >= 2`, API subida por esta execução) e sem `--keep-workers`. Em
+  `--jobs 1`, em worker que já estava no ar (a API é reaproveitada e não é derrubada), com
+  `E2E_KEEP_WORKERS=1`/`--keep-workers` (o worker continua de pé depois) ou em uso manual
+  (`waha-group.sh up … down`) o `down` religa a API em `noop` como sempre. O caminho de
+  exceção (worker morto sem trap, que o orquestrador conserta no `cleanup`) usa a mesma
+  regra: só pula o reboot no worker que está sendo derrubado.
+- **Cuidado com o `ocomoff`.** Ele cobre os bloqueios com WhatsApp **desconectado** e
+  exige a API em `noop`. Como o `ocom` é sempre o último, um worker que recebe os dois
+  roda `ocomoff` **antes** e `ocom` **depois** (`test-lpt.sh` reprova qualquer plano que
+  coloque `ocomoff` depois do `ocom`). Nunca inverta isso à mão: `ocomoff` depois de um
+  `ocom` com reboot pulado rodaria contra a API com WAHA e falharia por motivo falso.
+- **Peso do `ocom` no plano**: continua contando os 2 boots (`group_weight` = 130 s) — o
+  valor é conservador de propósito, para o LPT nunca subestimar o grupo num worker que
+  ainda vai restaurar a API (`w1`, `--keep-workers`, `--jobs 1`). O ganho real aparece no
+  tempo medido do worker, não no plano.
+- **Testes** (não tocam na stack): `bash e2e-maestro/scripts/test-lpt.sh` valida as regras
+  de ordem/alocação do `ocom` no escalonador e `bash e2e-maestro/scripts/tests/test-waha-teardown.sh`
+  valida o `down` com `E2E_WAHA_SKIP_TEARDOWN_REBOOT=1` e sem a variável (stubs em cópia
+  temporária: `api-start.sh`/`api-stop.sh`/`waha-mock-stop.sh` não são executados de
+  verdade). Os dois rodam dentro do `bash e2e-maestro/scripts/check-e2e.sh` (passos 4f/4g).
