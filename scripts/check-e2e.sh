@@ -594,6 +594,38 @@ tail -1 "$WEB_PROFILE_OUT"; rm -f "$WEB_PROFILE_OUT"
 echo "4l) Checking orphan flows (todo *.yaml de flows/ registrado em run-suite.sh)..."
 run_orphan_flows_check || fail=1
 
+# Todo `id:` dos flows precisa existir como Semantics(identifier:) no Flutter (WORKS-71).
+# Em CI isolado do e2e-maestro o front pode não estar no disco: aí é SKIP, não falha.
+SEMANTICS_FRONT="${FRONT_DIR:-$E2E_ROOT/../flutter-workshop-front}"
+echo "4m) Checking Semantics(identifier:) coverage of the flows (semantics-index.sh --check-flows)..."
+if [[ -d "$SEMANTICS_FRONT/lib" ]]; then
+  SEMANTICS_OUT="$(mktemp)"
+  bash "$E2E_ROOT/scripts/semantics-index.sh" --front-dir "$SEMANTICS_FRONT" \
+      --flows-dir "$FLOWS_DIR" --check-flows >"$SEMANTICS_OUT" 2>&1 || fail=1
+  cat "$SEMANTICS_OUT"
+  rm -f "$SEMANTICS_OUT"
+else
+  echo "SKIP: front Flutter não encontrado em $SEMANTICS_FRONT (defina FRONT_DIR para auditar os ids dos flows)"
+fi
+
+echo "4n) Testing semantics-index.sh (test-semantics-index.sh: índice TSV/JSON, filtro, --check-flows)..."
+SEMANTICS_TEST_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/test-semantics-index.sh" >"$SEMANTICS_TEST_OUT" 2>&1 || { cat "$SEMANTICS_TEST_OUT"; fail=1; }
+tail -1 "$SEMANTICS_TEST_OUT"; rm -f "$SEMANTICS_TEST_OUT"
+
+echo "4o) Testing run-matrix.sh (test-run-matrix.sh: bootstrap/teardown da suíte paralela)..."
+RUN_MATRIX_OUT="$(mktemp)"
+bash "$E2E_ROOT/scripts/test-run-matrix.sh" >"$RUN_MATRIX_OUT" 2>&1 || { cat "$RUN_MATRIX_OUT"; fail=1; }
+tail -1 "$RUN_MATRIX_OUT"; rm -f "$RUN_MATRIX_OUT"
+
+# test-doctor-triage.sh chega com WORKS-74 (doctor/triage); roda quando existir.
+if [[ -f "$E2E_ROOT/scripts/test-doctor-triage.sh" ]]; then
+  echo "4p) Testing doctor/triage guards (test-doctor-triage.sh)..."
+  DOCTOR_TRIAGE_OUT="$(mktemp)"
+  bash "$E2E_ROOT/scripts/test-doctor-triage.sh" >"$DOCTOR_TRIAGE_OUT" 2>&1 || { cat "$DOCTOR_TRIAGE_OUT"; fail=1; }
+  tail -1 "$DOCTOR_TRIAGE_OUT"; rm -f "$DOCTOR_TRIAGE_OUT"
+fi
+
 if (( fail != 0 )); then
   echo "check-e2e.sh FAILED"
   exit 1

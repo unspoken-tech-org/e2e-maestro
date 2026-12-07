@@ -1,0 +1,276 @@
+#!/usr/bin/env bash
+# Testes offline do semantics-index.sh (WORKS-71).
+#
+# Fixtures sintéticas em mktemp -d: front Flutter falso (Dart com identificadores
+# estáticos, multilinha, interpolados, `semanticsIdentifier`/`copySemanticsIdentifier`,
+# composição por prefixo e helper local) e flows Maestro falsos. Nada de Flutter,
+# Maestro, banco ou stack — o script só lê arquivos.
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+IDX="$SCRIPT_DIR/semantics-index.sh"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+fails=0
+
+# check <descrição> <valor-esperado> <valor-obtido>
+check() {
+  local desc="$1" want="$2" got="$3"
+  if [[ "$want" == "$got" ]]; then
+    echo "ok   $desc"
+  else
+    echo "FAIL $desc: esperado '$want', obtido '$got'"
+    fails=$((fails + 1))
+  fi
+}
+
+# check_has <descrição> <trecho> <arquivo>
+check_has() {
+  local desc="$1" want="$2" file="$3"
+  if grep -qF -- "$want" "$file"; then
+    echo "ok   $desc"
+  else
+    echo "FAIL $desc: '$want' não encontrado"
+    sed 's/^/     | /' "$file"
+    fails=$((fails + 1))
+  fi
+}
+
+# front <caso> <relativo>: escreve um .dart fictício no front do caso (Dart via stdin).
+front() {
+  local dir
+  dir="$TMP/$1/lib/$(dirname "$2")"
+  mkdir -p "$dir"
+  cat >"$TMP/$1/lib/$2"
+}
+
+# flow <caso> <relativo>: escreve um flow YAML fictício (Maestro via stdin).
+flow() {
+  local dir
+  dir="$TMP/$1/flows/$(dirname "$2")"
+  mkdir -p "$dir"
+  cat >"$TMP/$1/flows/$2"
+}
+
+# --- Caso 1: indexação (TSV e JSON) ------------------------------------------------
+front c1 pages/cards.dart <<'DART'
+import 'package:flutter/material.dart';
+
+class Cards extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      identifier: 'newOrder.step1',
+      child: Semantics(
+        identifier:
+            'duplicates.group.$groupId.merge',
+        child: Semantics(
+          semanticsIdentifier: 'customerDetail.edit',
+          child: Semantics(
+            copySemanticsIdentifier: "orderDetails.copyDocument",
+            child: const SizedBox(),
+          ),
+        ),
+      ),
+    );
+  }
+}
+DART
+
+front c1 pages/order_card.dart <<'DART'
+import 'package:flutter/material.dart';
+
+class OrderCard extends StatelessWidget {
+  final String orderId;
+
+  const OrderCard({super.key, required this.orderId});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      identifier: 'ordersList.card.${orderId}',
+      child: const SizedBox(),
+    );
+  }
+}
+DART
+
+TSV1="$TMP/c1.tsv"
+bash "$IDX" --front-dir "$TMP/c1" >"$TSV1" 2>&1
+check "Caso 1: exit 0" "0" "$?"
+check "Caso 1: 5 identificadores" "5" "$(wc -l <"$TSV1" | tr -d ' ')"
+check_has "Caso 1: id estático com caminho:linha" \
+  "newOrder.step1	lib/pages/cards.dart:7" "$TSV1"
+check_has "Caso 1: id multilinha" \
+  "duplicates.group.\$groupId.merge	lib/pages/cards.dart:10" "$TSV1"
+check_has "Caso 1: semanticsIdentifier" \
+  "customerDetail.edit	lib/pages/cards.dart:12" "$TSV1"
+check_has "Caso 1: copySemanticsIdentifier com aspas duplas" \
+  "orderDetails.copyDocument	lib/pages/cards.dart:14" "$TSV1"
+check_has "Caso 1: id interpolado mantém o template" \
+  "ordersList.card.\${orderId}	lib/pages/order_card.dart:11" "$TSV1"
+
+JSON1="$TMP/c1.json"
+bash "$IDX" --front-dir "$TMP/c1" --json >"$JSON1" 2>&1
+python3 - "$JSON1" >"$TMP/c1.json.check" 2>&1 <<'PY'
+import json
+import sys
+
+rows = json.load(open(sys.argv[1], encoding="utf-8"))
+by_id = {row["id"]: row for row in rows}
+dynamic = by_id["ordersList.card.${orderId}"]
+static = by_id["newOrder.step1"]
+multiline = by_id["duplicates.group.$groupId.merge"]
+assert dynamic["pattern"] == r"ordersList\.card\.[^.]+", dynamic["pattern"]
+assert dynamic["dynamic"] is True, dynamic
+assert dynamic["file"] == "lib/pages/order_card.dart", dynamic
+assert static["dynamic"] is False, static
+assert static["pattern"] == r"newOrder\.step1", static
+assert multiline["dynamic"] is True, multiline
+assert multiline["pattern"] == r"duplicates\.group\.[^.]+\.merge", multiline
+assert list(by_id) == sorted(by_id), "JSON fora de ordem"
+print("json ok")
+PY
+check "Caso 1: JSON com pattern/dynamic/ordem" "json ok" "$(cat "$TMP/c1.json.check")"
+
+# --- Caso 2: --filter (substring e regex, case-insensitive) ------------------------
+check "Caso 2: filtro por substring (case-insensitive)" \
+  "ordersList.card.\${orderId}	lib/pages/order_card.dart:11" \
+  "$(bash "$IDX" --front-dir "$TMP/c1" --filter 'ORDERSLIST\.CARD')"
+check "Caso 2: filtro por regex no id" "duplicates.group.\$groupId.merge	lib/pages/cards.dart:10" \
+  "$(bash "$IDX" --front-dir "$TMP/c1" --filter 'duplicates\.group\.[^ ]*merge')"
+EXPECTED_POR_ARQUIVO="$(cat <<'TSV'
+customerDetail.edit	lib/pages/cards.dart:12
+duplicates.group.$groupId.merge	lib/pages/cards.dart:10
+newOrder.step1	lib/pages/cards.dart:7
+orderDetails.copyDocument	lib/pages/cards.dart:14
+TSV
+)"
+check "Caso 2: filtro por caminho do .dart" "$EXPECTED_POR_ARQUIVO" \
+  "$(bash "$IDX" --front-dir "$TMP/c1" --filter 'pages/cards\.dart$' | sort)"
+
+# --- Caso 3: --check-flows passa ---------------------------------------------------
+front c3 pages/dialog_status.dart <<'DART'
+import 'package:flutter/material.dart';
+
+class DialogStatus extends StatelessWidget {
+  final String semanticsPrefix;
+
+  const DialogStatus({super.key, required this.semanticsPrefix});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      identifier: '$semanticsPrefix.close',
+      child: Semantics(
+        identifier: '$semanticsPrefix.confirm',
+        child: const SizedBox(),
+      ),
+    );
+  }
+}
+DART
+
+front c3 pages/messages_card.dart <<'DART'
+import 'package:flutter/material.dart';
+
+class MessagesCard extends StatelessWidget {
+  String get _key => 'SERVICE_ORDER_CREATED';
+
+  String _identifier(String element) => 'settings.messages.$_key.$element';
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        const DialogStatus(semanticsPrefix: 'dialog.restoreDialog'),
+        Semantics(
+          identifier: 'customersList.card.${customerId}',
+          child: Semantics(
+            identifier: 'newOrder.step1',
+            child: Semantics(
+              semanticsIdentifier: _identifier('body'),
+              child: const SizedBox(),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+DART
+
+flow c3 config.yaml <<'YAML'
+appId: com.example.app
+---
+- tapOn:
+    id: "ignorado.no.config"
+YAML
+
+flow c3 f24_home.yaml <<'YAML'
+appId: com.example.app
+---
+- tapOn:
+    id: "newOrder.step1"
+- tapOn: "Mudar para modo de entrada"
+- tapOn:
+    id: "Inserir data"
+- tapOn:
+    id: "customersList.card.${CUSTOMER_ID}"
+- tapOn:
+    id: 'customersList\.card\..*'
+- tapOn:
+    id: "${SOMENTE_VARIAVEL}"
+- assertVisible:
+    id: "dialog.restoreDialog.close"
+- assertVisible:
+    id: "settings.messages.SERVICE_ORDER_CREATED.body"
+YAML
+
+OUT3="$TMP/c3.out"
+bash "$IDX" --front-dir "$TMP/c3" --flows-dir "$TMP/c3/flows" --check-flows >"$OUT3" 2>&1
+check "Caso 3: --check-flows exit 0" "0" "$?"
+check_has "Caso 3: resumo conta seletores auditados" "5 seletor(es) \`id:\` auditado(s)" "$OUT3"
+check_has "Caso 3: variável pura é ignorada" "1 variável pura ignorada" "$OUT3"
+check_has "Caso 3: rótulo sem namespace é ignorado" "1 rótulo sem namespace ignorado" "$OUT3"
+if grep -qF "ignorado.no.config" "$OUT3"; then
+  echo "FAIL Caso 3: config.yaml foi auditado"
+  fails=$((fails + 1))
+else
+  echo "ok   Caso 3: config.yaml não é auditado"
+fi
+
+# --- Caso 4: --check-flows falha com id órfão --------------------------------------
+mkdir -p "$TMP/c4"
+cp -R "$TMP/c3/lib" "$TMP/c4/lib"
+flow c4 f24_orfao.yaml <<'YAML'
+appId: com.example.app
+---
+- tapOn:
+    id: "newOrder.step1"
+- tapOn:
+    id: "nao.existe.aqui"
+- tapOn:
+    id: "customerDetail.typo"
+YAML
+
+OUT4="$TMP/c4.out"
+bash "$IDX" --front-dir "$TMP/c4" --flows-dir "$TMP/c4/flows" --check-flows >"$OUT4" 2>&1
+check "Caso 4: --check-flows exit 1" "1" "$?"
+check_has "Caso 4: cita flow:linha + id órfão" \
+  "FAIL flows/f24_orfao.yaml:6: id 'nao.existe.aqui' não encontrado em $TMP/c4" "$OUT4"
+check_has "Caso 4: lista todos os órfãos" "FAIL flows/f24_orfao.yaml:8: id 'customerDetail.typo'" "$OUT4"
+check_has "Caso 4: resumo marca FAIL" "FAIL: 3 seletor(es)" "$OUT4"
+
+# --- Caso 5: sem `lib/` no front é erro de uso, não silêncio -----------------------
+mkdir -p "$TMP/c5"
+bash "$IDX" --front-dir "$TMP/c5" >"$TMP/c5.out" 2>&1
+check "Caso 5: front sem lib/ falha (exit 2)" "2" "$?"
+check_has "Caso 5: mensagem orienta --front-dir" "nenhum .dart em" "$TMP/c5.out"
+
+if (( fails > 0 )); then
+  echo "test-semantics-index.sh: $fails falha(s)"
+  exit 1
+fi
+echo "test-semantics-index.sh: OK"
