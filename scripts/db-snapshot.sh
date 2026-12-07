@@ -211,13 +211,36 @@ db_snapshot_ensure_api_token() {
 # imprime o .env e encerra), 1 = miss/falha (rode o cenário completo),
 # 2 = restaurado mas sem token da API (não adianta rodar o cenário).
 db_snapshot_try_restore() {
-  local name="$1" script="$2" out="$3" restore_file=""
+  local name="$1" script="$2" out="$3" restore_file="" lock_file="" snap_sql_copy="" snap_env_copy=""
   if ! db_snapshot_enabled; then
     echo "[snapshot] desativado (E2E_DB_SNAPSHOT=0): rodando o cenário completo." >&2
     return 1
   fi
   db_snapshot_paths "$name" "$script"
-  if [[ ! -s "$DB_SNAPSHOT_SQL" || ! -s "$DB_SNAPSHOT_ENV" ]]; then
+  mkdir -p "$DB_SNAPSHOT_DIR"
+  lock_file="$DB_SNAPSHOT_DIR/.${name}-${DB_SNAPSHOT_KEY}.lock"
+  snap_sql_copy="$(mktemp)"
+  snap_env_copy="$(mktemp)"
+  # Lê o par .sql + .env sob lock compartilhado (quando flock existir) para
+  # impedir pareamento cruzado em cache miss concorrente entre workers (ex: E x G).
+  local copied=0
+  if command -v flock >/dev/null 2>&1; then
+    (
+      flock -s 9
+      if [[ -s "$DB_SNAPSHOT_SQL" && -s "$DB_SNAPSHOT_ENV" ]]; then
+        cp "$DB_SNAPSHOT_SQL" "$snap_sql_copy"
+        cp "$DB_SNAPSHOT_ENV" "$snap_env_copy"
+        exit 0
+      fi
+      exit 1
+    ) 9>"$lock_file" && copied=1 || copied=0
+  elif [[ -s "$DB_SNAPSHOT_SQL" && -s "$DB_SNAPSHOT_ENV" ]]; then
+    cp "$DB_SNAPSHOT_SQL" "$snap_sql_copy"
+    cp "$DB_SNAPSHOT_ENV" "$snap_env_copy"
+    copied=1
+  fi
+  if [[ "$copied" -ne 1 ]]; then
+    rm -f "$snap_sql_copy" "$snap_env_copy"
     echo "[snapshot] miss ($name, key $DB_SNAPSHOT_KEY): rodando o cenário completo." >&2
     return 1
   fi
@@ -225,15 +248,15 @@ db_snapshot_try_restore() {
   restore_file="$(mktemp)"
   {
     printf '%s\n' "$DB_SNAPSHOT_TRUNCATE_SQL"
-    printf '\\i %s\n' "$DB_SNAPSHOT_SQL"
+    printf "\\\\i '%s'\n" "$snap_sql_copy"
   } >"$restore_file"
   if ! e2e_psql -q --single-transaction -f "$restore_file"; then
-    rm -f "$restore_file"
+    rm -f "$restore_file" "$snap_sql_copy" "$snap_env_copy"
     echo "[snapshot] AVISO: restauração falhou (transação revertida); rodando o cenário completo." >&2
     return 1
   fi
-  rm -f "$restore_file"
-  cp "$DB_SNAPSHOT_ENV" "$out"
+  rm -f "$restore_file" "$snap_sql_copy"
+  mv -f "$snap_env_copy" "$out"
   rm -f "$RUNS_DIR/scenario-api-key" "$RUNS_DIR/scenario-api-token"
   if ! db_snapshot_ensure_api_token; then
     echo "[snapshot] ERRO: falha ao obter token da API em http://127.0.0.1:${E2E_API_PORT:-8085}." >&2
@@ -246,7 +269,7 @@ db_snapshot_try_restore() {
 # Salva o snapshot de <nome> a partir do estado atual do banco + do .env do
 # cenário. Nunca falha a execução: sem cache, o cenário continua funcionando.
 db_snapshot_save() {
-  local name="$1" script="$2" out="$3" tmp_sql="" tmp_env="" err=""
+  local name="$1" script="$2" out="$3" tmp_sql="" tmp_env="" err="" lock_file=""
   if ! db_snapshot_enabled; then
     return 0
   fi
@@ -260,6 +283,7 @@ db_snapshot_save() {
   fi
   db_snapshot_paths "$name" "$script"
   mkdir -p "$DB_SNAPSHOT_DIR"
+  lock_file="$DB_SNAPSHOT_DIR/.${name}-${DB_SNAPSHOT_KEY}.lock"
   err="$(mktemp)"
   tmp_sql="$(mktemp "$DB_SNAPSHOT_DIR/.${name}-${DB_SNAPSHOT_KEY}.XXXXXX.sql")"
   if ! db_snapshot_pg_dump "$tmp_sql" "$err"; then
@@ -268,10 +292,20 @@ db_snapshot_save() {
     return 0
   fi
   rm -f "$err"
-  mv -f "$tmp_sql" "$DB_SNAPSHOT_SQL"
   tmp_env="$(mktemp "$DB_SNAPSHOT_DIR/.${name}-${DB_SNAPSHOT_KEY}.XXXXXX.env")"
   cp "$out" "$tmp_env"
-  mv -f "$tmp_env" "$DB_SNAPSHOT_ENV"
+  # Publica o par .sql + .env atomicamente sob lock exclusivo para evitar
+  # pareamento cruzado quando dois workers (ex: E e G) dão miss simultaneamente.
+  if command -v flock >/dev/null 2>&1; then
+    (
+      flock -x 9
+      mv -f "$tmp_sql" "$DB_SNAPSHOT_SQL"
+      mv -f "$tmp_env" "$DB_SNAPSHOT_ENV"
+    ) 9>"$lock_file"
+  else
+    mv -f "$tmp_sql" "$DB_SNAPSHOT_SQL"
+    mv -f "$tmp_env" "$DB_SNAPSHOT_ENV"
+  fi
   echo "[snapshot] salvo ($name, key $DB_SNAPSHOT_KEY): $DB_SNAPSHOT_SQL" >&2
 }
 

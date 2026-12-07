@@ -199,7 +199,9 @@ elif [[ "$API_MODE" == "jar" ]]; then
     fi
     # O bootJar exclui keys/** (apps/api/build.gradle): aponta as chaves de dev do
     # profile local para os arquivos do checkout (o que o bootRun lia do classpath).
-    KEYS_DIR="$TARGET_DIR/apps/api/src/main/resources/keys"
+    # Normaliza para caminho absoluto pois o java roda após cd "$TARGET_DIR".
+    ABS_TARGET_DIR="$(cd "$TARGET_DIR" && pwd -P)"
+    KEYS_DIR="$ABS_TARGET_DIR/apps/api/src/main/resources/keys"
     JWT_ARGS=()
     if [[ -f "$KEYS_DIR/public.pem" && -f "$KEYS_DIR/private-pkcs8.pem" ]]; then
       JWT_ARGS=(
