@@ -1,0 +1,66 @@
+url: http://localhost:3000
+---
+# Marca digitada errada: o aviso mostra a existente com a quantidade de aparelhos, e "Usar
+# esta" a seleciona sem criar outra. Prova pela API: nenhuma marca nova e a OS salva
+# com o id da marca existente. Massa: db/scenarios/f28_catalogo_duplicatas.sh.
+- runFlow:
+    file: subflows/new_order_device_form.yaml
+    env:
+      CUSTOMER_NAME: Paula Catalogo
+      CUSTOMER_ID: ${CAT_USE_CUSTOMER}
+      TYPE_NAME: Lavadora
+      TYPE_ID: ${CAT_ELECTROLUX_TYPE}
+- runScript:
+    file: scripts/catalog_state.js
+    env:
+      PHASE: before
+      TYPE_ID: ${CAT_ELECTROLUX_TYPE}
+      BRAND_ID: ${CAT_ELECTROLUX_BRAND}
+- tapOn:
+    id: "newOrder.newDeviceBrand"
+- inputText: "Eletroluxx"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceBrand.create"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceBrand.create"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.similarDialog"
+    timeout: 10000
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.similarDialog.option.${CAT_ELECTROLUX_BRAND}"
+      text: "(?s).*Electrolux.*1 aparelho.*"
+    timeout: 5000
+- tapOn:
+    id: "newOrder.similarDialog.option.${CAT_ELECTROLUX_BRAND}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceBrand.clear"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceModel"
+- inputText: "LTE12"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceModel.${CAT_ELECTROLUX_MODEL}"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceModel.${CAT_ELECTROLUX_MODEL}"
+- runFlow:
+    file: subflows/new_order_save_device.yaml
+    env:
+      COLOR: grafite
+      PROBLEM: Nao centrifuga
+- runScript:
+    file: scripts/catalog_state.js
+    env:
+      PHASE: after
+      TYPE_ID: ${CAT_ELECTROLUX_TYPE}
+      BRAND_ID: ${CAT_ELECTROLUX_BRAND}
+      DEVICE_CUSTOMER: ${CAT_USE_CUSTOMER}
+      DEVICE_TYPE_ID: ${CAT_ELECTROLUX_TYPE}
+      DEVICE_BRAND_ID: ${CAT_ELECTROLUX_BRAND}
+      DEVICE_MODEL_ID: ${CAT_ELECTROLUX_MODEL}

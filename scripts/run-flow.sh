@@ -69,7 +69,8 @@ if [[ "$E2E_PORTLESS" == 1 ]]; then
   echo "[run-flow] sessão $E2E_SESSION (worker $E2E_WORKER): web=$E2E_WEB_URL proxy=$E2E_PROXY_URL api=$E2E_API_URL" >&2
 fi
 
-# Sincroniza só os .yaml (preservando subflows/, faults/, auth/, config.yaml).
+# Sincroniza só os .yaml e os .js do runScript (preservando subflows/, faults/, auth/,
+# scripts/, config.yaml).
 sync_flows_mirror() {
   local src="$FLOWS_SRC_DIR" dst="$FLOWS_MIRROR_DIR"
   mkdir -p "$dst"
@@ -81,11 +82,11 @@ src, dst, old, new = sys.argv[1:5]
 for root, _dirs, files in os.walk(src):
     rel = os.path.relpath(root, src)
     out_dir = dst if rel == "." else os.path.join(dst, rel)
-    yamls = [name for name in files if name.endswith(".yaml")]
-    if not yamls:
+    sources = [name for name in files if name.endswith((".yaml", ".js"))]
+    if not sources:
         continue
     os.makedirs(out_dir, exist_ok=True)
-    for name in yamls:
+    for name in sources:
         with open(os.path.join(root, name), encoding="utf-8") as fh:
             content = fh.read()
         with open(os.path.join(out_dir, name), "w", encoding="utf-8") as fh:

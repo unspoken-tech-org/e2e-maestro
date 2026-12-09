@@ -1,0 +1,54 @@
+url: http://localhost:3000
+---
+# Marca digitada parecida com uma existente, mas que é mesmo outra: "Criar ... mesmo assim".
+# Prova pela API: exatamente uma marca nova, com o nome digitado, usada no aparelho da OS.
+# Massa: db/scenarios/f28_catalogo_duplicatas.sh.
+- runFlow:
+    file: subflows/new_order_device_form.yaml
+    env:
+      CUSTOMER_NAME: Quenia Catalogo
+      CUSTOMER_ID: ${CAT_CREATE_CUSTOMER}
+      TYPE_NAME: Lavadora
+      TYPE_ID: ${CAT_BRASTEMP_TYPE}
+- runScript:
+    file: scripts/catalog_state.js
+    env:
+      PHASE: before
+- tapOn:
+    id: "newOrder.newDeviceBrand"
+- inputText: "Brastenp"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceBrand.create"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceBrand.create"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.similarDialog.option.${CAT_BRASTEMP_BRAND}"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.similarDialog.createAnyway"
+- extendedWaitUntil:
+    notVisible:
+      id: "newOrder.similarDialog"
+    timeout: 5000
+# O modelo só é liberado com a marca selecionada.
+- tapOn:
+    id: "newOrder.noModel"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceModel.clear"
+    timeout: 10000
+- runFlow:
+    file: subflows/new_order_save_device.yaml
+    env:
+      COLOR: grafite
+      PROBLEM: Nao enche
+- runScript:
+    file: scripts/catalog_state.js
+    env:
+      PHASE: after
+      NEW_BRANDS: brastenp
+      DEVICE_CUSTOMER: ${CAT_CREATE_CUSTOMER}
+      DEVICE_BRAND: brastenp

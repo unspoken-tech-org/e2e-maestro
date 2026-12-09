@@ -44,11 +44,11 @@ check_contains() { # <descrição> <trecho> <texto>
 # Saída só de stdout (avisos vão para stderr) e sempre rc=0 em --groups-only.
 only() { bash "$IMPACT" --groups-only "$@" 2>/dev/null; }
 files_only() { only --files "$1"; }
-N_FULL="base A1 A2 B C D1 D2 E F G cnpj ocom ocomoff"
+N_FULL="base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff"
 N_NONE="smoke"
 
 echo "1) --files: mapeamento do flutter-workshop-front"
-check "nova OS -> A1 A2" "A1 A2" "$(files_only 'lib/pages/service_orders/new_order/new_order_page.dart')"
+check "nova OS -> A1 A2 cat" "A1 A2 cat" "$(files_only 'lib/pages/service_orders/new_order/new_order_page.dart')"
 check "detalhe da OS -> B C D1 D2" "B C D1 D2" "$(files_only 'lib/pages/service_orders/details/service_order_details_page.dart')"
 check "lista de OS -> F" "F" "$(files_only 'lib/pages/service_orders/list/service_orders_list_page.dart')"
 check "home -> F ocom" "F ocom" "$(files_only 'lib/pages/home/controllers/home_controller.dart')"
@@ -61,7 +61,7 @@ check "service_order (serviço) -> A1 A2 B C D1 D2 F" "A1 A2 B C D1 D2 F" "$(fil
 check "pagamentos (serviço) -> B C D1 D2" "B C D1 D2" "$(files_only 'lib/services/payment/payment_service.dart')"
 check "contatos (serviço) -> base A1 A2 D1 D2" "base A1 A2 D1 D2" "$(files_only 'lib/services/customer_contact/customer_contact_service.dart')"
 check "whatsapp (serviço) -> ocom ocomoff" "ocom ocomoff" "$(files_only 'lib/services/whatsapp/whatsapp_service.dart')"
-check "catálogo de marcas -> A1 A2 E F" "A1 A2 E F" "$(files_only 'lib/models/device_brand/device_brand.dart')"
+check "catálogo de marcas -> A1 A2 E F cat" "A1 A2 E F cat" "$(files_only 'lib/models/device_brand/device_brand.dart')"
 check "teste unitário do front -> sem impacto" "$N_NONE" "$(files_only 'test/pages/settings/settings_page_test.dart')"
 check "lib/core (transversal) -> matriz completa" "$N_FULL" "$(files_only 'lib/core/http/http_client.dart')"
 check "lib/main.dart -> matriz completa" "$N_FULL" "$(files_only 'lib/main.dart')"
@@ -87,6 +87,7 @@ echo "3) --files: mapeamento do e2e-maestro"
 check "flow do lote A -> A1" "A1" "$(files_only 'flows/f24_new_order_atomic.yaml')"
 check "flow de garantia -> C" "C" "$(files_only 'flows/f24_deliver_confirm_warranty.yaml')"
 check "flow de CNPJ -> cnpj" "cnpj" "$(files_only 'flows/f25_customer_cnpj.yaml')"
+check "flow do catálogo -> cat" "cat" "$(files_only 'flows/f28_catalog_model_other_type.yaml')"
 check "flow do ocom -> ocom" "ocom" "$(files_only 'flows/f26_templates_notificacoes.yaml')"
 check "faults -> G" "G" "$(files_only 'flows/faults/sad_proxy_502_boot.yaml')"
 check "flow fora da matriz -> sem impacto" "$N_NONE" "$(files_only 'flows/auth/sad_auth_setup.yaml')"
@@ -98,14 +99,14 @@ check "seed de cenário -> matriz completa" "$N_FULL" "$(files_only 'db/scenario
 check "flows/config.yaml -> matriz completa" "$N_FULL" "$(files_only 'flows/config.yaml')"
 
 echo "4) união determinística, dedupe e prefixo do workspace"
-check "dois arquivos do front" "A1 A2 F" \
+check "dois arquivos do front" "A1 A2 F cat" \
   "$(only --files 'lib/pages/service_orders/list/a.dart,lib/pages/service_orders/new_order/b.dart')"
 check "duplicata não muda a saída" "F" "$(only --files 'lib/pages/service_orders/list/a.dart lib/pages/service_orders/list/b.dart')"
 check "transversal vence a união" "$N_FULL" "$(only --files 'lib/services/whatsapp/x.dart lib/core/y.dart')"
 check "prefixo flutter-workshop-front/" "F" "$(files_only 'flutter-workshop-front/lib/pages/service_orders/list/x.dart')"
 check "prefixo workshop_rest_api/" "base E cnpj" "$(files_only 'workshop_rest_api/apps/api/src/main/java/com/tproject/workshop/service/CustomerService.java')"
 check "prefixo e2e-maestro/" "A1" "$(files_only 'e2e-maestro/flows/f24_new_order_atomic.yaml')"
-check "stdin (--files -)" "A1 A2 F" \
+check "stdin (--files -)" "A1 A2 F cat" \
   "$(printf 'lib/pages/service_orders/list/a.dart\nlib/pages/service_orders/new_order/b.dart\n' \
     | bash "$IMPACT" --groups-only --files - 2>/dev/null)"
 check "--files vazio -> fallback de sanidade" "$N_NONE" "$(only --files '')"

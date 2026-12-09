@@ -1,0 +1,57 @@
+url: http://localhost:3000
+---
+# Modelo que a marca só tem em outro tipo (cafeteira) é sugerido no forno de bancada com
+# "Usado em ..."; escolhê-lo mantém o tipo selecionado. Prova pela API: a OS salva com o
+# mesmo id de modelo e o tipo forno, e a marca continua sem modelo novo.
+# Massa: db/scenarios/f28_catalogo_duplicatas.sh.
+- runFlow:
+    file: subflows/new_order_device_form.yaml
+    env:
+      CUSTOMER_NAME: Rosa Catalogo
+      CUSTOMER_ID: ${CAT_OTHER_CUSTOMER}
+      TYPE_NAME: Forno de bancada
+      TYPE_ID: ${CAT_OVEN_TYPE}
+- runScript:
+    file: scripts/catalog_state.js
+    env:
+      PHASE: before
+      TYPE_ID: ${CAT_OVEN_TYPE}
+      BRAND_ID: ${CAT_PANASONIC_BRAND}
+- tapOn:
+    id: "newOrder.newDeviceBrand"
+- inputText: "Panasonic"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceBrand.${CAT_PANASONIC_BRAND}"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceBrand.${CAT_PANASONIC_BRAND}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceBrand.clear"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceModel"
+- inputText: "NC88"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceModel.${CAT_PANASONIC_MODEL}"
+      text: "(?s).*Usado em Cafeteira.*"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceModel.${CAT_PANASONIC_MODEL}"
+- runFlow:
+    file: subflows/new_order_save_device.yaml
+    env:
+      COLOR: grafite
+      PROBLEM: Nao aquece
+- runScript:
+    file: scripts/catalog_state.js
+    env:
+      PHASE: after
+      TYPE_ID: ${CAT_OVEN_TYPE}
+      BRAND_ID: ${CAT_PANASONIC_BRAND}
+      DEVICE_CUSTOMER: ${CAT_OTHER_CUSTOMER}
+      DEVICE_TYPE_ID: ${CAT_OVEN_TYPE}
+      DEVICE_BRAND_ID: ${CAT_PANASONIC_BRAND}
+      DEVICE_MODEL_ID: ${CAT_PANASONIC_MODEL}
