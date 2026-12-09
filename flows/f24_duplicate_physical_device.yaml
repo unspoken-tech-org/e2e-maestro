@@ -64,5 +64,6 @@ url: http://localhost:3000
     timeout: 15000
 - assertVisible: "Nº de série: SN-E2E-99"
 - assertVisible: ".*(Preto/Azul|Azul/Preto).*"
-- assertVisible: "1 OS"
+# Só o aparelho novo tem OS: o da massa não exibe o botão de histórico.
+- assertVisible: "Ver todas as OS \\(1\\)"
 - assertVisible: ".*Não liga.*"

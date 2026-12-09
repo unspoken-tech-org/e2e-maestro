@@ -2,8 +2,8 @@
 # Massa do lote E (Ficha do cliente, aparelho e duplicados) da Etapa 5c — §5.1 do PLANO_E2E_MAESTRO.md.
 # Rodar depois de `db-reset.sh && db-seed.sh` com a API da onda no ar.
 # Ids vão para $RUNS_DIR/scenario-lote_e.env:
-#   Renata Lote E  -> aparelho com OS aberta (R42: "+ Nova OS" bloqueado, link "Ver OS")
-#                     + aparelho DESCARTADO (R42: selo "Descartado", sem "+ Nova OS")
+#   Renata Lote E  -> aparelho com OS aberta (R42: não selecionável na Nova OS, link "Ver OS")
+#                     + aparelho DESCARTADO (R42: selo "Descartado", não selecionável na Nova OS)
 #   Sofia Lote E   -> aparelho sem OS (R43: "Novo aparelho igual" encadeia para "+ Nova OS")
 #   Tatiane Lote E -> 2 aparelhos iguais sem sobreposição; destino sem etiqueta/S/N/obs e
 #                     origem com etiqueta/S/N/obs (R45: unificar preserva as 2 OS e copia campos)
