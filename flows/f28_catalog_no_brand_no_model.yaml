@@ -37,6 +37,7 @@ url: http://localhost:3000
     file: scripts/catalog_state.js
     env:
       PHASE: after
+      CHECKS: brandName|modelName
       NEW_BRANDS: sem marca
       DEVICE_CUSTOMER: ${CAT_NONE_CUSTOMER}
       DEVICE_BRAND: sem marca

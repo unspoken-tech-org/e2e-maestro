@@ -45,7 +45,7 @@ Mapeamento implementado (primeiro match vence; `--front`/`--api`/`--files` escol
 | `lib/repositories/catalog/`, `lib/{models,services}/types_brands_models/` | `A1 A2 E F cat` |
 | `lib/pages/service_orders/details/` | `B C D1 D2` |
 | `lib/pages/service_orders/list/` | `F` |
-| `lib/{services,repositories}/service_order/`, `lib/models/service_order/` | `A1 A2 B C D1 D2 F` |
+| `lib/{services,repositories}/service_order/`, `lib/models/service_order/` | `A1 A2 B C D1 D2 F cat` |
 | `lib/pages/customers/` (`customer_register` soma `A1`), `Customer*` da API | `base cnpj E F` |
 | `lib/pages/customer_devices/`, `lib/widgets/{customer_device,device_details}/`, `CustomerDevice*` da API | `A1 A2 E` |
 | `lib/pages/home/`, `DeviceStatistics*` e alertas operacionais da API | `F ocom` |

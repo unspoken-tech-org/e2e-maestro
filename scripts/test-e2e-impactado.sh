@@ -57,7 +57,7 @@ check "settings/messages -> ocom ocomoff" "ocom ocomoff" "$(files_only 'lib/page
 check "cadastro de cliente -> base A1 cnpj" "base A1 cnpj" "$(files_only 'lib/pages/customers/customer_register/customer_register_page.dart')"
 check "lista de clientes -> base E F cnpj" "base E F cnpj" "$(files_only 'lib/pages/customers/all_customers/all_customers_page.dart')"
 check "aparelhos do cliente -> A1 A2 E" "A1 A2 E" "$(files_only 'lib/pages/customer_devices/duplicates/duplicates_page.dart')"
-check "service_order (serviço) -> A1 A2 B C D1 D2 F" "A1 A2 B C D1 D2 F" "$(files_only 'lib/services/service_order/service_order_service.dart')"
+check "service_order (serviço) -> A1 A2 B C D1 D2 F cat" "A1 A2 B C D1 D2 F cat" "$(files_only 'lib/services/service_order/service_order_service.dart')"
 check "pagamentos (serviço) -> B C D1 D2" "B C D1 D2" "$(files_only 'lib/services/payment/payment_service.dart')"
 check "contatos (serviço) -> base A1 A2 D1 D2" "base A1 A2 D1 D2" "$(files_only 'lib/services/customer_contact/customer_contact_service.dart')"
 check "whatsapp (serviço) -> ocom ocomoff" "ocom ocomoff" "$(files_only 'lib/services/whatsapp/whatsapp_service.dart')"
@@ -70,7 +70,7 @@ check "lib/services/auth (login) -> matriz completa" "$N_FULL" "$(files_only 'li
 
 echo "2) --files: mapeamento do workshop_rest_api"
 API=apps/api/src/main/java/com/tproject/workshop
-check "ServiceOrderService -> A1 A2 B C D1 D2 F" "A1 A2 B C D1 D2 F" "$(files_only "$API/service/ServiceOrderService.java")"
+check "ServiceOrderService -> A1 A2 B C D1 D2 F cat" "A1 A2 B C D1 D2 F cat" "$(files_only "$API/service/ServiceOrderService.java")"
 check "CustomerService -> base E cnpj" "base E cnpj" "$(files_only "$API/service/CustomerService.java")"
 check "CustomerContactService -> base A1 A2 D1 D2" "base A1 A2 D1 D2" "$(files_only "$API/service/CustomerContactService.java")"
 check "NotificationTemplateService -> ocom ocomoff" "ocom ocomoff" "$(files_only "$API/service/NotificationTemplateService.java")"

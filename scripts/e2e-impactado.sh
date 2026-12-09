@@ -54,7 +54,7 @@ NO_IMPACT_GROUPS="smoke"
 # Conjuntos por área (ordem canônica; a saída reordena de qualquer jeito).
 G_ORDER_NEW="A1 A2 cat"            # nova OS, busca de aparelho/cliente na criação
 G_ORDER_DETAIL="B C D1 D2"         # detalhe da OS: revisão, entrega/garantia, encerradas
-G_ORDER_ALL="A1 A2 B C D1 D2 F"    # service_order inteiro (serviço/contrato/entidade)
+G_ORDER_ALL="A1 A2 B C D1 D2 F cat" # service_order inteiro (serviço/contrato/entidade)
 G_CUSTOMER="base E cnpj"           # clientes, notas, duplicados/merge, CNPJ/gênero
 G_CONTACT="base A1 A2 D1 D2"       # contatos/telefones secundários
 G_DEVICE="A1 A2 E"                 # aparelhos/duplicidade física

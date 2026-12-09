@@ -49,6 +49,7 @@ url: http://localhost:3000
     file: scripts/catalog_state.js
     env:
       PHASE: after
+      CHECKS: models|typeId|brandId|modelId
       TYPE_ID: ${CAT_OVEN_TYPE}
       BRAND_ID: ${CAT_PANASONIC_BRAND}
       DEVICE_CUSTOMER: ${CAT_OTHER_CUSTOMER}

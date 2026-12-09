@@ -2,15 +2,24 @@
 // Roda duas vezes por flow:
 //   PHASE=before  guarda as marcas e os modelos de BRAND_ID (se houver) antes da jornada;
 //   PHASE=after   compara com o estado atual e falha com "esperado x obtido".
-// Env do after (omitido = não confere, exceto NEW_BRANDS/NEW_MODELS, que valem "nenhum"):
-//   NEW_BRANDS / NEW_MODELS  nomes gravados, exatos, separados por "|"
-//   DEVICE_CUSTOMER          cliente que deve ter exatamente um aparelho, conferido contra
-//   DEVICE_TYPE_ID, DEVICE_BRAND_ID, DEVICE_MODEL_ID, DEVICE_BRAND, DEVICE_MODEL
+// Env do after:
+//   CHECKS                   o que conferir, separado por "|": models, typeId, brandId, modelId,
+//                            brandName, modelName. Cada item exige a sua variável (DEVICE_* ou
+//                            BRAND_ID): sem valor, o script falha em vez de pular a conferência
+//   DEVICE_CUSTOMER          obrigatório: cliente que deve ter exatamente um aparelho
+//   NEW_BRANDS / NEW_MODELS  nomes gravados, exatos, separados por "|" (omitido = nenhum)
+// "models" só enxerga modelos já ligados à marca BRAND_ID; modelo solto não aparece na busca.
 // CAT_API_URL e CAT_API_KEY vêm de db/scenarios/f28_catalogo_duplicatas.sh. A chave é só
 // desta conferência: autenticar com a chave do app derrubaria a sessão do navegador.
 function opt(name) {
   var value = globalThis[name]
   return value === undefined || value === null || value === 'undefined' ? '' : String(value)
+}
+
+function required(name) {
+  var value = opt(name)
+  if (!value) throw new Error('catalog_state.js: variável ' + name + ' sem valor')
+  return value
 }
 
 function read(response, what) {
@@ -35,19 +44,21 @@ function brands() {
   return get('/v1/brand').map(function (b) { return { id: b.idBrand, name: b.brand } })
 }
 
-// Todos os modelos da marca, em qualquer tipo.
+// Todos os modelos ligados à marca, em qualquer tipo.
 function models() {
-  if (!opt('BRAND_ID')) return []
   var page = read(
     http.post(CAT_API_URL + '/v1/model/search', {
       headers: headers,
       body: JSON.stringify({
-        typeId: Number(opt('TYPE_ID')), brandId: Number(opt('BRAND_ID')),
+        typeId: Number(required('TYPE_ID')), brandId: Number(required('BRAND_ID')),
         includeOtherTypes: true, page: 0, size: 50,
       }),
     }),
     'POST /v1/model/search'
   )
+  if (page.totalElements !== page.content.length) {
+    throw new Error('modelos da marca: ' + page.content.length + ' lidos de ' + page.totalElements)
+  }
   return page.content.map(function (m) { return { id: m.idModel, name: m.model } })
 }
 
@@ -66,22 +77,28 @@ function expectEqual(what, expected, actual) {
   }
 }
 
-if (PHASE === 'before') {
-  output.catalog = { brands: brands(), models: models() }
-} else {
-  expectEqual('marcas criadas', opt('NEW_BRANDS'), created(output.catalog.brands, brands()))
-  expectEqual('modelos criados', opt('NEW_MODELS'), created(output.catalog.models, models()))
+var DEVICE_CHECKS = {
+  typeId: 'DEVICE_TYPE_ID', brandId: 'DEVICE_BRAND_ID', modelId: 'DEVICE_MODEL_ID',
+  brandName: 'DEVICE_BRAND', modelName: 'DEVICE_MODEL',
+}
 
-  if (opt('DEVICE_CUSTOMER')) {
-    var devices = get('/v1/customer/' + opt('DEVICE_CUSTOMER')).customerDevices
-    expectEqual('aparelhos do cliente', 1, devices.length)
-    var device = get('/v1/customer-devices/' + devices[0].deviceId)
-    var fields = {
-      DEVICE_TYPE_ID: 'typeId', DEVICE_BRAND_ID: 'brandId', DEVICE_MODEL_ID: 'modelId',
-      DEVICE_BRAND: 'brandName', DEVICE_MODEL: 'modelName',
+if (PHASE === 'before') {
+  output.catalog = { brands: brands(), models: opt('BRAND_ID') ? models() : null }
+} else {
+  var checks = required('CHECKS').split('|')
+  expectEqual('marcas criadas', opt('NEW_BRANDS'), created(output.catalog.brands, brands()))
+
+  var devices = get('/v1/customer/' + required('DEVICE_CUSTOMER')).customerDevices
+  expectEqual('aparelhos do cliente', 1, devices.length)
+  var device = get('/v1/customer-devices/' + devices[0].deviceId)
+  checks.forEach(function (check) {
+    if (check === 'models') {
+      if (!output.catalog.models) throw new Error('catalog_state.js: PHASE=before sem BRAND_ID')
+      expectEqual('modelos criados', opt('NEW_MODELS'), created(output.catalog.models, models()))
+    } else if (DEVICE_CHECKS[check]) {
+      expectEqual('aparelho.' + check, required(DEVICE_CHECKS[check]), device[check])
+    } else {
+      throw new Error('catalog_state.js: CHECKS desconhecido "' + check + '"')
     }
-    Object.keys(fields).forEach(function (name) {
-      if (opt(name)) expectEqual('aparelho.' + fields[name], opt(name), device[fields[name]])
-    })
-  }
+  })
 }

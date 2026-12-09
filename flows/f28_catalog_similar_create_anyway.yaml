@@ -49,6 +49,7 @@ url: http://localhost:3000
     file: scripts/catalog_state.js
     env:
       PHASE: after
+      CHECKS: brandName
       NEW_BRANDS: brastenp
       DEVICE_CUSTOMER: ${CAT_CREATE_CUSTOMER}
       DEVICE_BRAND: brastenp
