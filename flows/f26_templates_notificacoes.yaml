@@ -125,19 +125,29 @@ url: http://localhost:3000
       CUSTOMER_ID: ${MILA_CUSTOMER}
 - extendedWaitUntil:
     visible:
-      id: "customerDetail.device.AP-${MILA_DEVICE}.newOrder"
+      id: "customerDetail.newOrderButton"
     timeout: 15000
-# Sem waitForAnimationToEnd: o retry abaixo já espera a condição real (newOrder.problemInput)
-# e reexecuta o tap; uma espera fixa por animação só somava tempo e escondia a condição.
+# A Nova OS sai do cabeçalho de "Aparelhos do Cliente" e abre no Passo 2 com o cliente
+# carregado; escolher o aparelho sem OS leva ao Passo 3.
 - retry:
     maxRetries: 3
     commands:
       - tapOn:
-          id: "customerDetail.device.AP-${MILA_DEVICE}.newOrder"
+          id: "customerDetail.newOrderButton"
       - extendedWaitUntil:
           visible:
-            id: "newOrder.problemInput"
+            id: "newOrder.deviceStep"
           timeout: 15000
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.selectDevice.AP-${MILA_DEVICE}"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.selectDevice.AP-${MILA_DEVICE}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.problemInput"
+    timeout: 15000
 - assertVisible: "Passo 3 — Dados da Ordem de Serviço"
 - assertVisible:
     id: "newOrder.notifyCustomer"

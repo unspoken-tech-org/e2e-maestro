@@ -1,46 +1,54 @@
 url: http://localhost:3000
 ---
 # Lote E — R42 (Decisão 3): na Ficha do Cliente, aparelho com OS aberta mostra
-# "Na oficina (OS #X)" e bloqueia "+ Nova OS"; aparelho DESCARTADO mostra o selo
-# "Descartado" e não oferece "+ Nova OS". O 409 da API é coberto por teste de API.
+# "Na oficina (OS #X)" e aparelho DESCARTADO mostra o selo "Descartado". Pela "Nova OS" do
+# cabeçalho, nenhum dos dois pode ser selecionado: o primeiro leva à OS aberta e ambos
+# oferecem o clone. O 409 da API é coberto por teste de API.
+# BUSINESS_RULE: aparelho com OS aberta ou descartado não recebe OS nova.
 # Massa: db/scenarios/onda2_lote_e.sh (Renata Lote E).
 - runFlow:
     file: subflows/open_customer_detail.yaml
     env:
       CUSTOMER_NAME: Renata Lote E
       CUSTOMER_ID: ${RENATA_CUSTOMER}
-# Aparelho na oficina: selo, link para a OS e botão bloqueado
+# Ficha: selos dos dois aparelhos, e o descartado ainda pode ser clonado
 - assertVisible:
     id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.openOrderBadge"
 - assertVisible: "Na oficina (OS #${RENATA_OPEN_ORDER})"
 - assertVisible:
-    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.openOrderLink"
-- assertVisible: "Ver OS #${RENATA_OPEN_ORDER}"
+    id: "customerDetail.device.AP-${RENATA_DISPOSED_DEVICE}.disposedBadge"
+- assertVisible: "Descartado"
 - assertVisible:
-    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.newOrder"
-# Tocar no "+ Nova OS" bloqueado não abre o formulário da Nova OS
+    id: "customerDetail.device.AP-${RENATA_DISPOSED_DEVICE}.addSimilar"
 - tapOn:
-    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.newOrder"
+    id: "customerDetail.newOrderButton"
+# Aparelho na oficina: bloqueado, com link para a OS aberta
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.openExistingOrder.AP-${RENATA_OPEN_DEVICE}"
+    timeout: 15000
+- assertVisible: "Ver OS #${RENATA_OPEN_ORDER}"
+- assertNotVisible:
+    id: "newOrder.selectDevice.AP-${RENATA_OPEN_DEVICE}"
+# Aparelho descartado: bloqueado, só o clone
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.cloneDevice.AP-${RENATA_DISPOSED_DEVICE}"
+    timeout: 15000
+- assertNotVisible:
+    id: "newOrder.selectDevice.AP-${RENATA_DISPOSED_DEVICE}"
+# Tocar no card bloqueado não abre o formulário da Nova OS
+- tapOn:
+    id: "newOrder.deviceCard.AP-${RENATA_OPEN_DEVICE}"
 - extendedWaitUntil:
     notVisible:
       id: "newOrder.problemInput"
     timeout: 2000
-- assertVisible: "Aparelhos do Cliente"
 - assertVisible:
-    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.openOrderBadge"
-# Aparelho descartado: selo, sem "+ Nova OS", mas "Novo aparelho igual" disponível
-- assertVisible:
-    id: "customerDetail.device.AP-${RENATA_DISPOSED_DEVICE}.disposedBadge"
-- assertVisible: "Descartado"
-- extendedWaitUntil:
-    notVisible:
-      id: "customerDetail.device.AP-${RENATA_DISPOSED_DEVICE}.newOrder"
-    timeout: 2000
-- assertVisible:
-    id: "customerDetail.device.AP-${RENATA_DISPOSED_DEVICE}.addSimilar"
+    id: "newOrder.deviceStep"
 # O link da OS aberta leva aos detalhes
 - tapOn:
-    id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.openOrderLink"
+    id: "newOrder.openExistingOrder.AP-${RENATA_OPEN_DEVICE}"
 - extendedWaitUntil:
     visible:
       id: "orderDetails.status"

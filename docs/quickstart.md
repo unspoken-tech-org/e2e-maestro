@@ -48,7 +48,7 @@ bash e2e-maestro/scripts/run-flow.sh e2e-maestro/flows/smoke_customers.yaml
 # Lote numa única invocação do Maestro (amortiza JVM/browser; grava .runs/grupos-<grupo>.tsv):
 # bash e2e-maestro/scripts/run-flows.sh base none smoke_customers.yaml f24_new_order_from_delivered.yaml
 # Uso: run-flows.sh <grupo> <cenario.sh|none> <flow.yaml...>
-# Suíte completa por lotes (base + A..G + cnpj + ocom + ocomoff) ou grupos escolhidos:
+# Suíte completa por lotes (base + A..G + cnpj + cat + ocom + ocomoff) ou grupos escolhidos:
 # bash e2e-maestro/scripts/run-suite.sh            # todos os grupos
 # bash e2e-maestro/scripts/run-suite.sh base A F G # grupos específicos
 # bash e2e-maestro/scripts/run-suite.sh ocom        # operação comercial da OS (WORKS-17)

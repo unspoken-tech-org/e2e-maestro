@@ -24,8 +24,8 @@ check() { # <descrição> <esperado> <obtido>
   fi
 }
 
-# Suíte default do run-suite.sh (65 flows: base já inclui legib).
-declare -a DEFAULT_GROUPS=(base A B C D E F cnpj ocom ocomoff G)
+# Suíte default do run-suite.sh (69 flows: base já inclui legib).
+declare -a DEFAULT_GROUPS=(base A B C D E F cnpj cat ocom ocomoff G)
 expand_groups "${DEFAULT_GROUPS[@]}"
 declare -a LPT_GROUPS_LIST=("${EXPANDED[@]}")
 
@@ -39,7 +39,7 @@ for g in "${LPT_GROUPS_LIST[@]}"; do
   done
 done
 check "flows do default sem duplicação" "$default_flow_count" "${#DEFAULT_FLOWS[@]}"
-check "flows do default" "65" "$default_flow_count"
+check "flows do default" "69" "$default_flow_count"
 
 # Todo flow citado por um grupo existe (as metades A1/A2 e D1/D2 são listas à mão).
 missing=0

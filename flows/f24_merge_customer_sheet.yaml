@@ -36,7 +36,7 @@ url: http://localhost:3000
     timeout: 20000
 - assertVisible: "Nº de série: SN-E2E-45"
 - assertVisible: "Risco na lateral"
-- assertVisible: "2 OS"
+- assertVisible: "Recolher OS \\(2\\)"
 # A unificação já expande o histórico do destino com as duas OS preservadas
 - extendedWaitUntil:
     visible:
@@ -52,4 +52,4 @@ url: http://localhost:3000
       CUSTOMER_ID: "${TATIANE_CUSTOMER}"
 - assertVisible: "Identificação: Fita azul"
 - assertVisible: "Nº de série: SN-E2E-45"
-- assertVisible: "2 OS"
+- assertVisible: "Ver todas as OS \\(2\\)"
