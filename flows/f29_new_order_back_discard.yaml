@@ -41,7 +41,7 @@ url: http://localhost:3000
       id: "newOrder.openNewDeviceForm"
     timeout: 10000
 - assertNotVisible:
-    id: "newOrder.discardDialog"
+    id: "newOrder.discardDialog.keep"
 # Com texto, Voltar pede confirmação; "Continuar editando" mantém o texto no campo
 - tapOn:
     id: "newOrder.selectDevice.AP-${TALES_DEVICE}"

@@ -46,7 +46,7 @@
 # --dry-run: imprime a distribuição (grupos, carga estimada e desbalanceamento) e sai,
 # sem tocar na stack; é o caminho para conferir o escalonador antes de rodar a suíte.
 #
-# Grupos fatiados: `A` (14 flows) roda como A1+A2 e `D` (13 flows) como D1+D2 em
+# Grupos fatiados: `A` (15 flows) roda como A1+A2 e `D` (13 flows) como D1+D2 em
 # --jobs N>=2 (metades independentes: cada uma refaz o seed/cenário do lote). Em
 # --jobs 1 os aliases A e D rodam o lote inteiro como um batch único. `legib` foi
 # absorvido por `base` (mesmo seed `none`): o default não o repete e passar
