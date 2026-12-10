@@ -83,7 +83,7 @@ BASE_FLOWS=(
 
 # Lote A (Nova OS) fatiado em duas metades independentes (WORKS-64). Cada metade
 # refaz `db-seed --reset` + `onda2_lote_a.sh`, então nada passa de A1 para A2: os
-# flows só consomem a massa do cenário (CARLA/DIEGO/ELISA/FABIO/GABI) e nenhum
+# flows só consomem a massa do cenário (CARLA/DIEGO/ELISA/FABIO/GABI/TALES) e nenhum
 # depende do que outro gravou. Cargas medidas (.runs/suite-jobs-*.tsv): A1=127 s,
 # A2=127 s; a ordem original do lote é preservada dentro de cada metade.
 LOTE_A1_FLOWS=(
@@ -94,6 +94,7 @@ LOTE_A1_FLOWS=(
   f24_device_disposed.yaml
   f24_revision_expired_confirm.yaml
   f24_customer_register_secondary_phones.yaml
+  f29_new_order_back_discard.yaml
 )
 
 LOTE_A2_FLOWS=(
