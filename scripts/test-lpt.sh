@@ -24,7 +24,7 @@ check() { # <descrição> <esperado> <obtido>
   fi
 }
 
-# Suíte default do run-suite.sh (69 flows: base já inclui legib).
+# Suíte default do run-suite.sh (70 flows: base já inclui legib).
 declare -a DEFAULT_GROUPS=(base A B C D E F cnpj cat ocom ocomoff G)
 expand_groups "${DEFAULT_GROUPS[@]}"
 declare -a LPT_GROUPS_LIST=("${EXPANDED[@]}")
@@ -39,7 +39,7 @@ for g in "${LPT_GROUPS_LIST[@]}"; do
   done
 done
 check "flows do default sem duplicação" "$default_flow_count" "${#DEFAULT_FLOWS[@]}"
-check "flows do default" "69" "$default_flow_count"
+check "flows do default" "70" "$default_flow_count"
 
 # Todo flow citado por um grupo existe (as metades A1/A2 e D1/D2 são listas à mão).
 missing=0
@@ -55,7 +55,7 @@ check "alias A cobre A1+A2" "$(group_flows A | wc -w)" \
   "$(( $(group_flows A1 | wc -w) + $(group_flows A2 | wc -w) ))"
 check "alias D cobre D1+D2" "$(group_flows D | wc -w)" \
   "$(( $(group_flows D1 | wc -w) + $(group_flows D2 | wc -w) ))"
-check "lote A tem 14 flows" "14" "$(group_flows A | wc -w)"
+check "lote A tem 15 flows" "15" "$(group_flows A | wc -w)"
 check "lote D tem 13 flows" "13" "$(group_flows D | wc -w)"
 overlap() { # <grupoA> <grupoB> -> quantos flows aparecem nos dois
   local -A seen=()

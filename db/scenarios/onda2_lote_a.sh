@@ -7,6 +7,7 @@
 #   Diego Lote A   -> aparelho com última OS ENTREGUE há 200 dias (garantia vencida)
 #   Elisa Lote A   -> aparelho com OS aberta
 #   Fabio Lote A   -> aparelho com última OS DESCARTADO
+#   Tales Lote A   -> como Diego, mas reservado ao f29 (nenhum outro flow abre OS para ele)
 #   Gabi Lote A    -> cliente sem aparelho (criação atômica aparelho + OS)
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
@@ -42,6 +43,7 @@ add_case CARLA "Carla Lote A" 11988880001 "Moto G84" ENTREGUE
 add_case DIEGO "Diego Lote A" 11988880002 "Moto G54" ENTREGUE 200
 add_case ELISA "Elisa Lote A" 11988880003 "Moto G24"
 add_case FABIO "Fabio Lote A" 11988880004 "Moto E13" DESCARTADO
+add_case TALES "Tales Lote A" 11988880016 "Moto G34" ENTREGUE 200
 GABI_CPF=$(bash "$S/cpfgen.sh")
 printf 'GABI_CUSTOMER=%s\nGABI_CPF=%s\n' \
   "$(api POST /v1/customer "{\"name\":\"Gabi Lote A\",\"cpf\":\"$GABI_CPF\",\"gender\":\"F\",\"phones\":[{\"name\":\"Celular\",\"number\":\"11988880005\",\"isPrimary\":true}]}" | jget 'd["customerId"]')" \
