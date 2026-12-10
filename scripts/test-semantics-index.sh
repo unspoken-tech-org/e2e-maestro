@@ -366,6 +366,70 @@ else
   echo "ok   Caso 7: helper local isolado ao arquivo"
 fi
 
+# --- Caso 8: prefixo carregado por um objeto até o diálogo -------------------------
+front c8 dialog.dart <<'DART'
+class SimilarDialog extends StatelessWidget {
+  final String semanticsPrefix;
+  static Future<void> show(BuildContext context, {required String semanticsPrefix}) async {}
+  Widget build(BuildContext context) => Column(children: [
+    Semantics(identifier: '$semanticsPrefix.createAnyway'),
+    Card(semanticsIdentifier: '$semanticsPrefix.option.${option.id}'),
+  ]);
+}
+DART
+front c8 field.dart <<'DART'
+class Check<T> {
+  final String dialogSemanticsPrefix;
+}
+class Other {
+  final String dialogSemanticsPrefix;
+}
+class Field<T> extends StatefulWidget {
+  final Check<T>? duplicateCheck;
+}
+class _FieldState<T> extends State<Field<T>> {
+  void create() {
+    final check = widget.duplicateCheck;
+    SimilarDialog.show(context, semanticsPrefix: check.dialogSemanticsPrefix);
+  }
+}
+DART
+front c8 page.dart <<'DART'
+class Page extends StatelessWidget {
+  Widget build(BuildContext context) => Column(children: [
+    Field(duplicateCheck: Check(dialogSemanticsPrefix: 'page.similar')),
+    Use(Other(dialogSemanticsPrefix: 'page.other')),
+  ]);
+}
+DART
+flow c8 ok.yaml <<'YAML'
+appId: com.example.app
+---
+- tapOn:
+    id: "page.similar.option.${ID}"
+- tapOn:
+    id: "page.similar.createAnyway"
+YAML
+OUT8_OK="$TMP/c8_ok.out"
+bash "$IDX" --front-dir "$TMP/c8" --flows-dir "$TMP/c8/flows" --check-flows >"$OUT8_OK" 2>&1
+check "Caso 8a: segue o prefixo do objeto até o diálogo" "0" "$?"
+flow c8 fail.yaml <<'YAML'
+appId: com.example.app
+---
+- tapOn:
+    id: "page.similar.naoExiste"
+- tapOn:
+    id: "page.similar.option.${ID}.naoExiste"
+- tapOn:
+    id: "page.other.createAnyway"
+YAML
+OUT8_FAIL="$TMP/c8_fail.out"
+bash "$IDX" --front-dir "$TMP/c8" --flows-dir "$TMP/c8/flows" --check-flows >"$OUT8_FAIL" 2>&1
+check "Caso 8b: seletor inventado falha" "1" "$?"
+check_has "Caso 8b: rejeita sufixo inventado" "id 'page.similar.naoExiste'" "$OUT8_FAIL"
+check_has "Caso 8b: rejeita sufixo após a opção" "id 'page.similar.option.\${ID}.naoExiste'" "$OUT8_FAIL"
+check_has "Caso 8b: campo homônimo de outra classe não vale" "id 'page.other.createAnyway'" "$OUT8_FAIL"
+
 if (( fails > 0 )); then
   echo "test-semantics-index.sh: $fails falha(s)"
   exit 1

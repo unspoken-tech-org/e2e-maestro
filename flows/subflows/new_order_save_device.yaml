@@ -1,0 +1,29 @@
+url: http://localhost:3000
+---
+# Subflow: com tipo, marca e modelo já escolhidos, informa a cor e o defeito e salva a OS.
+# Env: COLOR (nome já cadastrado, sem acento, espaço nem maiúscula: também é a chave do
+# identifier da opção), PROBLEM
+- tapOn:
+    id: "newOrder.newDeviceColors"
+- inputText: ${COLOR}
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceColors.${COLOR}"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceColors.${COLOR}"
+- tapOn:
+    id: "newOrder.confirmNewDevice"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.problemInput"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.problemInput"
+- inputText: ${PROBLEM}
+- tapOn:
+    id: "newOrder.submitOrderButton"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.dialogOpenOrder"
+    timeout: 15000

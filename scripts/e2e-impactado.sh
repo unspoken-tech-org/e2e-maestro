@@ -26,7 +26,7 @@
 #
 # Grupos (--groups/--groups-only): caminhos do front (`lib/...`), da API (`apps/api/...`)
 # e do próprio e2e-maestro (`flows/...`) são mapeados para `base A1 A2 B C D1 D2 E F G
-# cnpj ocom ocomoff`. Arquivo transversal (lib/core, pubspec, migrations da API, seeds,
+# cnpj cat ocom ocomoff`. Arquivo transversal (lib/core, pubspec, migrations da API, seeds,
 # scripts/ e boot) ou caminho de código desconhecido => matriz completa (fail-safe: nunca
 # pular cobertura por dúvida). Docs/README/teste unitário não-app => nenhum grupo, e a
 # saída cai no fallback `smoke` (lista vazia em `run-suite.sh $(...)` viraria a matriz
@@ -45,20 +45,20 @@ usage() {
 }
 
 # --- ordem canônica dos grupos (mesma do `run-suite.sh --list`) -------------------
-CANON_GROUPS=(base A1 A2 B C D1 D2 E F G cnpj ocom ocomoff)
+CANON_GROUPS=(base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff)
 # Matriz completa = default do run-suite.sh (inclui `G`, os faults do proxy).
-FULL_MATRIX="base A1 A2 B C D1 D2 E F G cnpj ocom ocomoff"
+FULL_MATRIX="base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff"
 # Fallback quando nada de código do app mudou (docs/README/teste unitário).
 NO_IMPACT_GROUPS="smoke"
 
 # Conjuntos por área (ordem canônica; a saída reordena de qualquer jeito).
-G_ORDER_NEW="A1 A2"                # nova OS, busca de aparelho/cliente na criação
+G_ORDER_NEW="A1 A2 cat"            # nova OS, busca de aparelho/cliente na criação
 G_ORDER_DETAIL="B C D1 D2"         # detalhe da OS: revisão, entrega/garantia, encerradas
-G_ORDER_ALL="A1 A2 B C D1 D2 F"    # service_order inteiro (serviço/contrato/entidade)
+G_ORDER_ALL="A1 A2 B C D1 D2 F cat" # service_order inteiro (serviço/contrato/entidade)
 G_CUSTOMER="base E cnpj"           # clientes, notas, duplicados/merge, CNPJ/gênero
 G_CONTACT="base A1 A2 D1 D2"       # contatos/telefones secundários
 G_DEVICE="A1 A2 E"                 # aparelhos/duplicidade física
-G_CATALOG="A1 A2 E F"              # marcas/modelos/tipos/cores/técnicos (formulários, filtros)
+G_CATALOG="A1 A2 E F cat"          # marcas/modelos/tipos/cores/técnicos (formulários, filtros)
 G_PAYMENT="B C D1 D2"              # pagamentos (revisão, entrega, OS encerrada)
 G_WHATSAPP="ocom ocomoff"          # WhatsApp/templates/notificações automáticas
 G_LIST="F"                         # lista de OS, filtros, busca, dashboard
@@ -93,7 +93,7 @@ load_flow_groups() {
   local out f g
   out="$(RUN_SUITE_SOURCE_ONLY=1 bash -c '
     source "$1" >/dev/null 2>&1
-    for g in base A1 A2 B C D1 D2 E F G cnpj ocom ocomoff; do
+    for g in base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff; do
       for f in $(group_flows "$g"); do printf "%s\t%s\n" "$f" "$g"; done
     done' _ "$E2E_ROOT/scripts/run-suite.sh" 2>/dev/null)" || true
   while IFS=$'\t' read -r f g; do

@@ -5,6 +5,7 @@
 | Área alterada | Grupos no `run-suite.sh` |
 | :--- | :--- |
 | Nova OS / Acessórios / Telefones secundários | `A1 A2` (alias `A`) |
+| Tipo, marca e modelo na nova OS (aviso de parecidos, modelo de outro tipo, "Sem marca"/"Sem modelo") | `cat` |
 | Detalhes da OS / Datas / Pagamentos / Contatos / Revisão / Garantia | `B C D1 D2` (alias `D`) |
 | Clientes / Notas / Duplicados / Merge / Tamanho da fonte | `base E` |
 | CNPJ / Gênero | `cnpj` |
@@ -15,7 +16,7 @@
 | Sanity check rápido (excluído da suíte padrão) | `smoke` |
 
 - **Aliases (retrocompatibilidade da CLI):** `A` = `A1 A2` e `D` = `D1 D2`. Em `--jobs 1` o alias roda o lote inteiro num batch único; em `--jobs N` as metades viram grupos independentes e o escalonador pode mandá-las para workers diferentes.
-- **`legib` foi absorvido por `base`** (`f27_tamanho_fonte_configuracoes` usa o mesmo seed `none`): a suíte default tem 65 flows e não repete o flow. `legib` continua aceito avulso; passar `base legib` junto emite aviso e ignora o `legib` (não duplica).
+- **`legib` foi absorvido por `base`** (`f27_tamanho_fonte_configuracoes` usa o mesmo seed `none`): a suíte default tem 69 flows e não repete o flow. `legib` continua aceito avulso; passar `base legib` junto emite aviso e ignora o `legib` (não duplica).
 
 ### Escolha automática por diff (`e2e-impactado.sh`)
 
@@ -40,10 +41,11 @@ Mapeamento implementado (primeiro match vence; `--front`/`--api`/`--files` escol
 
 | Caminho alterado | Grupos |
 | :--- | :--- |
-| `lib/pages/service_orders/new_order/` | `A1 A2` |
+| `lib/pages/service_orders/new_order/` | `A1 A2 cat` |
+| `lib/repositories/catalog/`, `lib/{models,services}/types_brands_models/` | `A1 A2 E F cat` |
 | `lib/pages/service_orders/details/` | `B C D1 D2` |
 | `lib/pages/service_orders/list/` | `F` |
-| `lib/{services,repositories}/service_order/`, `lib/models/service_order/` | `A1 A2 B C D1 D2 F` |
+| `lib/{services,repositories}/service_order/`, `lib/models/service_order/` | `A1 A2 B C D1 D2 F cat` |
 | `lib/pages/customers/` (`customer_register` soma `A1`), `Customer*` da API | `base cnpj E F` |
 | `lib/pages/customer_devices/`, `lib/widgets/{customer_device,device_details}/`, `CustomerDevice*` da API | `A1 A2 E` |
 | `lib/pages/home/`, `DeviceStatistics*` e alertas operacionais da API | `F ocom` |
@@ -115,8 +117,9 @@ eval "$(bash e2e-maestro/scripts/workers-up.sh --env 2)"; bash e2e-maestro/scrip
   | `ocom` | 130 | `B` | 47 |
   | `D2` | 113 | `legib` (avulso) | 35 |
   | `D1` | 109 | `ocomoff` | 30 |
+  | `cat` | 80 | | |
 
-  `ocom` soma os 2 reboots da API do `waha-group.sh`; `base` inclui o flow de `legib`. Ajuste `group_weight()` quando as medições mudarem. Distribuição da suíte default (65 flows): `--jobs 2` → `w1=(F A2 D2 D1 cnpj B ocomoff)` 677 s / `w2=(E A1 base C G ocom)` 671 s (0%); `--jobs 3` → 450/452/446 s (1%). Confira sem tocar na stack com `run-suite.sh --dry-run --jobs N [...]`, que imprime grupos, carga estimada e desbalanceamento; `bash e2e-maestro/scripts/test-lpt.sh` valida cobertura (65 flows sem omissão/duplicação), desbalanceamento `< 15%` para `--jobs 1..4` e as regras do `ocom` (último da fila, fora do w1, depois do `ocomoff`).
+  `ocom` soma os 2 reboots da API do `waha-group.sh`; `base` inclui o flow de `legib`. Ajuste `group_weight()` quando as medições mudarem. Distribuição da suíte default (69 flows): `--jobs 2` → `w1=(F A1 D2 D1 cnpj C B)` 720 s / `w2=(E A2 base cat ocomoff G ocom)` 708 s (1%); `--jobs 3` → 474/475/479 s (1%). Confira sem tocar na stack com `run-suite.sh --dry-run --jobs N [...]`, que imprime grupos, carga estimada e desbalanceamento; `bash e2e-maestro/scripts/test-lpt.sh` valida cobertura (69 flows sem omissão/duplicação), desbalanceamento `< 15%` para `--jobs 1..4` e as regras do `ocom` (último da fila, fora do w1, depois do `ocomoff`).
 - **`G` (faults) em paralelo**: não há mais barreira "G no w1 ao final". `G` entra no LPT como qualquer grupo e roda no worker que o recebeu, usando o proxy/DB/flows-mirror daquele worker — nada em `flows/faults/` fixa `:8086` (as falhas só mudam `$RUNS_DIR/proxy.mode`, que é por worker). Dentro do worker, `G` é o último grupo da lista. `smoke` continua sendo grupo único (não é fatiado entre workers).
 - **Orçamento por flow (30 s)**: o resumo final emite `WARN: flows acima do orçamento (30s): <flow> (<Xs>), ...` para os flows medidos acima do limite de `E2E_FLOW_WARN_SECONDS` (default 30). É aviso, não muda o exit code (coordenado com WORKS-61).
 - **Interrupção no meio de `--jobs N`**: cancelar o processo pai pode deixar subshells `run-suite.sh`/`maestro` rodando em background no `w1`, causando `db-seed --reset` concorrente na execução seguinte. Antes de re-rodar após cancelamento, limpe órfãos com `pkill -f '[r]un-suite.sh'; pkill -f '[m]aestro-fork/bin/maestro'`.

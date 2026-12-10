@@ -1,0 +1,33 @@
+url: http://localhost:3000
+---
+# Subflow: abre o formulário de aparelho novo de um cliente e escolhe um tipo existente.
+# Env: CUSTOMER_NAME, CUSTOMER_ID, TYPE_NAME, TYPE_ID
+- runFlow:
+    file: new_order_lookup.yaml
+    env:
+      QUERY: ${CUSTOMER_NAME}
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.customerCard.${CUSTOMER_ID}"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.customerCard.${CUSTOMER_ID}"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.openNewDeviceForm"
+    timeout: 15000
+- tapOn:
+    id: "newOrder.openNewDeviceForm"
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceType"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceType"
+- inputText: ${TYPE_NAME}
+- extendedWaitUntil:
+    visible:
+      id: "newOrder.newDeviceType.${TYPE_ID}"
+    timeout: 10000
+- tapOn:
+    id: "newOrder.newDeviceType.${TYPE_ID}"

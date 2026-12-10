@@ -46,7 +46,8 @@ marca `dynamic: true`, mantendo o template original em `id`.
 Widgets do front montam ids por composição (`'$semanticsPrefix.close'`,
 `'$semanticsIdentifier.$item'`); isso não gera linha no índice — o verificador expande a
 composição na hora de casar os `id:` dos flows, seguindo o nome do prefixo/identificador
-recebido por cada widget. Nada de identificador hardcoded aqui.
+recebido por cada widget, inclusive quando um objeto o carrega até lá
+(`Dialog.show(semanticsPrefix: check.dialogSemanticsPrefix)`). Nada de identificador hardcoded aqui.
 
 No modo `--check-flows`:
   * `id:` literal (inclusive com `${VAR}` Maestro, comparado ao template) precisa casar
@@ -338,6 +339,26 @@ def enclosing_call_widget(masked, arg_pos):
     return None
 
 
+FORWARD = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*[!?]?\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*$")
+
+
+def declared_type(masked, name, pos):
+    """Classe de `name` no arquivo: segue `final x = widget.y;` até a declaração tipada."""
+    alias = None
+    for m in re.finditer(
+        r"\b(?:final|var)\s+%s\s*=\s*(?:widget\.|this\.)?([A-Za-z_][A-Za-z0-9_]*)\s*;"
+        % re.escape(name),
+        masked[:pos],
+    ):
+        alias = m.group(1)
+    m = re.search(
+        r"\b([A-Z][A-Za-z0-9_]*)(?:\s*<[^;(){}]*>)?\s*\??\s+%s\s*[;,)=]"
+        % re.escape(alias or name),
+        masked,
+    )
+    return m.group(1) if m else None
+
+
 def collect_index():
     """Templates declarados no Dart + templates relativos de composição dos widgets."""
     dart_files = sorted(
@@ -356,6 +377,7 @@ def collect_index():
     entries = set()  # (template, arquivo relativo, linha)
     bases = []       # (template, nome, papel, caller_widget, arquivo, linha)
     comps = []       # (resto, nome, papel, arg, comp_widget, callee_widget, arquivo, linha)
+    forwards = []    # (classe do objeto, campo, argumento, papel, widget que recebe)
     delegates = {}   # widget pai -> set(widget filho que recebe semanticsIdentifier/Prefix repassado)
 
     for path in dart_files:
@@ -443,6 +465,16 @@ def collect_index():
                 if m.end() <= lit_start < k:
                     add_value(lit_start, name, role, caller_widget)
                     found_lit = True
+            # Prefixo carregado por um objeto: `Dialog.show(semanticsPrefix: check.prefix)`.
+            # Só vale para a classe declarada do objeto, não para qualquer campo homônimo.
+            fwd = None if found_lit else FORWARD.match(masked[m.end():k])
+            if fwd and caller_widget and fwd.group(1) not in ("widget", "this"):
+                holder = declared_type(masked, fwd.group(1), m.start())
+                if holder:
+                    forwards.append((
+                        holder, normalize_name(fwd.group(2)), normalize_name(name),
+                        role, caller_widget,
+                    ))
             # Repasse de `semanticsIdentifier`/`semanticsPrefix` do widget pai ao filho:
             # ex.: `NotifyCustomerControls(semanticsPrefix: _prefix)`.
             if not found_lit and caller_widget and (role == PREFIX or normalize_name(name) in BASE_ARGS):
@@ -494,6 +526,12 @@ def collect_index():
             cm = COMPOSITION.match(template)
             if cm and role_of(cm.group(1)) is not None:
                 add_value(at, cm.group(1), role_of(cm.group(1)), enclosing_widget_class(masked, at))
+
+    # O literal entregue ao objeto vira base do widget que o recebe.
+    for tpl, bname, _role, caller, rel, line in list(bases):
+        for holder, field, arg, role, target in forwards:
+            if caller == holder and bname == field:
+                bases.append((tpl, arg, role, target, rel, line))
 
     return entries, bases, comps, delegates, len(dart_files)
 
