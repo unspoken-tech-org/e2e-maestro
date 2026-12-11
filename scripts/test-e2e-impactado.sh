@@ -44,7 +44,7 @@ check_contains() { # <descrição> <trecho> <texto>
 # Saída só de stdout (avisos vão para stderr) e sempre rc=0 em --groups-only.
 only() { bash "$IMPACT" --groups-only "$@" 2>/dev/null; }
 files_only() { only --files "$1"; }
-N_FULL="base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff"
+N_FULL="base A1 A2 B C D1 D2 E F G cnpj cat f2 ocom ocomoff"
 N_NONE="smoke"
 
 echo "1) --files: mapeamento do flutter-workshop-front"

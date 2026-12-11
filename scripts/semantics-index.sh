@@ -556,8 +556,11 @@ def widget_matches(caller_widget, comp_widget, comp_rest, delegates):
     if comp_widget and caller_widget:
         return comp_widget in reachable_widgets(caller_widget, delegates)
     # Sufixos dinâmicos (`.$item`, `.${_semanticsKeyOf(item)}`) só expandem com match
-    # explícito do widget chamador quando declarados dentro de uma classe de widget.
-    if is_dynamic(comp_rest) and comp_widget:
+    # explícito do widget chamador quando o prefixo é declarado dentro de uma classe de
+    # widget. Prefixo de fora de qualquer widget (ex.: `const _prefix = 'orderDetails.photos'`
+    # do arquivo, repassado a um widget do design system) expande: é o padrão documentado
+    # de composição por `semanticsPrefix`.
+    if is_dynamic(comp_rest) and comp_widget and caller_widget:
         return False
     return True
 
@@ -591,7 +594,13 @@ def expand_composition(bases, comps, delegates):
     expanded |= {(tpl, rel, line) for tpl, _callee, rel, line in derived}
     for tpl, callee_widget, rel, line in derived:
         for rest, cname, _c_role, _arg, comp_widget, _c2_callee, _crel, _cline in comps:
-            if not compatible(IDENTIFIER, cname, "semanticsidentifier"):
+            # O id derivado pode ser um prefixo (ex.: `'$_prefix.viewer'` entregue a
+            # `WsPhotoViewer(semanticsPrefix: ...)`), então as composições do widget que
+            # o recebe incluem tanto `semanticsIdentifier` quanto `semanticsPrefix`.
+            if not (
+                compatible(IDENTIFIER, cname, "semanticsidentifier")
+                or compatible(PREFIX, cname, "semanticsprefix")
+            ):
                 continue
             if not widget_matches(callee_widget, comp_widget, rest, delegates):
                 continue

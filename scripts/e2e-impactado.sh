@@ -26,7 +26,7 @@
 #
 # Grupos (--groups/--groups-only): caminhos do front (`lib/...`), da API (`apps/api/...`)
 # e do próprio e2e-maestro (`flows/...`) são mapeados para `base A1 A2 B C D1 D2 E F G
-# cnpj cat ocom ocomoff`. Arquivo transversal (lib/core, pubspec, migrations da API, seeds,
+# cnpj cat f2 ocom ocomoff`. Arquivo transversal (lib/core, pubspec, migrations da API, seeds,
 # scripts/ e boot) ou caminho de código desconhecido => matriz completa (fail-safe: nunca
 # pular cobertura por dúvida). Docs/README/teste unitário não-app => nenhum grupo, e a
 # saída cai no fallback `smoke` (lista vazia em `run-suite.sh $(...)` viraria a matriz
@@ -45,9 +45,9 @@ usage() {
 }
 
 # --- ordem canônica dos grupos (mesma do `run-suite.sh --list`) -------------------
-CANON_GROUPS=(base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff)
+CANON_GROUPS=(base A1 A2 B C D1 D2 E F G cnpj cat f2 ocom ocomoff)
 # Matriz completa = default do run-suite.sh (inclui `G`, os faults do proxy).
-FULL_MATRIX="base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff"
+FULL_MATRIX="base A1 A2 B C D1 D2 E F G cnpj cat f2 ocom ocomoff"
 # Fallback quando nada de código do app mudou (docs/README/teste unitário).
 NO_IMPACT_GROUPS="smoke"
 
@@ -93,7 +93,7 @@ load_flow_groups() {
   local out f g
   out="$(RUN_SUITE_SOURCE_ONLY=1 bash -c '
     source "$1" >/dev/null 2>&1
-    for g in base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff; do
+    for g in base A1 A2 B C D1 D2 E F G cnpj cat f2 ocom ocomoff; do
       for f in $(group_flows "$g"); do printf "%s\t%s\n" "$f" "$g"; done
     done' _ "$E2E_ROOT/scripts/run-suite.sh" 2>/dev/null)" || true
   while IFS=$'\t' read -r f g; do
@@ -161,12 +161,14 @@ map_path() { # <caminho normalizado>
     lib/models/pageable/*) echo "$G_LIST" ;;
     lib/models/colors/*|lib/models/device_brand/*|lib/models/technician/*) echo "$G_CATALOG" ;;
     lib/models/types_brands_models/*|lib/models/device_type.dart) echo "$G_CATALOG" ;;
+    lib/models/service_order_photo/*) echo "f2" ;;
     lib/models/*) echo ALL ;;
     lib/repositories/service_order/*) echo "$G_ORDER_ALL" ;;
     lib/repositories/customer/*) echo "$G_CUSTOMER" ;;
     lib/repositories/customer_device/*) echo "$G_DEVICE" ;;
     lib/repositories/whatsapp/*|lib/repositories/notification_template/*) echo "$G_WHATSAPP" ;;
     lib/repositories/catalog/*) echo "$G_CATALOG" ;;
+    lib/repositories/service_order_photo/*) echo "f2" ;;
     lib/repositories/*) echo ALL ;;
     lib/services/service_order/*) echo "$G_ORDER_ALL" ;;
     lib/services/customer/*) echo "$G_CUSTOMER" ;;
@@ -177,8 +179,10 @@ map_path() { # <caminho normalizado>
     lib/services/auth/*) echo ALL ;;  # login/crachá: todo flow depende
     lib/services/update/*) echo "base" ;;
     lib/services/color/*|lib/services/technician/*|lib/services/types_brands_models/*) echo "$G_CATALOG" ;;
+    lib/services/service_order_photo/*) echo "f2" ;;
     lib/services/*) echo ALL ;;
     lib/pages/service_orders/new_order/*) echo "$G_ORDER_NEW" ;;
+    lib/pages/service_orders/details/photos/*) echo "f2 $G_ORDER_DETAIL" ;;
     lib/pages/service_orders/details/*) echo "$G_ORDER_DETAIL" ;;
     lib/pages/service_orders/list/*) echo "$G_LIST" ;;
     lib/pages/service_orders/*) echo "$G_ORDER_ALL" ;;
@@ -191,6 +195,7 @@ map_path() { # <caminho normalizado>
     lib/pages/setup/*|lib/pages/splash/*|lib/pages/bootstrap_error/*|lib/pages/config_error/*) echo ALL ;;
     lib/pages/*) echo ALL ;;
     lib/widgets/service_order/*) echo "A1 A2 B C D1 D2" ;;
+    lib/widgets/design_system/ws_photo_*.dart) echo "f2" ;;
     lib/widgets/customer_device/*|lib/widgets/device_details/*) echo "$G_DEVICE" ;;
     lib/widgets/*) echo ALL ;;        # design_system/core/shared/form_fields: transversal
     lib/*) echo ALL ;;
@@ -219,6 +224,7 @@ map_api_path() { # <caminho normalizado, relativo ao repo da API>
     # Domínios (ordem importa: transversais/enums/contact/customerdevice/notification antes dos genéricos).
     */workshop/model/ApiKey*|*/workshop/model/RefreshToken*|*/workshop/model/Role*|*/workshop/model/Phone*|*/workshop/model/Platform*) echo ALL ;;
     */enums/*) echo ALL ;;
+    *photo*|*Photo*) echo "f2 $G_ORDER_ALL" ;;
     *serviceorder*|*ServiceOrder*) echo "$G_ORDER_ALL" ;;
     *operationalalerts*|*OperationalAlerts*|*alert*|*Alert*) echo "$G_HOME" ;;
     *customercontact*|*CustomerContact*|*/contact/*|*ContactController*) echo "$G_CONTACT" ;;
