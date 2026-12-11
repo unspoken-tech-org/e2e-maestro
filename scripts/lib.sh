@@ -6,7 +6,8 @@ E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # Variáveis de configuração *por execução*: o valor vindo do ambiente do chamador
 # vence o `.env`. O `.env` é carregado com `set -a`, então sem isso ele sobrescreveria
 # tudo e uma stack isolada (worker) não conseguiria trocar banco/portas/estado:
-#   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_API_PORT=8095 \
+#   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_S3_BUCKET=e2e-photos-w2 \
+#   E2E_API_PORT=8095 E2E_PROXY_PORT=8096 E2E_WEB_PORT=3002 \
 #     bash e2e-maestro/scripts/api-start.sh
 # API_DIR/FRONT_DIR também são overrides: stack-up.sh aponta ambos para as
 # worktrees em .runs/worktrees (inclusive nos workers 2..N via workers-up.sh).
@@ -196,7 +197,8 @@ E2E_ROUTES_FILE="$RUNS_DIR/portless.routes"
 # BUCKET, como o Postgres isola por database: e2e-photos-w<k>. O endpoint é loopback
 # em HTTP: o Chrome trata http://127.0.0.1 como origem confiável (não é mixed content
 # na página HTTPS do portless) e o Java assina a URL pelo mesmo host.
-# Credenciais sintéticas de teste (as mesmas do S3TestServer dos ITs da API).
+# Credenciais sintéticas de teste do harness (as do S3TestServer dos ITs da API são
+# outras: `photos-test-access`/`photos-test-secret`). Nunca use credencial real aqui.
 E2E_S3_HOST="${E2E_S3_HOST:-127.0.0.1}"
 E2E_S3_PORT="${E2E_S3_PORT:-7070}"
 E2E_S3_REGION="${E2E_S3_REGION:-us-east-1}"

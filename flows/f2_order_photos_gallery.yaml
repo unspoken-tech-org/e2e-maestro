@@ -38,8 +38,10 @@ url: http://localhost:3000
     id: "orderDetails.photos.viewer.delete"
 - assertVisible:
     id: "orderDetails.photos.viewer.close"
-# Download: na Web o app entrega a URL assinada ao navegador (aba nova) e o
-# photos_state.js confere que ela responde a imagem original + a miniatura.
+# Download: na Web o app entrega a URL assinada ao navegador (aba nova) — o arquivo quem
+# salva é o browser, fora do alcance do Maestro. O que o photos_state.js prova aqui é o
+# contrato do storage: a URL assinada servida à página responde a imagem original (e a
+# miniatura), ou seja, gateway + CORS de pé — não que o download foi gravado em disco.
 - tapOn:
     id: "orderDetails.photos.viewer.download"
 - runScript:
@@ -74,7 +76,6 @@ url: http://localhost:3000
     id: "orderDetails.photos.photo.${FOTOS_PRONTO_PHOTO}"
 - tapOn:
     id: "orderDetails.photos.deletedToggle"
-- assertVisible: ".*excluída por Carlos Silva.*"
 - assertVisible: ".*Pronto.*excluída por Carlos Silva.*"
 # Prova pela API: a foto saiu da lista e a exclusão ficou registrada com o técnico.
 - runScript:

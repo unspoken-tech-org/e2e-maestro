@@ -6,8 +6,9 @@
 #   bash e2e-maestro/scripts/doctor.sh
 #   bash e2e-maestro/scripts/doctor.sh --context-only   # só cabeçalho + contexto efetivo
 #   bash e2e-maestro/scripts/doctor.sh --backend-only
-#   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_API_PORT=8095 \
-#     E2E_PROXY_PORT=8096 E2E_WEB_PORT=3002 bash e2e-maestro/scripts/doctor.sh
+#   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_S3_BUCKET=e2e-photos-w2 \
+#   E2E_API_PORT=8095 E2E_PROXY_PORT=8096 E2E_WEB_PORT=3002 \
+#     bash e2e-maestro/scripts/doctor.sh
 set -euo pipefail
 
 # Estritamente read-only: nunca cria $RUNS_DIR nem grava/altera ports.env no source de lib.sh.

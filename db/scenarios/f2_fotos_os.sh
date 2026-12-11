@@ -4,9 +4,9 @@
 # harness de pé (`db-up.sh` sobe ambos). Tudo nasce pela API — intenção, PUT na URL
 # assinada e confirmação — e os ids vão para $RUNS_DIR/scenario-fotos.env, que
 # run-flow.sh repassa aos flows como `-e`.
-#   Tania Fotos -> OS EM_ANDAMENTO, técnica Mariana Souza, com 3 fotos confirmadas:
-#                  ENTRADA, DEFEITO e PRONTO (o flow exclui a PRONTO em nome de
-#                  Carlos Silva e confere a trilha em "Fotos excluídas").
+#   Tania Fotos -> OS ABERTA (o fluxo não depende do status), técnica Mariana Souza, com 3
+#                  fotos confirmadas: ENTRADA, DEFEITO e PRONTO (o flow exclui a PRONTO em
+#                  nome de Carlos Silva e confere a trilha em "Fotos excluídas").
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
 source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker) e E2E_ROOT
@@ -34,16 +34,30 @@ order=$(api POST /v1/service-orders \
   jget 'd["id"]')
 
 # Uma foto por categoria: intenção -> PUT do arquivo exato (Content-Length assinado) -> confirmação.
+# Qualquer falha (HTTP da API, curl do PUT, confirmação) retorna != 0: quem chama precisa
+# checar, porque `x=$(add_photo ...)` como argumento de outro comando engole o `set -e`.
 add_photo() { # categoria -> id da foto confirmada
-  local intent photo_id full_url thumb_url
+  local category="$1" intent photo_id full_url thumb_url
   intent=$(api POST "/v1/service-orders/$order/photos" \
-    "{\"category\":\"$1\",\"technicianId\":$TECH_ID,\"contentType\":\"image/webp\",\"sizeBytes\":$SIZE,\"thumbnailSizeBytes\":$THUMB_SIZE,\"width\":960,\"height\":720}")
-  photo_id=$(jget 'd["photoId"]' <<<"$intent")
-  full_url=$(jget 'd["uploadUrl"]' <<<"$intent")
-  thumb_url=$(jget 'd["thumbnailUploadUrl"]' <<<"$intent")
-  curl -sS -f -o /dev/null -X PUT "$full_url" -H 'Content-Type: image/webp' --data-binary "@$FOTO"
-  curl -sS -f -o /dev/null -X PUT "$thumb_url" -H 'Content-Type: image/webp' --data-binary "@$THUMB"
-  api POST "/v1/service-orders/$order/photos/$photo_id/confirm" >/dev/null
+    "{\"category\":\"$category\",\"technicianId\":$TECH_ID,\"contentType\":\"image/webp\",\"sizeBytes\":$SIZE,\"thumbnailSizeBytes\":$THUMB_SIZE,\"width\":960,\"height\":720}") || {
+    echo "[f2_fotos_os] ERRO: intenção de foto ($category) recusada pela API." >&2
+    return 1
+  }
+  photo_id=$(jget 'd["photoId"]' <<<"$intent") || return 1
+  full_url=$(jget 'd["uploadUrl"]' <<<"$intent") || return 1
+  thumb_url=$(jget 'd["thumbnailUploadUrl"]' <<<"$intent") || return 1
+  curl -sS -f -o /dev/null -X PUT "$full_url" -H 'Content-Type: image/webp' --data-binary "@$FOTO" || {
+    echo "[f2_fotos_os] ERRO: PUT da foto ($category) na URL assinada falhou." >&2
+    return 1
+  }
+  curl -sS -f -o /dev/null -X PUT "$thumb_url" -H 'Content-Type: image/webp' --data-binary "@$THUMB" || {
+    echo "[f2_fotos_os] ERRO: PUT da miniatura ($category) na URL assinada falhou." >&2
+    return 1
+  }
+  api POST "/v1/service-orders/$order/photos/$photo_id/confirm" >/dev/null || {
+    echo "[f2_fotos_os] ERRO: confirmação da foto $photo_id ($category) falhou." >&2
+    return 1
+  }
   printf '%s' "$photo_id"
 }
 
@@ -51,14 +65,22 @@ put FOTOS_CUSTOMER "$customer"
 put FOTOS_ORDER "$order"
 put FOTOS_ORDER_CODE "OS-$(printf '%04d' "$order")"
 put FOTOS_TECH "Mariana Souza"
-put FOTOS_ENTRADA_PHOTO "$(add_photo ENTRADA)"
-put FOTOS_DEFEITO_PHOTO "$(add_photo DEFEITO)"
-put FOTOS_PRONTO_PHOTO "$(add_photo PRONTO)"
+# Atribuição antes do `put`: erro dentro de `$(...)` usado como argumento não derruba o script.
+entrada=$(add_photo ENTRADA) || exit 1
+put FOTOS_ENTRADA_PHOTO "$entrada"
+defeito=$(add_photo DEFEITO) || exit 1
+put FOTOS_DEFEITO_PHOTO "$defeito"
+pronto=$(add_photo PRONTO) || exit 1
+put FOTOS_PRONTO_PHOTO "$pronto"
 
 # Conferência do flow (flows/scripts/photos_state.js): loopback da API e chave própria
 # (autenticar com a chave do app derrubaria a sessão do navegador).
 put PHOTOS_API_URL "http://127.0.0.1:${E2E_API_PORT:-8085}"
-put PHOTOS_API_KEY "$(bash "$S/keygen.sh" --role ADMIN --name e2e-photos-check)"
+photos_key=$(bash "$S/keygen.sh" --role ADMIN --name e2e-photos-check) || {
+  echo "[f2_fotos_os] ERRO: não foi possível gerar a chave e2e-photos-check." >&2
+  exit 1
+}
+put PHOTOS_API_KEY "$photos_key"
 
 echo "[f2_fotos_os] massa gravada em $out"
 cat "$out"

@@ -1,7 +1,10 @@
 // Confere pela API (não pela tela) o que a galeria de fotos da OS fez.
 // Roda duas vezes por flow:
 //   PHASE=download  a URL assinada que o "Baixar" entregou ao navegador responde 200 com
-//                   image/webp (na Web o app abre a URL original numa aba nova);
+//                   image/webp (na Web o app abre a URL original numa aba nova: quem grava
+//                   o arquivo é o browser, fora do alcance do Maestro). O que se prova é o
+//                   contrato do storage — gateway + CORS servindo a imagem à página —, não
+//                   que o arquivo foi salvo;
 //   PHASE=deleted   a foto excluída saiu da lista, o contador caiu e a trilha de
 //                   "Fotos excluídas" registra a categoria e o técnico da exclusão.
 // Env:
@@ -73,10 +76,10 @@ if (phase === 'download') {
   if (!photo) fail('foto ' + photoId + ' não está na lista')
   var download = http.get(photo.url)
   if (!download.ok) fail('GET url assinada -> HTTP ' + download.status + ' ' + download.body)
-  var contentType = header(download.headers, 'Content-Type')
-  if (contentType.indexOf('image/') !== 0) {
+  var contentType = header(download.headers, 'Content-Type').split(';')[0].trim().toLowerCase()
+  if (contentType !== 'image/webp') {
     fail(
-      'GET url assinada devolveu Content-Type "' + contentType + '" (esperado image/*); cabeçalhos: ' +
+      'GET url assinada devolveu Content-Type "' + contentType + '" (esperado image/webp); cabeçalhos: ' +
         Object.keys(download.headers || {}).join(',')
     )
   }
