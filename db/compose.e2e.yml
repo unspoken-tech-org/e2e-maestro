@@ -1,4 +1,27 @@
 services:
+  # Gateway S3-compatível das fotos da OS (F2/WORKS-118). Mesma imagem + digest dos
+  # testes de integração da API (apps/api/src/test/.../support/S3TestServer.java):
+  # Versity S3 Gateway (Apache-2.0) sobre o backend POSIX. Um container atende todos
+  # os workers; o isolamento é por BUCKET (e2e-photos-w<k>), como o Postgres isola
+  # por database. Credenciais sintéticas de teste, nunca reais.
+  e2e-maestro-s3:
+    container_name: e2e-maestro-s3
+    image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
+    # --cors-allow-origin: o Flutter Web faz PUT/GET direto nas URLs assinadas, de outra
+    # origem (https://w<k>-web.<sessao>.localhost); sem ACAO o CanvasKit não decodifica
+    # nem a miniatura. Sem credencial/cookie na URL assinada, '*' é aceitável aqui.
+    command: ["--cors-allow-origin", "*", "posix", "/data"]
+    environment:
+      ROOT_ACCESS_KEY: ${E2E_S3_ACCESS_KEY:-e2e-photos-test-access}
+      ROOT_SECRET_KEY: ${E2E_S3_SECRET_KEY:-e2e-photos-test-secret-0123456789}
+      VGW_REGION: ${E2E_S3_REGION:-us-east-1}
+    ports:
+      - "127.0.0.1:${E2E_S3_PORT:-7070}:7070"
+    # Como o Postgres: tudo em tmpfs (efêmero, recriado por db-up). Os buckets e os
+    # objetos somem com o container, que é o desejado num harness de teste.
+    tmpfs:
+      - /data:size=256m
+
   e2e-maestro-db:
     container_name: e2e-maestro-db
     image: postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d

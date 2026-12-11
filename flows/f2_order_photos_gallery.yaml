@@ -1,0 +1,88 @@
+url: http://localhost:3000
+---
+# F2 (WORKS-118) — fotos da OS no desktop: grade por categoria, visualizador, download
+# da original e exclusão em nome de outro técnico, terminando na trilha "Fotos excluídas".
+# Massa: db/scenarios/f2_fotos_os.sh (OS aberta com 3 fotos confirmadas: ENTRADA,
+# DEFEITO e PRONTO; técnica da OS = Mariana Souza, pré-selecionada no diálogo de
+# exclusão — o flow troca para Carlos Silva para provar a escolha).
+- runFlow:
+    file: subflows/open_order.yaml
+    env:
+      ORDER: "${FOTOS_ORDER}"
+      ORDER_CODE: "${FOTOS_ORDER_CODE}"
+# Grade: contador 3/8 (limite de 8 da OS) e uma miniatura por categoria
+# (Entrada -> Defeito -> Pronto).
+- scrollUntilVisible:
+    element:
+      id: "orderDetails.photos.counter"
+    direction: DOWN
+- extendedWaitUntil:
+    visible: "3/8"
+    timeout: 10000
+- assertVisible:
+    id: "orderDetails.photos.photo.${FOTOS_ENTRADA_PHOTO}"
+- assertVisible:
+    id: "orderDetails.photos.photo.${FOTOS_DEFEITO_PHOTO}"
+- assertVisible:
+    id: "orderDetails.photos.photo.${FOTOS_PRONTO_PHOTO}"
+# Visualizador: a PRONTO é a 3ª da ordem de exibição. O título "Pronto · 3 de 3" não
+# entra na árvore de Semantics do Flutter Web (o Dialog.fullscreen expõe só as ações),
+# então o alvo é o conjunto de ações + navegação do visualizador.
+- tapOn:
+    id: "orderDetails.photos.photo.${FOTOS_PRONTO_PHOTO}"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.photos.viewer.download"
+    timeout: 10000
+- assertVisible:
+    id: "orderDetails.photos.viewer.delete"
+- assertVisible:
+    id: "orderDetails.photos.viewer.close"
+# Download: na Web o app entrega a URL assinada ao navegador (aba nova) — o arquivo quem
+# salva é o browser, fora do alcance do Maestro. O que o photos_state.js prova aqui é o
+# contrato do storage: a URL assinada servida à página responde a imagem original (e a
+# miniatura), ou seja, gateway + CORS de pé — não que o download foi gravado em disco.
+- tapOn:
+    id: "orderDetails.photos.viewer.download"
+- runScript:
+    file: scripts/photos_state.js
+    env:
+      PHASE: download
+      PHOTO_ID: ${FOTOS_PRONTO_PHOTO}
+# Exclusão: o diálogo vem com a técnica da OS e o flow escolhe outro técnico.
+- tapOn:
+    id: "orderDetails.photos.viewer.delete"
+- extendedWaitUntil:
+    visible:
+      id: "orderDetails.photos.deleteDialog.confirm"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.photos.deleteDialog.technician"
+- tapOn:
+    id: "orderDetails.photos.deleteDialog.technician.Carlos Silva"
+- tapOn:
+    id: "orderDetails.photos.deleteDialog.confirm"
+- extendedWaitUntil:
+    notVisible:
+      id: "orderDetails.photos.deleteDialog.confirm"
+    timeout: 10000
+- tapOn:
+    id: "orderDetails.photos.viewer.close"
+# Grade sem a PRONTO, contador 2/8 e a trilha de exclusão com autor e categoria.
+- extendedWaitUntil:
+    visible: "2/8"
+    timeout: 10000
+- assertNotVisible:
+    id: "orderDetails.photos.photo.${FOTOS_PRONTO_PHOTO}"
+- tapOn:
+    id: "orderDetails.photos.deletedToggle"
+- assertVisible: ".*Pronto.*excluída por Carlos Silva.*"
+# Prova pela API: a foto saiu da lista e a exclusão ficou registrada com o técnico.
+- runScript:
+    file: scripts/photos_state.js
+    env:
+      PHASE: deleted
+      PHOTO_ID: ${FOTOS_PRONTO_PHOTO}
+      EXPECT_COUNT: 2
+      EXPECT_CATEGORY: PRONTO
+      EXPECT_TECH: Carlos Silva

@@ -245,6 +245,36 @@ else
   rm -f "$RUNS_DIR/api.whatsapp"
 fi
 
+# Fotos da OS (F2/WORKS-118): a API assina URLs do bucket S3-compatível deste worker.
+# `enabled=false` mantém o comportamento antigo (operações de foto -> 502
+# photo-storage.unavailable) e dispensa o gateway.
+PHOTOS_ENV=()
+if [[ "$E2E_PHOTOS_STORAGE" == "1" ]]; then
+  # Bucket do worker: o gateway é um só para todos, o isolamento é por bucket (como o
+  # banco é por database). Idempotente: cria se faltar, nada faz se já existe.
+  if ! bash "$E2E_ROOT/scripts/s3-bucket.sh" "$E2E_S3_BUCKET" >/dev/null; then
+    echo "[api] ERRO: gateway S3 das fotos inacessível em $(e2e_s3_endpoint) (bucket $E2E_S3_BUCKET)." >&2
+    echo "[api]       Suba/repare o harness com: bash e2e-maestro/scripts/db-up.sh" >&2
+    echo "[api]       Ou suba a API sem fotos: E2E_PHOTOS_STORAGE=0 bash e2e-maestro/scripts/api-start.sh" >&2
+    cleanup_worktree
+    exit 1
+  fi
+  PHOTOS_ENV=(
+    APP_PHOTOS_STORAGE_ENABLED=true
+    APP_PHOTOS_STORAGE_ENDPOINT="$(e2e_s3_endpoint)"
+    APP_PHOTOS_STORAGE_BUCKET="$E2E_S3_BUCKET"
+    APP_PHOTOS_STORAGE_REGION="$E2E_S3_REGION"
+    APP_PHOTOS_STORAGE_PATH_STYLE=true
+    APP_PHOTOS_STORAGE_CHUNKED_ENCODING=false
+    APP_PHOTOS_STORAGE_CHECKSUM_VALIDATION=when-required
+    APP_PHOTOS_STORAGE_ACCESS_KEY="$E2E_S3_ACCESS_KEY"
+    APP_PHOTOS_STORAGE_SECRET_KEY="$E2E_S3_SECRET_KEY"
+  )
+  echo "[api] fotos: storage habilitado em $(e2e_s3_endpoint) (bucket $E2E_S3_BUCKET)."
+else
+  echo "[api] fotos: E2E_PHOTOS_STORAGE=0 (app.photos.storage.enabled=false; operações de foto respondem 502)."
+fi
+
 # Modo portless: garante o daemon do proxy de pé ANTES de resolver URLs/CORS
 # (com o proxy parado, `portless get` devolve fallback http://...:1355 em vez de https://).
 if [[ "$E2E_PORTLESS" == 1 ]]; then
@@ -280,6 +310,7 @@ echo "[api] iniciando $API_EFFECTIVE_MODE em $TARGET_DIR (porta $E2E_API_PORT, D
     WAHA_API_KEY="${WAHA_API_KEY:-}" \
     WHATSAPP_DEV_REDIRECT_TO="${WHATSAPP_DEV_REDIRECT_TO:-}" \
     WHATSAPP_DEV_ALLOWLIST="${WHATSAPP_DEV_ALLOWLIST:-}" \
+    ${PHOTOS_ENV[@]+"${PHOTOS_ENV[@]}"} \
     "${API_RUN_CMD[@]}"
 ) >>"$LOG_FILE" 2>&1 &
 
