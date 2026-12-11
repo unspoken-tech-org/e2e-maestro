@@ -16,6 +16,9 @@ _E2E_OVERRIDE_VARS=(
   E2E_RUNS_DIR
   E2E_DB_HOST E2E_DB_PORT E2E_DB_NAME E2E_DB_USER E2E_DB_PASSWORD
   E2E_DB_ADMIN_NAME
+  # Gateway S3 das fotos da OS (F2/WORKS-118): worker isola por bucket.
+  E2E_S3_HOST E2E_S3_PORT E2E_S3_REGION E2E_S3_ACCESS_KEY E2E_S3_SECRET_KEY
+  E2E_S3_BUCKET E2E_PHOTOS_STORAGE
   E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT
   E2E_API_TIMEOUT_SEC E2E_WEB_TIMEOUT_SEC E2E_WATCH_INTERVAL_SEC
   E2E_API_LOG_FILE E2E_ADMIN_API_KEY
@@ -187,6 +190,46 @@ wait_port_free() {
 E2E_WORKER="${E2E_WORKER:-1}"
 E2E_PORTS_FILE="$RUNS_DIR/ports.env"
 E2E_ROUTES_FILE="$RUNS_DIR/portless.routes"
+
+# --- Fotos da OS: gateway S3-compatível (F2/WORKS-118) -------------------------------
+# Um container (db/compose.e2e.yml) atende todos os workers; o isolamento é por
+# BUCKET, como o Postgres isola por database: e2e-photos-w<k>. O endpoint é loopback
+# em HTTP: o Chrome trata http://127.0.0.1 como origem confiável (não é mixed content
+# na página HTTPS do portless) e o Java assina a URL pelo mesmo host.
+# Credenciais sintéticas de teste (as mesmas do S3TestServer dos ITs da API).
+E2E_S3_HOST="${E2E_S3_HOST:-127.0.0.1}"
+E2E_S3_PORT="${E2E_S3_PORT:-7070}"
+E2E_S3_REGION="${E2E_S3_REGION:-us-east-1}"
+E2E_S3_ACCESS_KEY="${E2E_S3_ACCESS_KEY:-e2e-photos-test-access}"
+E2E_S3_SECRET_KEY="${E2E_S3_SECRET_KEY:-e2e-photos-test-secret-0123456789}"
+E2E_S3_BUCKET="${E2E_S3_BUCKET:-e2e-photos-w${E2E_WORKER}}"
+# E2E_PHOTOS_STORAGE=0 sobe a API com app.photos.storage.enabled=false (sem gateway).
+E2E_PHOTOS_STORAGE="${E2E_PHOTOS_STORAGE:-1}"
+
+e2e_s3_endpoint() { printf 'http://%s:%s\n' "$E2E_S3_HOST" "$E2E_S3_PORT"; }
+
+# Requisição SigV4 mínima ao gateway (curl --aws-sigv4): imprime o status HTTP.
+e2e_s3_curl() { # <método> <caminho> [arquivo de saída]
+  local method="$1" path="$2" out="${3:-/dev/null}"
+  curl -sS -o "$out" -w '%{http_code}' --max-time 10 \
+    --aws-sigv4 "aws:amz:${E2E_S3_REGION}:s3" \
+    --user "${E2E_S3_ACCESS_KEY}:${E2E_S3_SECRET_KEY}" \
+    -X "$method" "$(e2e_s3_endpoint)${path}" 2>/dev/null || true
+}
+
+# Gateway respondendo (qualquer status HTTP serve: sem assinatura ele responde 403).
+e2e_s3_healthy() {
+  local code
+  code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 3 "$(e2e_s3_endpoint)/" 2>/dev/null || true)"
+  [[ -n "$code" && "$code" != "000" ]]
+}
+
+# 200 = bucket existe e é deste gateway; 404 = ausente.
+e2e_s3_bucket_exists() { # [bucket]
+  local code
+  code="$(e2e_s3_curl HEAD "/${1:-$E2E_S3_BUCKET}")"
+  [[ "$code" == "200" ]]
+}
 
 # Var exportada pelo chamador (não vinda de .env/.env.example).
 e2e_caller_set() {

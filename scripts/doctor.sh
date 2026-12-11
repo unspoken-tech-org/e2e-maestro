@@ -80,7 +80,7 @@ check_managed_process() {
 }
 
 echo "=== e2e-maestro doctor (read-only) ==="
-echo "RUNS_DIR=$RUNS_DIR | DB=$E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME | API=:$E2E_API_PORT | PROXY=:$E2E_PROXY_PORT | WEB=:$E2E_WEB_PORT"
+echo "RUNS_DIR=$RUNS_DIR | DB=$E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME | API=:$E2E_API_PORT | PROXY=:$E2E_PROXY_PORT | WEB=:$E2E_WEB_PORT | S3=$(e2e_s3_endpoint)/$E2E_S3_BUCKET"
 
 # Contexto efetivo da stack: o que os checks abaixo vão ASSUMIR. Boa parte dos falsos
 # negativos do doctor é a stack apontando para outro modo/sessão/cache, não um bug.
@@ -215,6 +215,24 @@ if [[ "$DB_UP" == "true" ]]; then
       fail "tabela api_keys ausente no banco"
     fi
   fi
+fi
+
+# 2b) Gateway S3-compatível das fotos da OS (F2/WORKS-118). A API sobe com
+# app.photos.storage.enabled=true apontando para o bucket deste worker; sem o gateway
+# toda operação de foto responde 502 photo-storage.unavailable.
+if [[ "$E2E_PHOTOS_STORAGE" == "1" ]]; then
+  if e2e_s3_healthy; then
+    ok "gateway S3 das fotos acessível em $(e2e_s3_endpoint)"
+    if e2e_s3_bucket_exists "$E2E_S3_BUCKET"; then
+      ok "bucket '$E2E_S3_BUCKET' presente no gateway S3"
+    else
+      fail "bucket '$E2E_S3_BUCKET' ausente no gateway S3 (crie com: bash e2e-maestro/scripts/db-up.sh)"
+    fi
+  else
+    fail "gateway S3 das fotos inacessível em $(e2e_s3_endpoint) (suba com: bash e2e-maestro/scripts/db-up.sh)"
+  fi
+else
+  echo "[INFO] E2E_PHOTOS_STORAGE=0: a API sobe sem storage de fotos (operações de foto -> 502)."
 fi
 
 # 3) API Spring Boot
