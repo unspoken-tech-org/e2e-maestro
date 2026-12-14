@@ -44,12 +44,26 @@ check_contains() { # <descrição> <trecho> <texto>
 # Saída só de stdout (avisos vão para stderr) e sempre rc=0 em --groups-only.
 only() { bash "$IMPACT" --groups-only "$@" 2>/dev/null; }
 files_only() { only --files "$1"; }
-N_FULL="base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff"
+N_FULL="base A1 A2 B C D1 D2 E F G cnpj cat f2 ocom ocomoff"
 N_NONE="smoke"
 
 echo "1) --files: mapeamento do flutter-workshop-front"
 check "nova OS -> A1 A2 cat" "A1 A2 cat" "$(files_only 'lib/pages/service_orders/new_order/new_order_page.dart')"
 check "detalhe da OS -> B C D1 D2" "B C D1 D2" "$(files_only 'lib/pages/service_orders/details/service_order_details_page.dart')"
+check "fotos da OS (página) -> detalhe da OS + f2" "B C D1 D2 f2" \
+  "$(files_only 'lib/pages/service_orders/details/photos/order_photos_section.dart')"
+check "captura de fotos (sheet) -> detalhe da OS + f2" "B C D1 D2 f2" \
+  "$(files_only 'lib/pages/service_orders/details/photos/capture/photo_capture_sheet.dart')"
+check "grade de fotos do design system -> f2" "f2" \
+  "$(files_only 'lib/widgets/design_system/ws_photo_grid.dart')"
+check "visualizador de fotos do design system -> f2" "f2" \
+  "$(files_only 'lib/widgets/design_system/ws_photo_viewer.dart')"
+check "modelo da foto da OS -> f2" "f2" \
+  "$(files_only 'lib/models/service_order_photo/service_order_photo.dart')"
+check "repositório da foto da OS -> f2" "f2" \
+  "$(files_only 'lib/repositories/service_order_photo/service_order_photo_repository.dart')"
+check "serviço da foto da OS -> f2" "f2" \
+  "$(files_only 'lib/services/service_order_photo/service_order_photo_service.dart')"
 check "lista de OS -> F" "F" "$(files_only 'lib/pages/service_orders/list/service_orders_list_page.dart')"
 check "home -> F ocom" "F ocom" "$(files_only 'lib/pages/home/controllers/home_controller.dart')"
 check "settings -> base" "base" "$(files_only 'lib/pages/settings/settings_page.dart')"
@@ -74,6 +88,14 @@ check "ServiceOrderService -> A1 A2 B C D1 D2 F cat" "A1 A2 B C D1 D2 F cat" "$(
 check "CustomerService -> base E cnpj" "base E cnpj" "$(files_only "$API/service/CustomerService.java")"
 check "CustomerContactService -> base A1 A2 D1 D2" "base A1 A2 D1 D2" "$(files_only "$API/service/CustomerContactService.java")"
 check "NotificationTemplateService -> ocom ocomoff" "ocom ocomoff" "$(files_only "$API/service/NotificationTemplateService.java")"
+check "ServiceOrderPhotoService -> f2 + grupos da OS" "A1 A2 B C D1 D2 F cat f2" \
+  "$(files_only "$API/service/ServiceOrderPhotoService.java")"
+check "ServiceOrderPhotoController -> f2 + grupos da OS" "A1 A2 B C D1 D2 F cat f2" \
+  "$(files_only "$API/controller/ServiceOrderPhotoController.java")"
+check "model ServiceOrderPhoto -> f2 + grupos da OS" "A1 A2 B C D1 D2 F cat f2" \
+  "$(files_only "$API/model/ServiceOrderPhoto.java")"
+check "dto de intenção de upload (*Photo*) -> f2 + grupos da OS" "A1 A2 B C D1 D2 F cat f2" \
+  "$(files_only "$API/dto/photo/PhotoUploadIntent.java")"
 check "WhatsApp provider (notification) -> ocom ocomoff" "ocom ocomoff" "$(files_only "$API/notification/whatsapp/WahaWhatsAppNotificationProvider.java")"
 check "DeviceStatisticsController -> F ocom" "F ocom" "$(files_only "$API/controller/DeviceStatisticsController.java")"
 check "migration -> matriz completa" "$N_FULL" "$(files_only 'apps/api/src/main/resources/db/migration/postgresql/V27__x.sql')"

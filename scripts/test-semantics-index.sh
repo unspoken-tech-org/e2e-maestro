@@ -430,6 +430,104 @@ check_has "Caso 8b: rejeita sufixo inventado" "id 'page.similar.naoExiste'" "$OU
 check_has "Caso 8b: rejeita sufixo após a opção" "id 'page.similar.option.\${ID}.naoExiste'" "$OUT8_FAIL"
 check_has "Caso 8b: campo homônimo de outra classe não vale" "id 'page.other.createAnyway'" "$OUT8_FAIL"
 
+# --- Caso 9: prefixo de fora de widget só expande onde o valor chega ----------------
+# `const _prefix = '...'` no topo do arquivo (fora de qualquer widget): compõe no próprio
+# arquivo e nos widgets que RECEBEM o valor por argumento — nunca com os sufixos de
+# qualquer outro widget do front (o bug dos ids inventados `photos.option.<id>`).
+front c9 widgets/ws_photo_grid.dart <<'DART'
+class WsPhotoGrid extends StatelessWidget {
+  final String semanticsPrefix;
+  const WsPhotoGrid({required this.semanticsPrefix});
+  Widget build(BuildContext context) => Semantics(
+    identifier: '$semanticsPrefix.photo.${photo.id}',
+  );
+}
+DART
+
+front c9 widgets/ws_photo_viewer.dart <<'DART'
+class WsPhotoViewer extends StatelessWidget {
+  final String semanticsPrefix;
+  const WsPhotoViewer({required this.semanticsPrefix});
+  Widget build(BuildContext context) => Semantics(
+    identifier: '$semanticsPrefix.close',
+  );
+}
+DART
+
+front c9 widgets/similar_dialog.dart <<'DART'
+class SimilarDialog extends StatelessWidget {
+  final String semanticsPrefix;
+  const SimilarDialog({required this.semanticsPrefix});
+  Widget build(BuildContext context) => Column(children: [
+    Semantics(identifier: '$semanticsPrefix.createAnyway'),
+    Semantics(identifier: '$semanticsPrefix.option.${option.id}'),
+  ]);
+}
+DART
+
+front c9 pages/photos_page.dart <<'DART'
+const _prefix = 'orderDetails.photos';
+
+class PhotosPage extends StatelessWidget {
+  Widget build(BuildContext context) => Column(children: [
+    Semantics(identifier: '$_prefix.counter'),
+    Semantics(identifier: '$_prefix.card.${card.id}'),
+    WsPhotoGrid(semanticsPrefix: _prefix),
+    WsPhotoViewer(semanticsPrefix: '$_prefix.viewer'),
+  ]);
+}
+DART
+
+front c9 pages/capture_sheet.dart <<'DART'
+const _prefix = 'orderDetails.photos.sheet';
+
+class CaptureSheet extends StatelessWidget {
+  Widget build(BuildContext context) => Semantics(identifier: '$_prefix.camera');
+}
+DART
+
+flow c9 ok.yaml <<'YAML'
+appId: com.example.app
+---
+- tapOn:
+    id: "orderDetails.photos.photo.${PHOTO_ID}"
+- tapOn:
+    id: "orderDetails.photos.counter"
+- tapOn:
+    id: "orderDetails.photos.card.${CARD_ID}"
+- tapOn:
+    id: "orderDetails.photos.viewer.close"
+- tapOn:
+    id: "orderDetails.photos.sheet.camera"
+YAML
+OUT9_OK="$TMP/c9_ok.out"
+bash "$IDX" --front-dir "$TMP/c9" --flows-dir "$TMP/c9/flows" --check-flows >"$OUT9_OK" 2>&1
+check "Caso 9a: ids realmente compostos expandem" "0" "$?"
+
+flow c9 fail.yaml <<'YAML'
+appId: com.example.app
+---
+- tapOn:
+    id: "orderDetails.photos.option.${OPTION_ID}"
+- tapOn:
+    id: "orderDetails.photos.createAnyway"
+- tapOn:
+    id: "orderDetails.photos.sheet.photo.${PHOTO_ID}"
+- tapOn:
+    id: "orderDetails.photos.sheet.viewer.close"
+YAML
+OUT9_FAIL="$TMP/c9_fail.out"
+bash "$IDX" --front-dir "$TMP/c9" --flows-dir "$TMP/c9/flows" --check-flows >"$OUT9_FAIL" 2>&1
+check "Caso 9b: sufixo de outro widget não combina com o prefixo" "1" "$?"
+check_has "Caso 9b: rejeita sufixo dinâmico de outro widget" \
+  "id 'orderDetails.photos.option.\${OPTION_ID}'" "$OUT9_FAIL"
+check_has "Caso 9b: rejeita sufixo estático de outro widget" \
+  "id 'orderDetails.photos.createAnyway'" "$OUT9_FAIL"
+check_has "Caso 9b: rejeita grade do prefixo de outro arquivo" \
+  "id 'orderDetails.photos.sheet.photo.\${PHOTO_ID}'" "$OUT9_FAIL"
+check_has "Caso 9b: rejeita viewer derivado de outro arquivo" \
+  "id 'orderDetails.photos.sheet.viewer.close'" "$OUT9_FAIL"
+
 if (( fails > 0 )); then
   echo "test-semantics-index.sh: $fails falha(s)"
   exit 1

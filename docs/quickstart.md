@@ -9,7 +9,8 @@ Execute sempre a partir da raiz do workspace (`workshop-fe-be`):
 # 0. Primeira vez: garanta .env criado a partir de .env.example
 cp -n e2e-maestro/.env.example e2e-maestro/.env
 
-# 1. Subir PostgreSQL isolado (porta 5545, tmpfs)
+# 1. Subir infraestrutura isolada: PostgreSQL (5545) + gateway S3 das fotos (7070), ambos tmpfs,
+#    com o bucket e2e-photos-w<k> do worker
 bash e2e-maestro/scripts/db-up.sh
 
 # 2. Subir API (escolha UMA opção):

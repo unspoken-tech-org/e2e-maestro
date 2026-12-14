@@ -21,9 +21,13 @@ Crie `e2e-maestro/.env` a partir de `e2e-maestro/.env.example`:
 
 ## 2. Banco de Dados (`db-*.sh` e `sql.sh`)
 
+O `db-up.sh` sobe dois containers do mesmo compose (`db/compose.e2e.yml`): o Postgres e o
+gateway S3-compatível das fotos da OS (Versity S3 Gateway, mesma imagem + digest dos
+testes de integração da API), e garante o bucket do worker atual.
+
 | Comando | O que faz | Quando usar |
 | :--- | :--- | :--- |
-| `bash e2e-maestro/scripts/db-up.sh` | Sobe o container `e2e-maestro-db` (`tmpfs`, `TZ=America/Sao_Paulo`, `LC_ALL=C.UTF-8`) e aguarda healthcheck | Início da sessão |
+| `bash e2e-maestro/scripts/db-up.sh` | Sobe `e2e-maestro-db` (`tmpfs`, `TZ=America/Sao_Paulo`, `LC_ALL=C.UTF-8`) + `e2e-maestro-s3`, espera o healthcheck e cria o bucket das fotos | Início da sessão |
 | `bash e2e-maestro/scripts/db-reset.sh` | `TRUNCATE ... RESTART IDENTITY CASCADE` em todas as tabelas `public` **exceto** `flyway_schema_history` | Entre testes no mesmo schema |
 | `bash e2e-maestro/scripts/db-seed.sh [--reset] [cenario.sql ...]` | Valida `flyway_schema_history` vs `db/metadata.env` e aplica `db/sql/00_*.sql .. 99_*.sql` + cenários opcionais | Preparar massa limpa antes de um flow |
 | `bash e2e-maestro/scripts/db-recreate.sh` | `docker compose down --volumes` + `up -d --wait` | Troca de branch/tag da API com migrations diferentes |
@@ -31,6 +35,13 @@ Crie `e2e-maestro/.env` a partir de `e2e-maestro/.env.example`:
 | `bash e2e-maestro/scripts/sql.sh --tables` | Lista tabelas `public` | Inspeção rápida |
 | `bash e2e-maestro/scripts/sql.sh --schema <tabela>` | Executa `\d+ <tabela>` | Descobrir colunas/constraints após migration nova |
 | `bash e2e-maestro/scripts/sql.sh "SELECT ..."` | Executa query ad-hoc | Validar persistência ou investigar estado |
+
+### Gateway S3 das fotos (`s3-bucket.sh`)
+
+- O container `e2e-maestro-s3` (porta `E2E_S3_PORT`, default `7070`, `tmpfs`) atende todos os workers; o isolamento é por **bucket**, como o banco é por database: `e2e-photos-w<k>` (`E2E_S3_BUCKET`).
+- `bash e2e-maestro/scripts/s3-bucket.sh [bucket...]` cria o bucket de forma idempotente (chamado por `db-up.sh`, `workers-up.sh` e `api-start.sh`).
+- A API sobe com `APP_PHOTOS_STORAGE_*` apontando para esse endpoint/bucket (`api-start.sh`). O endpoint é loopback em HTTP de propósito: o Chrome trata `http://127.0.0.1` como origem confiável (não é mixed content na página HTTPS do portless) e o Java assina a URL pelo mesmo host.
+- `E2E_PHOTOS_STORAGE=0` sobe a API com `app.photos.storage.enabled=false` (operações de foto respondem `502 photo-storage.unavailable`) e dispensa o gateway.
 
 ---
 

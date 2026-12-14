@@ -88,6 +88,7 @@ worker_env() {
     cat <<EOF
 export E2E_RUNS_DIR=$E2E_ROOT/.runs
 export E2E_DB_NAME=workshop_db
+export E2E_S3_BUCKET=e2e-photos-w1
 export E2E_API_PORT=8085
 export E2E_PROXY_PORT=8086
 export E2E_WEB_PORT=3000
@@ -98,6 +99,7 @@ EOF
     cat <<EOF
 export E2E_RUNS_DIR=$E2E_ROOT/.runs/w$k
 export E2E_DB_NAME=workshop_db_w$k
+export E2E_S3_BUCKET=e2e-photos-w$k
 export E2E_API_PORT=$((8085 + (k - 1) * 10))
 export E2E_PROXY_PORT=$((8086 + (k - 1) * 10))
 export E2E_WEB_PORT=$((3000 + (k - 1) * 2))
@@ -117,6 +119,9 @@ worker_env_portless() {
     export E2E_RUNS_DIR="$E2E_ROOT/.runs"
     export E2E_STORAGE_NAMESPACE=e2e_maestro
     export E2E_DB_NAME=workshop_db
+    # O bucket também é do worker (como o database): herdado do shell pai (w1) ele
+    # venceria o default de lib.sh e todos os workers cairiam no mesmo bucket.
+    export E2E_S3_BUCKET=e2e-photos-w$k
     if (( k > 1 )); then
       export E2E_RUNS_DIR="$E2E_ROOT/.runs/w$k"
       export E2E_STORAGE_NAMESPACE="e2e_maestro_w$k"
@@ -129,6 +134,7 @@ worker_env_portless() {
     source "$SCRIPTS/lib.sh" >/dev/null
     printf 'export E2E_RUNS_DIR=%s\n' "$E2E_RUNS_DIR"
     printf 'export E2E_DB_NAME=%s\n' "$E2E_DB_NAME"
+    printf 'export E2E_S3_BUCKET=%s\n' "$E2E_S3_BUCKET"
     printf 'export E2E_WORKER=%s\n' "$E2E_WORKER"
     printf 'export E2E_API_PORT=%s\n' "$E2E_API_PORT"
     printf 'export E2E_PROXY_PORT=%s\n' "$E2E_PROXY_PORT"
@@ -303,6 +309,14 @@ up_worker() {
     mkdir -p "$E2E_RUNS_DIR"
     echo "[workers] === w$K: db=$E2E_DB_NAME api=:$E2E_API_PORT proxy=:$E2E_PROXY_PORT web=:$E2E_WEB_PORT runs=${E2E_RUNS_DIR#"$E2E_ROOT"/}${API_REF:+ ref=$API_REF}${FRONT_REF:+ front-ref=$FRONT_REF}$([[ "$E2E_PORTLESS" == 1 ]] && echo " sessao=$E2E_SESSION web=$(e2e_web_url)") ==="
     bash "$SCRIPTS/db-create-worker.sh" "$E2E_DB_NAME" | grep -v '^\[db-create-worker\] para usar' || true
+    # Bucket das fotos do worker (F2/WORKS-118): um gateway para todos, um bucket por
+    # worker — mesmo isolamento do banco. O api-start.sh reconfere de forma idempotente;
+    # com E2E_PHOTOS_STORAGE=0 não há gateway (a API sobe sem storage).
+    if [[ "$E2E_PHOTOS_STORAGE" == "1" ]]; then
+      bash "$SCRIPTS/s3-bucket.sh" "$E2E_S3_BUCKET" | grep -v '^\[s3-bucket\] para usar' || true
+    else
+      echo "[workers] w$K: E2E_PHOTOS_STORAGE=0 — sem bucket S3 das fotos."
+    fi
     # Workers já saudáveis foram conferidos antes (pré-checagem): aqui só sobe.
     ensure_component api E2E_API_PORT api_healthy "$SCRIPTS/api-start.sh" ${API_REF:+--ref "$API_REF"}
     ensure_component proxy E2E_PROXY_PORT proxy_healthy "$SCRIPTS/proxy-start.sh"

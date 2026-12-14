@@ -8,6 +8,7 @@
 #   bash e2e-maestro/scripts/run-suite.sh smoke              # sanidade rápida (5 flows); fora do default
 #   bash e2e-maestro/scripts/run-suite.sh --list             # lista grupos disponíveis
 #   bash e2e-maestro/scripts/run-suite.sh ocom               # operação comercial da OS (WORKS-17)
+#   bash e2e-maestro/scripts/run-suite.sh f2                 # fotos da OS no desktop (F2/WORKS-118)
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 2           # suíte completa em 2 workers paralelos
 #   bash e2e-maestro/scripts/run-suite.sh --jobs 3 A D F     # grupos escolhidos em até 3 workers
 #   bash e2e-maestro/scripts/run-suite.sh --dry-run --jobs 3 # imprime a distribuição LPT sem rodar nada
@@ -64,7 +65,7 @@
 # gravados nesses arquivos (um por worker ou o consolidado -all). O resumo de toda
 # suíte com grupo vermelho imprime esse comando pronto.
 #
-# Grupos disponíveis: base, A1, A2, B, C, D1, D2, E, F, G, cnpj, cat, ocom, ocomoff, smoke
+# Grupos disponíveis: base, A1, A2, B, C, D1, D2, E, F, G, cnpj, cat, f2, ocom, ocomoff, smoke
 # Aliases: A (= A1 A2), D (= D1 D2) e legib (já roda dentro de base; avulso ainda roda).
 # `smoke` fica fora do default (SELECTED abaixo) de propósito: são flows já cobertos
 # pelos lotes A/C/F/cnpj e rodá-lo junto duplicaria cada um deles.
@@ -186,6 +187,12 @@ CAT_FLOWS=(
   f28_catalog_no_brand_no_model.yaml
 )
 
+# Módulo fotos da OS (F2/WORKS-118): galeria no desktop com massa criada pela API
+# (intenção -> PUT na URL assinada -> confirmação) e o gateway S3 do harness.
+F2_FLOWS=(
+  f2_order_photos_gallery.yaml
+)
+
 # Módulo operação comercial da OS (WORKS-17): alertas da Home, ciclo médio,
 # atalhos wa.me/registro assistido e templates/notificações automáticas.
 OCOM_FLOWS=(
@@ -234,6 +241,7 @@ group_tsv_names() {
     F|f) echo lote_f ;;
     cnpj|CNPJ) echo cnpj ;;
     cat|CAT) echo cat ;;
+    f2|F2) echo f2 ;;
     ocom|OCOM) echo ocom ;;
     ocomoff|OCOMOFF) echo ocomoff ;;
     legib|LEGIB) echo legib ;;
@@ -259,6 +267,7 @@ group_flows() {
     F|f) echo "${LOTE_F_FLOWS[@]}" ;;
     cnpj|CNPJ) echo "${CNPJ_FLOWS[@]}" ;;
     cat|CAT) echo "${CAT_FLOWS[@]}" ;;
+    f2|F2) echo "${F2_FLOWS[@]}" ;;
     ocom|OCOM) echo "${OCOM_FLOWS[@]}" ;;
     ocomoff|OCOMOFF) echo "${OCOMOFF_FLOWS[@]}" ;;
     legib|LEGIB) echo "${LEGIB_FLOWS[@]}" ;;
@@ -292,6 +301,7 @@ group_weight() {
     G|g) echo 95 ;;
     cnpj|CNPJ) echo 90 ;;
     cat|CAT) echo 80 ;;
+    f2|F2) echo 40 ;;  # 1 flow (13 s) + seed/cenário
     C|c) echo 73 ;;
     B|b) echo 47 ;;
     ocomoff|OCOMOFF) echo 30 ;;
@@ -640,7 +650,7 @@ if [[ "${RUN_SUITE_SOURCE_ONLY:-0}" == "1" ]]; then
 fi
 
 if [[ "${1:-}" == "--list" ]]; then
-  echo "Grupos: base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff smoke"
+  echo "Grupos: base A1 A2 B C D1 D2 E F G cnpj cat f2 ocom ocomoff smoke"
   echo "Aliases: A (= A1 A2) D (= D1 D2) legib (já roda dentro de base)"
   echo "smoke: ${SMOKE_BATCHES[*]}"
   exit 0
@@ -656,7 +666,7 @@ ARGS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --list)
-      echo "Grupos: base A1 A2 B C D1 D2 E F G cnpj cat ocom ocomoff smoke"
+      echo "Grupos: base A1 A2 B C D1 D2 E F G cnpj cat f2 ocom ocomoff smoke"
       echo "Aliases: A (= A1 A2) D (= D1 D2) legib (já roda dentro de base)"
       echo "smoke: ${SMOKE_BATCHES[*]}"
       exit 0
@@ -729,7 +739,7 @@ if (( ${#RERUN_FILES[@]} > 0 )); then
   fi
   echo "=== --rerun-failed: grupos com falha NOVA: ${SELECTED[*]} ==="
 elif [[ ${#ARGS[@]} -eq 0 ]]; then
-  SELECTED=(base A B C D E F cnpj cat ocom ocomoff G)
+  SELECTED=(base A B C D E F cnpj cat f2 ocom ocomoff G)
 else
   SELECTED=("${ARGS[@]}")
 fi
@@ -831,6 +841,7 @@ run_group() {
     F|f)  bash "$E2E_ROOT/scripts/run-flows.sh" lote_f onda2_lote_f.sh "${LOTE_F_FLOWS[@]}" ;;
     cnpj|CNPJ) bash "$E2E_ROOT/scripts/run-flows.sh" cnpj w2f2_cnpj.sh "${CNPJ_FLOWS[@]}" ;;
     cat|CAT) bash "$E2E_ROOT/scripts/run-flows.sh" cat f28_catalogo_duplicatas.sh "${CAT_FLOWS[@]}" ;;
+    f2|F2) bash "$E2E_ROOT/scripts/run-flows.sh" f2 f2_fotos_os.sh "${F2_FLOWS[@]}" ;;
     ocom|OCOM)
       # WhatsApp automático (Fake WAHA WORKING + API com WAHA) só durante o grupo;
       # waha-group.sh down desfaz o que o up mexeu e os demais grupos seguem com noop.

@@ -47,7 +47,10 @@ Widgets do front montam ids por composição (`'$semanticsPrefix.close'`,
 `'$semanticsIdentifier.$item'`); isso não gera linha no índice — o verificador expande a
 composição na hora de casar os `id:` dos flows, seguindo o nome do prefixo/identificador
 recebido por cada widget, inclusive quando um objeto o carrega até lá
-(`Dialog.show(semanticsPrefix: check.dialogSemanticsPrefix)`). Nada de identificador hardcoded aqui.
+(`Dialog.show(semanticsPrefix: check.dialogSemanticsPrefix)`). Prefixo declarado fora de
+qualquer widget (`const _prefix = '...'` no topo do arquivo) só expande no próprio arquivo
+e no widget que o recebe por argumento (`WsPhotoGrid(semanticsPrefix: _prefix)`): sufixo de
+outro widget não vira id. Nada de identificador hardcoded aqui.
 
 No modo `--check-flows`:
   * `id:` literal (inclusive com `${VAR}` Maestro, comparado ao template) precisa casar
@@ -340,6 +343,8 @@ def enclosing_call_widget(masked, arg_pos):
 
 
 FORWARD = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*[!?]?\.\s*([A-Za-z_][A-Za-z0-9_]*)\s*$")
+# Argumento entregue por variável simples: `semanticsPrefix: _prefix`.
+PASS_VALUE = re.compile(r"^\s*([A-Za-z_][A-Za-z0-9_]*)\s*[!?]?\s*$")
 
 
 def declared_type(masked, name, pos):
@@ -378,6 +383,7 @@ def collect_index():
     bases = []       # (template, nome, papel, caller_widget, arquivo, linha)
     comps = []       # (resto, nome, papel, arg, comp_widget, callee_widget, arquivo, linha)
     forwards = []    # (classe do objeto, campo, argumento, papel, widget que recebe)
+    passes = []      # (arquivo, nome, papel, widget) que RECEBE um prefixo por argumento
     delegates = {}   # widget pai -> set(widget filho que recebe semanticsIdentifier/Prefix repassado)
 
     for path in dart_files:
@@ -475,6 +481,16 @@ def collect_index():
                         holder, normalize_name(fwd.group(2)), normalize_name(name),
                         role, caller_widget,
                     ))
+            # Valor entregue por variável: `WsPhotoGrid(semanticsPrefix: _prefix)` — o
+            # widget construído é quem RECEBE o prefixo. É o que escopa o prefixo
+            # declarado fora de qualquer widget (`const _prefix = '...'` no topo do
+            # arquivo) aos widgets que de fato o recebem.
+            if not found_lit and caller_widget:
+                pv = PASS_VALUE.match(masked[m.end():k])
+                if pv:
+                    passes.append(
+                        (rel, normalize_name(pv.group(1)), role, caller_widget)
+                    )
             # Repasse de `semanticsIdentifier`/`semanticsPrefix` do widget pai ao filho:
             # ex.: `NotifyCustomerControls(semanticsPrefix: _prefix)`.
             if not found_lit and caller_widget and (role == PREFIX or normalize_name(name) in BASE_ARGS):
@@ -533,7 +549,7 @@ def collect_index():
             if caller == holder and bname == field:
                 bases.append((tpl, arg, role, target, rel, line))
 
-    return entries, bases, comps, delegates, len(dart_files)
+    return entries, bases, comps, delegates, passes, len(dart_files)
 
 
 def reachable_widgets(root, delegates):
@@ -551,33 +567,66 @@ def reachable_widgets(root, delegates):
     return seen
 
 
-def widget_matches(caller_widget, comp_widget, comp_rest, delegates):
-    """Restringe composição ao widget (ou sub-widget delegado) que a declara."""
+def receivers_of(rel, bname, b_role, passes, delegates):
+    """Widgets que recebem este prefixo por argumento (`X(semanticsPrefix: _prefix)`)."""
+    out = set()
+    for prel, pname, prole, target in passes:
+        if prel != rel or prole != b_role or not target:
+            continue
+        if not compatible(b_role, pname, bname):
+            continue
+        out |= reachable_widgets(target, delegates)
+    return out
+
+
+def widget_matches(
+    caller_widget, comp_widget, comp_rest, delegates, comp_rel=None, base=None
+):
+    """Restringe composição ao widget (ou sub-widget delegado) que a declara.
+
+    `base` = (arquivo, widgets que recebem o valor), só para bases declaradas fora de
+    qualquer widget (ex.: `const _prefix = 'orderDetails.photos'` no topo do arquivo):
+    esse valor (const privada) só é composto no próprio arquivo ou no widget que o
+    recebe por argumento — nunca com os sufixos de qualquer widget do front.
+    """
     if comp_widget and caller_widget:
         return comp_widget in reachable_widgets(caller_widget, delegates)
-    # Sufixos dinâmicos (`.$item`, `.${_semanticsKeyOf(item)}`) só expandem com match
-    # explícito do widget chamador quando declarados dentro de uma classe de widget.
+    if base is not None:
+        base_rel, receivers = base
+        # No próprio arquivo a const está em escopo: qualquer widget dele compõe
+        # (`'$_prefix.upload.${upload.number}'` na mesma página).
+        if comp_rel is not None and comp_rel == base_rel:
+            return True
+        # Fora do arquivo, só quem recebe o valor por argumento: sem isso um prefixo de
+        # arquivo inventaria ids com o sufixo de qualquer widget do front.
+        return bool(comp_widget) and comp_widget in receivers
+    # Sufixos dinâmicos só expandem com match explícito do widget chamador.
     if is_dynamic(comp_rest) and comp_widget:
         return False
     return True
 
 
-def expand_composition(bases, comps, delegates):
+def expand_composition(bases, comps, delegates, passes):
     """Ids que só existem em runtime: `<base><sufixo>` dos widgets do front."""
     expanded = set()
     for tpl, bname, b_role, caller_widget, rel, line in bases:
         if b_role != PREFIX and bname not in BASE_ARGS:
             continue
-        for rest, cname, c_role, _arg, comp_widget, _c_callee, _crel, _cline in comps:
+        base = None
+        if not caller_widget:
+            base = (rel, receivers_of(rel, bname, b_role, passes, delegates))
+        for rest, cname, c_role, _arg, comp_widget, _c_callee, crel, _cline in comps:
             if b_role != c_role or not compatible(c_role, cname, bname):
                 continue
-            if not widget_matches(caller_widget, comp_widget, rest, delegates):
+            if not widget_matches(
+                caller_widget, comp_widget, rest, delegates, crel, base
+            ):
                 continue
             expanded.add((tpl + rest, rel, line))
     # Segundo nível: `semanticsIdentifier: '$_prefix.messageInput'` dentro de um widget
     # composto passa o id derivado para o widget filho (ex.: `CustomDropdown...`).
     derived = set()
-    for rest, cname, c_role, arg, comp_widget, c_callee, _crel, _cline in comps:
+    for rest, cname, c_role, arg, comp_widget, c_callee, crel, _cline in comps:
         if arg not in BASE_ARGS or is_dynamic(rest):
             continue
         for tpl, bname, b_role, caller_widget, rel, line in bases:
@@ -585,13 +634,24 @@ def expand_composition(bases, comps, delegates):
                 continue
             if b_role != c_role or not compatible(c_role, cname, bname):
                 continue
-            if not widget_matches(caller_widget, comp_widget, rest, delegates):
+            base = None
+            if not caller_widget:
+                base = (rel, receivers_of(rel, bname, b_role, passes, delegates))
+            if not widget_matches(
+                caller_widget, comp_widget, rest, delegates, crel, base
+            ):
                 continue
             derived.add((tpl + rest, c_callee, rel, line))
     expanded |= {(tpl, rel, line) for tpl, _callee, rel, line in derived}
     for tpl, callee_widget, rel, line in derived:
         for rest, cname, _c_role, _arg, comp_widget, _c2_callee, _crel, _cline in comps:
-            if not compatible(IDENTIFIER, cname, "semanticsidentifier"):
+            # O id derivado pode ser um prefixo (ex.: `'$_prefix.viewer'` entregue a
+            # `WsPhotoViewer(semanticsPrefix: ...)`), então as composições do widget que
+            # o recebe incluem tanto `semanticsIdentifier` quanto `semanticsPrefix`.
+            if not (
+                compatible(IDENTIFIER, cname, "semanticsidentifier")
+                or compatible(PREFIX, cname, "semanticsprefix")
+            ):
                 continue
             if not widget_matches(callee_widget, comp_widget, rest, delegates):
                 continue
@@ -705,7 +765,7 @@ def flow_verdict(value, compiled_rows):
     return "missing"
 
 
-entries, bases, comps, delegates, dart_files = collect_index()
+entries, bases, comps, delegates, passes, dart_files = collect_index()
 index_rows = to_rows(entries)
 
 if check_flows:
@@ -714,7 +774,7 @@ if check_flows:
             "semantics-index.sh: diretório de flows ausente: %s\n" % flows_dir
         )
         sys.exit(2)
-    check_rows = index_rows + to_rows(expand_composition(bases, comps, delegates))
+    check_rows = index_rows + to_rows(expand_composition(bases, comps, delegates, passes))
     compiled_rows = compile_rows(check_rows)
     selectors = collect_flow_selectors()
     orphans, var_only, text_like, audited = [], 0, 0, 0
