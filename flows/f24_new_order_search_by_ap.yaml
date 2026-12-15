@@ -7,12 +7,14 @@ url: http://localhost:3000
     env:
       QUERY: AP-${CARLA_DEVICE}
 # O card do lookup reutiliza o nó de Semantics e pode manter resource-id obsoleto
-# após as buscas incrementais; a asserção/tap usam o texto do card.
+# após as buscas incrementais (só o sufixo muda): o tap casa o prefixo do id + o texto do card.
 - extendedWaitUntil:
-    visible: ".*11988880001.*"
+    visible: ".*98888-0001.*"
     timeout: 15000
-- assertNotVisible: ".*11988880002.*"
-- tapOn: ".*11988880001.*"
+- assertNotVisible: ".*98888-0002.*"
+- tapOn:
+    id: "newOrder\\.customerCard\\..*"
+    text: ".*98888-0001.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.deviceCard.AP-${CARLA_DEVICE}"

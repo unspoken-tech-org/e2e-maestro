@@ -7,7 +7,7 @@ url: http://localhost:3000
     env:
       ORDER: "${ANA_ORDER}"
       ORDER_CODE: "${ANA_ORDER_CODE}"
-- assertVisible: "OS #${ANA_ORDER} encerrada como Entregue"
+- assertVisible: "OS-0*${ANA_ORDER} encerrada como Entregue"
 - assertVisible:
     id: "orderDetails.statusLocked"
 - assertNotVisible:

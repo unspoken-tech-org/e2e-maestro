@@ -7,7 +7,7 @@ url: http://localhost:3000
     env:
       ORDER: "${GABRIEL_ORDER}"
       ORDER_CODE: "${GABRIEL_ORDER_CODE}"
-- assertVisible: "OS #${GABRIEL_ORDER} encerrada como Descartado"
+- assertVisible: "OS-0*${GABRIEL_ORDER} encerrada como Descartado"
 - tapOn:
     id: "orderDetails.undoClosure"
 - extendedWaitUntil:
@@ -21,6 +21,6 @@ url: http://localhost:3000
       id: "orderDetails.edit"
     timeout: 15000
 - assertVisible: ".*Pronto.*"
-- assertNotVisible: "OS #${GABRIEL_ORDER} encerrada como Descartado"
+- assertNotVisible: "OS-0*${GABRIEL_ORDER} encerrada como Descartado"
 # M9/R38 (decisão 13): desfazer o descarte restaura o prazo de garantia anterior
 - assertVisible: "Garantia: 90 dias após entrega"

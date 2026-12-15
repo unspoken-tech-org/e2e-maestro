@@ -1,8 +1,8 @@
 url: http://localhost:3000
 ---
 # R52 — Scroll infinito de 12 e rodapé "Fim da lista · N OS"; busca/filtro volta à pág. 1 (A32).
-# Massa: db/scenarios/onda2_lote_f.sh (Vanessa Lote F: 15 OS com entrada de 1 a 15 dias
-# atrás; a de 15 dias está ENTREGUE para o filtro de status).
+# Massa: db/scenarios/onda2_lote_f.sh (Vanessa Lote F: 30 OS com entrada de 1 a 30 dias
+# atrás; a de 30 dias está ENTREGUE para o filtro de status).
 - runFlow: subflows/boot_home.yaml
 - tapOn:
     id: "drawer.orders"
@@ -15,9 +15,10 @@ url: http://localhost:3000
 - extendedWaitUntil:
     visible: "OS encontradas: ${R52_TOTAL}"
     timeout: 15000
-# A 1ª página traz 12 OS (1d..12d): a 13ª ainda não está carregada e o rodapé final não existe.
+# As 12 OS da 1ª página não enchem a grade de 3 colunas, então o app já pede a 2ª; a 25ª
+# (3ª página) ainda não está carregada e o rodapé final não existe.
 - assertNotVisible:
-    id: "ordersList.card.${VANESSA_ORDER_13}"
+    id: "ordersList.card.${VANESSA_ORDER_25}"
 - assertNotVisible:
     id: "ordersList.endOfList"
 - scrollUntilVisible:
@@ -27,10 +28,16 @@ url: http://localhost:3000
     timeout: 60000
 - assertVisible: "Fim da lista · ${R52_TOTAL} OS"
 - assertVisible:
-    id: "ordersList.card.${VANESSA_ORDER_13}"
+    id: "ordersList.card.${VANESSA_ORDER_25}"
 - assertVisible:
-    id: "ordersList.card.${VANESSA_ORDER_15}"
-# A32: com a 2ª página carregada, filtrar ENTREGUE precisa voltar à pág. 1 (1 OS).
+    id: "ordersList.card.${VANESSA_ORDER_30}"
+# A32: com todas as páginas carregadas, filtrar ENTREGUE precisa voltar à pág. 1 (1 OS).
+# No DS v2 a barra de filtros rola junto com a lista: volta ao topo para alcançá-la.
+- scrollUntilVisible:
+    element:
+      id: "ordersList.advancedButton"
+    direction: UP
+    timeout: 30000
 - runFlow: subflows/orders_filters_open.yaml
 - tapOn:
     id: "ordersList.panel.statusChip.ENTREGUE"
@@ -41,7 +48,7 @@ url: http://localhost:3000
 - assertVisible:
     id: "ordersList.card.${VANESSA_DELIVERED_ORDER}"
 - assertVisible: "Fim da lista · 1 OS"
-# Limpar o filtro mantém a busca e volta ao total (12 carregadas + paginação)
+# Limpar o filtro mantém a busca e volta ao total (1ª página + paginação)
 - tapOn:
     id: "ordersList.strip.clearAll"
 - extendedWaitUntil:

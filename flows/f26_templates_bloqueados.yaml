@@ -142,7 +142,7 @@ url: http://localhost:3000
     visible:
       id: "newOrder.problemInput"
     timeout: 15000
-- assertVisible: "Passo 3 — Dados da Ordem de Serviço"
+- assertVisible: "Dados da Ordem de Serviço"
 # WORKS-24/25/26: template habilitado pelo cenário + WhatsApp em noop/desconectado
 # => o checkbox continua visível, mas bloqueado, com o aviso; o seletor de
 # telefone (newOrder.notifyPhone) não é oferecido enquanto o envio está bloqueado.

@@ -7,7 +7,7 @@ url: http://localhost:3000
     env:
       ORDER: "${HELENA_ORDER}"
       ORDER_CODE: "${HELENA_ORDER_CODE}"
-- assertVisible: "OS #${HELENA_ORDER} encerrada como Entregue"
+- assertVisible: "OS-0*${HELENA_ORDER} encerrada como Entregue"
 - assertNotVisible:
     id: "orderDetails.undoClosure"
 - assertNotVisible: "Desfazer encerramento.*"

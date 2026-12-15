@@ -11,8 +11,8 @@
 #   Tiago Lote F   -> 2 OS com AP-, OS-, etiqueta e S/N conhecidos (R51); a segunda tem
 #                     etiqueta/S/N sem similaridade com a primeira para a busca ser única.
 #   Ursula Lote F  -> cliente sem aparelho (D-15: selo "Sem aparelhos").
-#   Vanessa Lote F -> 15 OS (entrada de 1 a 15 dias atrás) para o scroll infinito de 12 e o
-#                     rodapé "Fim da lista · 15 OS"; a mais antiga fica ENTREGUE (R52/A32).
+#   Vanessa Lote F -> 30 OS (entrada de 1 a 30 dias atrás) para o scroll infinito de 12 e o
+#                     rodapé "Fim da lista · 30 OS"; a mais antiga fica ENTREGUE (R52/A32).
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
 source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
@@ -202,15 +202,16 @@ printf 'TIAGO_CUSTOMER=%s\nTIAGO_CUSTOMER_NAME=Tiago Lote F\nTIAGO_CPF=%s\nTIAGO
   "$TIAGO_ORDER_B" "$TIAGO_ORDER_B" "$TIAGO_LABEL" "$TIAGO_SERIAL" >>"$out"
 
 # ---------------------------------------------------------------------------
-# R52 — 15 OS para o scroll infinito de 12; a mais antiga ENTREGUE (filtro A32).
-# Entradas de 1 a 15 dias atrás garantem a ordem: 1d..12d na 1ª página,
-# 13d..15d só depois do loadMore.
+# R52 — 30 OS para o scroll infinito de 12; a mais antiga ENTREGUE (filtro A32).
+# Entradas de 1 a 30 dias atrás garantem a ordem. A grade de 3 colunas (DS v2) não
+# enche o viewport com as 12 da 1ª página e o app já pede a 2ª (13d..24d); só a 3ª
+# (25d..30d) depende do scroll.
 # ---------------------------------------------------------------------------
 VANESSA_CUSTOMER=$(customer "Vanessa Lote F" 11955550004)
 VANESSA_ORDERS=()
-for d in $(seq 1 15); do
+for d in $(seq 1 30); do
   order_parts "$(new_order "$VANESSA_CUSTOMER" "Celular" "Samsung" "Galaxy V$(printf '%02d' "$d")" null null "Nao liga")"
-  if [[ "$d" == 15 ]]; then
+  if [[ "$d" == 30 ]]; then
     set_status "$ORDER_ID" EM_ANDAMENTO
     set_status "$ORDER_ID" ENTREGUE
   else
@@ -220,10 +221,10 @@ for d in $(seq 1 15); do
   VANESSA_ORDERS+=("$ORDER_ID")
 done
 
-VANESSA_ORDER_13=${VANESSA_ORDERS[12]}
-VANESSA_ORDER_15=${VANESSA_ORDERS[14]}
-printf 'VANESSA_CUSTOMER=%s\nVANESSA_QUERY=Vanessa Lote F\nVANESSA_ORDER_13=%s\nVANESSA_ORDER_15=%s\nVANESSA_DELIVERED_ORDER=%s\nR52_TOTAL=15\nR52_PAGE_SIZE=12\n' \
-  "$VANESSA_CUSTOMER" "$VANESSA_ORDER_13" "$VANESSA_ORDER_15" "$VANESSA_ORDER_15" >>"$out"
+VANESSA_ORDER_25=${VANESSA_ORDERS[24]}
+VANESSA_ORDER_30=${VANESSA_ORDERS[29]}
+printf 'VANESSA_CUSTOMER=%s\nVANESSA_QUERY=Vanessa Lote F\nVANESSA_ORDER_25=%s\nVANESSA_ORDER_30=%s\nVANESSA_DELIVERED_ORDER=%s\nR52_TOTAL=30\nR52_PAGE_SIZE=12\n' \
+  "$VANESSA_CUSTOMER" "$VANESSA_ORDER_25" "$VANESSA_ORDER_30" "$VANESSA_ORDER_30" >>"$out"
 
 # ---------------------------------------------------------------------------
 # Totais derivados (rodar no fim, depois de todos os lotes da massa)

@@ -71,7 +71,7 @@ url: http://localhost:3000
     id: "customersList.searchField"
 - inputText: "Helena Lote A"
 - extendedWaitUntil:
-    visible: "1 clientes encontrados"
+    visible: "1 cliente encontrado"
     timeout: 15000
 - retry:
     maxRetries: 3
