@@ -10,8 +10,9 @@ url: http://localhost:3000
 - tapOn:
     id: "customersList.searchField"
 - inputText: "Ana Beatriz"
+# "Ana Beatriz" já casa com o próprio campo de busca: espera o total filtrado antes do tap.
 - extendedWaitUntil:
-    visible: "Ana Beatriz"
+    visible: "1 cliente encontrado"
     timeout: 15000
 - tapOn:
     id: "customersList.card.1"

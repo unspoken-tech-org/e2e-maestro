@@ -3,8 +3,9 @@ url: http://localhost:3000
 # Smoke Onda 2 (sem cenário): Home Dashboard — estatísticas por grupo, filtro "Em revisão" e atalho Nova OS
 - runFlow: subflows/boot_home.yaml
 - assertVisible: "Início"
-- assertVisible: "Ordens de serviço"
-- assertVisible: "Em revisão.*"
+- assertVisible:
+    id: "home.stat.open"
+- assertVisible: "[0-9]+ Em Revisão"
 - tapOn:
     id: "home.stat.revision"
 - extendedWaitUntil:
