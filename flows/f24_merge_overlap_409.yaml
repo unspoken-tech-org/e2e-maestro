@@ -13,8 +13,8 @@ url: http://localhost:3000
     id: "customerDetail.device.AP-${URSULA_DEVICE_A}.openOrderBadge"
 - assertVisible:
     id: "customerDetail.device.AP-${URSULA_DEVICE_B}.openOrderBadge"
-- assertVisible: "Na oficina (OS #${URSULA_ORDER_A})"
-- assertVisible: "Na oficina (OS #${URSULA_ORDER_B})"
+- assertVisible: "Na oficina \\(OS-0*${URSULA_ORDER_A}\\)"
+- assertVisible: "Na oficina \\(OS-0*${URSULA_ORDER_B}\\)"
 # Sem chip de duplicados: o par sobreposto não é sugerido
 - extendedWaitUntil:
     notVisible:

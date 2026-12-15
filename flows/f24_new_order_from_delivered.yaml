@@ -13,13 +13,13 @@ url: http://localhost:3000
 - tapOn:
     id: "orderDetails.openNewOrder"
 # A13: a Nova OS abre no Passo 2 com o aparelho da OS de origem já sugerido;
-# "Continuar com aparelho" avança para o Passo 3 com a revisão pré-marcada.
+# "Selecionar aparelho" avança para o Passo 3 com a revisão pré-marcada.
 - extendedWaitUntil:
     visible:
       id: "newOrder.selectDevice.AP-${ANA_DEVICE}"
     timeout: 15000
-- assertVisible: "Passo 2 — Aparelho de Ana Lote D"
-- assertVisible: "Continuar com aparelho"
+- assertVisible: "Aparelho de Ana Lote D"
+- assertVisible: "Selecionar aparelho"
 - tapOn:
     id: "newOrder.selectDevice.AP-${ANA_DEVICE}"
 - extendedWaitUntil:

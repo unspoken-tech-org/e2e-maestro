@@ -148,7 +148,7 @@ url: http://localhost:3000
     visible:
       id: "newOrder.problemInput"
     timeout: 15000
-- assertVisible: "Passo 3 — Dados da Ordem de Serviço"
+- assertVisible: "Dados da Ordem de Serviço"
 - assertVisible:
     id: "newOrder.notifyCustomer"
 - assertVisible:

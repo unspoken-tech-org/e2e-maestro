@@ -7,7 +7,7 @@ url: http://localhost:3000
     env:
       ORDER: "${CARLA_ORDER}"
       ORDER_CODE: "${CARLA_ORDER_CODE}"
-- assertVisible: "OS #${CARLA_ORDER} encerrada como Descartado"
+- assertVisible: "OS-0*${CARLA_ORDER} encerrada como Descartado"
 - assertVisible: ".*não permite abertura de nova OS.*"
 - assertNotVisible:
     id: "orderDetails.openNewOrder"

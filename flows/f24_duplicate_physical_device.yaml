@@ -38,9 +38,9 @@ url: http://localhost:3000
     visible:
       id: "newOrder.problemInput"
     timeout: 15000
-- assertVisible: "Passo 3 — Dados da Ordem de Serviço"
-- assertVisible: ".*Cliente: Sofia Lote E.*"
-- assertVisible: ".*Identificação: Segunda unidade.*"
+- assertVisible: "Dados da Ordem de Serviço"
+- assertVisible: "Sofia Lote E"
+- assertVisible: ".*\\(Segunda unidade\\).*"
 - tapOn:
     id: "newOrder.problemInput"
 - inputText: "Não liga"
@@ -65,5 +65,5 @@ url: http://localhost:3000
 - assertVisible: "Nº de série: SN-E2E-99"
 - assertVisible: ".*(Preto/Azul|Azul/Preto).*"
 # Só o aparelho novo tem OS: o da massa não exibe o botão de histórico.
-- assertVisible: "Ver todas as OS \\(1\\)"
+- assertVisible: "Histórico\\s*1"
 - assertVisible: ".*Não liga.*"

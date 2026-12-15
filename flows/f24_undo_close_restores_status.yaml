@@ -23,7 +23,7 @@ url: http://localhost:3000
 - assertVisible: ".*Em andamento.*"
 - assertNotVisible:
     id: "orderDetails.statusLocked"
-- assertNotVisible: "OS #${FLAVIA_ORDER} encerrada como Entregue"
+- assertNotVisible: "OS-0*${FLAVIA_ORDER} encerrada como Entregue"
 - assertNotVisible: "Data de saída"
 - assertVisible: "Garantia: 30 dias após entrega"
 # Persistência pós-reload (R38)

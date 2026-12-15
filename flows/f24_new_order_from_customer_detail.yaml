@@ -31,7 +31,7 @@ url: http://localhost:3000
             id: "newOrder.deviceStep"
           timeout: 15000
 - assertVisible:
-    text: "Passo 2 — Aparelho de Rita Lote F"
+    text: "Aparelho de Rita Lote F"
 - assertVisible:
     id: "newOrder.selectedCustomer"
 - extendedWaitUntil:
@@ -63,7 +63,7 @@ url: http://localhost:3000
           visible:
             id: "newOrder.customerSearch"
           timeout: 10000
-- assertVisible: "Passo 1 — Selecionar ou Cadastrar Cliente"
+- assertVisible: "Selecionar ou cadastrar cliente"
 - extendedWaitUntil:
     notVisible:
       id: "newOrder.deviceStep"

@@ -70,7 +70,7 @@ url: http://localhost:3000
     visible:
       id: "newOrder.newDeviceType"
     timeout: 15000
-- assertVisible: "Passo 2 — Aparelho de Igor Balcao B7"
+- assertVisible: "Aparelho de Igor Balcao B7"
 - assertNotVisible:
     id: "newOrder.openNewDeviceForm"
 # Confirma persistência dos 3 telefones secundários na Ficha do Cliente
@@ -79,7 +79,7 @@ url: http://localhost:3000
     id: "customersList.searchField"
 - inputText: "Igor Balcao B7"
 - extendedWaitUntil:
-    visible: "1 clientes encontrados"
+    visible: "1 cliente encontrado"
     timeout: 15000
 - retry:
     maxRetries: 3

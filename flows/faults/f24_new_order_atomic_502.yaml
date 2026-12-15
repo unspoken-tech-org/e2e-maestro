@@ -12,7 +12,9 @@ url: http://localhost:3000
     file: ../subflows/new_order_lookup.yaml
     env:
       QUERY: Gabi Lote A
-- tapOn: ".*11988880005.*"
+- tapOn:
+    id: "newOrder\\.customerCard\\..*"
+    text: ".*98888-0005.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.openNewDeviceForm"
@@ -103,7 +105,7 @@ url: http://localhost:3000
     id: "newOrder.submitOrderButton"
 - assertVisible:
     id: "newOrder.problemInput"
-- assertVisible: "Identificação: Etiqueta Gabi 502"
+- assertVisible: ".*\\(Etiqueta Gabi 502\\).*"
 # Confirma na ficha da cliente que nenhum aparelho/OS foi gravado.
 # Preserva `open_customer_detail.yaml` (launchApp): o reload é o que prova que nada foi
 # persistido após o 502 (sem depender de estado em memória do app).

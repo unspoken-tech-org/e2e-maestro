@@ -1,7 +1,7 @@
 url: http://localhost:3000
 ---
 # Lote E — R42 (Decisão 3): na Ficha do Cliente, aparelho com OS aberta mostra
-# "Na oficina (OS #X)" e aparelho DESCARTADO mostra o selo "Descartado". Pela "Nova OS" do
+# "Na oficina (OS-000X)" e aparelho DESCARTADO mostra o selo "Descartado". Pela "Nova OS" do
 # cabeçalho, nenhum dos dois pode ser selecionado: o primeiro leva à OS aberta e ambos
 # oferecem o clone. O 409 da API é coberto por teste de API.
 # BUSINESS_RULE: aparelho com OS aberta ou descartado não recebe OS nova.
@@ -14,7 +14,7 @@ url: http://localhost:3000
 # Ficha: selos dos dois aparelhos, e o descartado ainda pode ser clonado
 - assertVisible:
     id: "customerDetail.device.AP-${RENATA_OPEN_DEVICE}.openOrderBadge"
-- assertVisible: "Na oficina (OS #${RENATA_OPEN_ORDER})"
+- assertVisible: "Na oficina \\(OS-0*${RENATA_OPEN_ORDER}\\)"
 - assertVisible:
     id: "customerDetail.device.AP-${RENATA_DISPOSED_DEVICE}.disposedBadge"
 - assertVisible: "Descartado"
@@ -27,7 +27,7 @@ url: http://localhost:3000
     visible:
       id: "newOrder.openExistingOrder.AP-${RENATA_OPEN_DEVICE}"
     timeout: 15000
-- assertVisible: "Ver OS #${RENATA_OPEN_ORDER}"
+- assertVisible: "Ver OS-0*${RENATA_OPEN_ORDER}"
 - assertNotVisible:
     id: "newOrder.selectDevice.AP-${RENATA_OPEN_DEVICE}"
 # Aparelho descartado: bloqueado, só o clone

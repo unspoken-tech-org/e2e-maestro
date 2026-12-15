@@ -8,7 +8,9 @@ url: http://localhost:3000
     file: subflows/new_order_lookup.yaml
     env:
       QUERY: Carla Lote A
-- tapOn: ".*11988880001.*"
+- tapOn:
+    id: "newOrder\\.customerCard\\..*"
+    text: ".*98888-0001.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.selectDevice.AP-${CARLA_DEVICE}"
@@ -64,7 +66,7 @@ url: http://localhost:3000
     timeout: 15000
 - assertVisible:
     id: "orderDetails.revision"
-- assertVisible: "Origem: OS #${CARLA_ORDER}"
+- assertVisible: "Origem: OS-0*${CARLA_ORDER}"
 - assertVisible: ".*Tela trincada.*"
 - assertVisible: ".*R\\$.0,00.*"
 # Persistência pós-reload (R16)

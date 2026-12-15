@@ -7,7 +7,9 @@ url: http://localhost:3000
     file: subflows/new_order_lookup.yaml
     env:
       QUERY: Gabi Lote A
-- tapOn: ".*11988880005.*"
+- tapOn:
+    id: "newOrder\\.customerCard\\..*"
+    text: ".*98888-0005.*"
 - extendedWaitUntil:
     visible:
       id: "newOrder.openNewDeviceForm"
