@@ -1,141 +1,91 @@
-# Setup de Backend, Banco, Proxy e Flutter Web
+# Backend, banco, S3, API e proxy de falhas
 
-Este guia cobre a operação completa da infraestrutura local de E2E em `e2e-maestro/`.
+Guia de operação dos componentes da stack E2E em `e2e-maestro/`. Configure `.env` a partir de `.env.example` (defaults sintéticos; nunca use chaves reais).
 
----
+Principais variáveis:
 
-## 1. Configuração (`.env`)
-
-Crie `e2e-maestro/.env` a partir de `e2e-maestro/.env.example`:
-
-- `API_DIR`: diretório padrão do repositório `workshop_rest_api`.
-- `FRONT_DIR`: diretório padrão do repositório `flutter-workshop-front`.
-- Portas isoladas:
-  - `E2E_DB_PORT=5545` (Postgres `16.16-alpine3.24` em `tmpfs`)
-  - `E2E_API_PORT=8085` (Spring Boot `bootRun`)
-  - `E2E_PROXY_PORT=8086` (`scripts/proxy.py`)
-  - `E2E_WEB_PORT=3000` (Flutter Web em `http://localhost:3000`: build `--profile` cacheado + servidor estático; `E2E_WEB_MODE=dev` volta ao `flutter run -d web-server`)
-- Chaves sintéticas em texto plano (`E2E_ADMIN_API_KEY`, `E2E_SERVICE_BOUND_API_KEY`, `E2E_REVOKED_API_KEY`), cujos hashes SHA-256 estão em `db/sql/00_auth.sql`.
+- `API_DIR`: checkout de `workshop_rest_api` (default `../workshop_rest_api`).
+- `E2E_DB_HOST`/`E2E_DB_PORT`/`E2E_DB_NAME`/`E2E_DB_USER`/`E2E_DB_PASSWORD`: Postgres E2E (default `127.0.0.1:5545/workshop_db`).
+- `E2E_S3_HOST`/`E2E_S3_PORT`/`E2E_S3_*`/`E2E_S3_BUCKET`: gateway S3 das fotos (default `127.0.0.1:7070`, bucket `e2e-photos-w<E2E_WORKER>`).
+- `E2E_API_PORT`/`E2E_PROXY_PORT`/`E2E_WEB_PORT`: portas fixas (default `8085`/`8086`/`3000`). Com portless, viram portas efêmeras por sessão e rotas `https://w<k>-<serviço>.<sessão>.localhost`.
+- `E2E_USE_PORTLESS=0`: opt-out do portless (portas fixas).
+- `E2E_ADMIN_API_KEY` e demais chaves sintéticas: usadas nos testes e nos seeds (`db/sql/00_auth.sql`).
 
 ---
 
-## 2. Banco de Dados (`db-*.sh` e `sql.sh`)
+## 1. Banco de dados (`db-*.sh`)
 
-O `db-up.sh` sobe dois containers do mesmo compose (`db/compose.e2e.yml`): o Postgres e o
-gateway S3-compatível das fotos da OS (Versity S3 Gateway, mesma imagem + digest dos
-testes de integração da API), e garante o bucket do worker atual.
+| Script | O que faz |
+| :--- | :--- |
+| `bash e2e-maestro/scripts/db-up.sh` | Sobe `e2e-maestro-db` (`tmpfs`, `TZ=America/Sao_Paulo`) + `e2e-maestro-s3` e cria o bucket das fotos |
+| `bash e2e-maestro/scripts/db-reset.sh` | `TRUNCATE ... RESTART IDENTITY CASCADE` em todas as tabelas `public` exceto `flyway_schema_history` |
+| `bash e2e-maestro/scripts/db-seed.sh [--reset] [--qa] [cenario.sql ...]` | Valida `flyway_schema_history` contra `db/metadata.env` e aplica SQL base + cenários |
+| `bash e2e-maestro/scripts/db-recreate.sh` | `db-down.sh` + `db-up.sh` (troca de branch/tag com migrations diferentes) |
+| `bash e2e-maestro/scripts/db-down.sh` | Derruba os containers e libera as portas |
+| `bash e2e-maestro/scripts/sql.sh --tables` / `--schema <tabela>` / `"SELECT ..."` | Inspeção SQL |
+| `bash e2e-maestro/scripts/db-snapshot.sh status` | Diagnóstico do cache de snapshots dos cenários pesados |
 
-| Comando | O que faz | Quando usar |
-| :--- | :--- | :--- |
-| `bash e2e-maestro/scripts/db-up.sh` | Sobe `e2e-maestro-db` (`tmpfs`, `TZ=America/Sao_Paulo`, `LC_ALL=C.UTF-8`) + `e2e-maestro-s3`, espera o healthcheck e cria o bucket das fotos | Início da sessão |
-| `bash e2e-maestro/scripts/db-reset.sh` | `TRUNCATE ... RESTART IDENTITY CASCADE` em todas as tabelas `public` **exceto** `flyway_schema_history` | Entre testes no mesmo schema |
-| `bash e2e-maestro/scripts/db-seed.sh [--reset] [cenario.sql ...]` | Valida `flyway_schema_history` vs `db/metadata.env` e aplica `db/sql/00_*.sql .. 99_*.sql` + cenários opcionais | Preparar massa limpa antes de um flow |
-| `bash e2e-maestro/scripts/db-recreate.sh` | `docker compose down --volumes` + `up -d --wait` | Troca de branch/tag da API com migrations diferentes |
-| `bash e2e-maestro/scripts/db-down.sh` | Derruba o container e libera porta `5545` | Teardown final |
-| `bash e2e-maestro/scripts/sql.sh --tables` | Lista tabelas `public` | Inspeção rápida |
-| `bash e2e-maestro/scripts/sql.sh --schema <tabela>` | Executa `\d+ <tabela>` | Descobrir colunas/constraints após migration nova |
-| `bash e2e-maestro/scripts/sql.sh "SELECT ..."` | Executa query ad-hoc | Validar persistência ou investigar estado |
-
-### Gateway S3 das fotos (`s3-bucket.sh`)
-
-- O container `e2e-maestro-s3` (porta `E2E_S3_PORT`, default `7070`, `tmpfs`) atende todos os workers; o isolamento é por **bucket**, como o banco é por database: `e2e-photos-w<k>` (`E2E_S3_BUCKET`).
-- `bash e2e-maestro/scripts/s3-bucket.sh [bucket...]` cria o bucket de forma idempotente (chamado por `db-up.sh`, `workers-up.sh` e `api-start.sh`).
-- A API sobe com `APP_PHOTOS_STORAGE_*` apontando para esse endpoint/bucket (`api-start.sh`). O endpoint é loopback em HTTP de propósito: o Chrome trata `http://127.0.0.1` como origem confiável (não é mixed content na página HTTPS do portless) e o Java assina a URL pelo mesmo host.
-- `E2E_PHOTOS_STORAGE=0` sobe a API com `app.photos.storage.enabled=false` (operações de foto respondem `502 photo-storage.unavailable`) e dispensa o gateway.
+O gateway S3 atende a stack em `http://$E2E_S3_HOST:$E2E_S3_PORT`; `s3-bucket.sh [bucket...]` cria buckets de forma idempotente (chamado por `db-up.sh` e `api-start.sh`). `db/scenarios/*.sh` montam a massa de cada grupo e gravam os valores em `$E2E_RUNS_DIR/scenario-*.env`, consumidos pelo Patrol.
 
 ---
 
-## 3. Backend sem Docker (`api-start.sh` / `api-stop.sh`)
-
-A API roda diretamente via `./gradlew :apps:api:bootRun --no-daemon` com perfil `local` apontado para `127.0.0.1:5545` na porta `8085`.
-
-Três formas de escolher a versão da API:
+## 2. API (`api-start.sh` / `api-stop.sh` / `api.sh`)
 
 ```bash
-# 1. Diretório padrão (API_DIR do .env — ideal para testar mudanças locais ainda não commitadas)
+# API do API_DIR do .env, em modo jar cacheado por SHA (default)
 bash e2e-maestro/scripts/api-start.sh
 
-# 2. Outro worktree ou clone local
-bash e2e-maestro/scripts/api-start.sh /caminho/para/worktree-api
-
-# 3. Qualquer branch, tag ou commit do repositório (cria worktree temporário em .runs/worktrees/)
-bash e2e-maestro/scripts/api-start.sh --ref v1.28.0
+# Worktree temporária de uma ref (removida no stop)
 bash e2e-maestro/scripts/api-start.sh --ref origin/feature/minha-branch
-bash e2e-maestro/scripts/api-start.sh --ref a1b2c3d
+
+# Diretório local específico
+bash e2e-maestro/scripts/api-start.sh /caminho/para/worktree-api
 ```
 
-- O script verifica se a porta `8085` já está ocupada antes de iniciar e aguarda `GET http://127.0.0.1:8085/actuator/health` responder `UP`.
-- Logs da API ficam em `e2e-maestro/.runs/api.log`.
-- `bash e2e-maestro/scripts/api-stop.sh` encerra todo o process group (Gradle + JVM filha), aguarda a porta `8085` liberar e remove automaticamente qualquer worktree temporário criado via `--ref`.
+- `E2E_API_MODE=jar` (default) compila `:apps:api:bootJar` uma vez por SHA em `~/.cache/e2e-maestro/api-jars/` e sobe com `java -jar`; `E2E_API_MODE=bootrun` usa `./gradlew :apps:api:bootRun`.
+- `api-stop.sh` encerra o process group, aguarda a porta liberar e remove a worktree temporária de `--ref`.
+- `api-start.sh` grava a origem exata da API em `$E2E_RUNS_DIR/api.source` (usada por `waha-group.sh` para religar no mesmo código) e o marcador `api.whatsapp`.
+- `api.sh <METHOD> <path> [body]` usa uma chave ADMIN dedicada de cenário (`$RUNS_DIR/scenario-api-key`) para chamadas ad-hoc; `keygen.sh --role ADMIN --name ...` cria chaves sintéticas extras.
+- Logs: `$E2E_RUNS_DIR/api.log`; build: `$E2E_RUNS_DIR/api-build.log`.
 
 ---
 
-## 4. Proxy Leve de Falhas (`proxy-*.sh`)
+## 3. Proxy de falhas (`proxy.py`, `proxy-mode.sh`)
 
-O front aponta para `http://127.0.0.1:8086` (`scripts/proxy.py`), que encaminha para `http://127.0.0.1:8085` e permite injetar falhas sem alterar código de produção:
+O proxy fica entre o cliente e a API (`E2E_PROXY_PORT` → `E2E_API_PORT`), registra trace completo em `$E2E_RUNS_DIR/proxy-trace.jsonl` (segredos mascarados) e permite injetar falhas sem alterar a API:
 
 ```bash
 bash e2e-maestro/scripts/proxy-start.sh
-bash e2e-maestro/scripts/proxy-mode.sh <modo>
+bash e2e-maestro/scripts/proxy-mode.sh pass
+bash e2e-maestro/scripts/proxy-mode.sh 502
+bash e2e-maestro/scripts/proxy-mode.sh 403html
+bash e2e-maestro/scripts/proxy-mode.sh 403json
+bash e2e-maestro/scripts/proxy-mode.sh 403revoked
+bash e2e-maestro/scripts/proxy-mode.sh refresh400
 bash e2e-maestro/scripts/proxy-stop.sh
 ```
 
-| Modo | Comportamento | Cenário testado |
-| :--- | :--- | :--- |
-| `pass` (padrão) | Encaminha tudo 1:1 para a API (CORS intacto da API) | Fluxos normais |
-| `502` | Responde `502 Bad Gateway` com `text/html` em `/v1/*` | Queda de gateway / backend indisponível |
-| `403html` | Responde `403 Forbidden` com `text/html` em `/v1/*` (simula WAF/Cloudflare) | Erro 403 genérico (não deve deslogar) |
-| `403json` | Responde `403 Forbidden` `application/problem+json` com `code: "auth.access.denied"` em `/v1/*` | Falta de permissão/papel (não deve deslogar) |
-| `403revoked` | Responde `403 Forbidden` `application/problem+json` com `code: "auth.invalid.token"` em `/v1/*` | Revogação de credencial (deve forçar logout) |
-| `refresh400` | Responde `401` (`auth.token.expired`) em `/v1/*` e `400` em `/api/auth/refresh` | Falha transitória no refresh (não deve deslogar) |
+Sempre volte para `proxy-mode.sh pass` depois de injetar falhas.
 
-- O log resumido (timestamp, método, path+query sanitizada, status e latência) fica em `e2e-maestro/.runs/proxy.log`.
-- O trace completo estilo DevTools Network (headers + request/response bodies sanitizados e truncados em 8 KB, sempre mascarando `Authorization`, `X-API-Key`, tokens e senhas) fica em `e2e-maestro/.runs/proxy-trace.jsonl`.
-- Para inspecionar o trace e correlacionar com `api.log` sem poluir o contexto:
-  ```bash
-  bash e2e-maestro/scripts/triage.sh                                # resumo 1-shot: Maestro FAILED + HTTP >=400 + api.log por rid=
-  bash e2e-maestro/scripts/trace.sh                                 # últimas 20 requisições (sem OPTIONS, com rid=X-Request-Id)
-  bash e2e-maestro/scripts/trace.sh --errors                        # apenas status >= 400 (bodies truncados em 600 chars)
-  bash e2e-maestro/scripts/trace.sh --path /v1/customer --body --headers  # omite headers boilerplate (--all-headers / --full-body se precisar)
-  bash e2e-maestro/scripts/api-log.sh --rid 552b192c                # linhas do api.log daquela requisição (stacktraces de framework colapsados)
-  bash e2e-maestro/scripts/trace.sh --clear                         # zera o trace antes de um flow
-  ```
-- Em modos sintéticos, o proxy responde preflight `OPTIONS` e injeta headers CORS incluindo `Idempotency-Key`, evitando falso erro de CORS no browser.
+Inspeção de tráfego e logs:
+
+```bash
+bash e2e-maestro/scripts/trace.sh                    # últimas 20 requisições
+bash e2e-maestro/scripts/trace.sh --errors           # apenas status >= 400
+bash e2e-maestro/scripts/trace.sh --rid 552b192c --body
+bash e2e-maestro/scripts/trace.sh --clear
+bash e2e-maestro/scripts/api-log.sh --errors
+bash e2e-maestro/scripts/api-log.sh --rid 552b192c
+```
 
 ---
 
-## 5. Flutter Web (`web-start.sh` / `web-stop.sh`)
+## 4. Diagnóstico (`doctor.sh`)
 
 ```bash
-# Modo padrão (auto-provisiona via DEV_API_KEY = E2E_ADMIN_API_KEY)
-bash e2e-maestro/scripts/web-start.sh
-
-# Modo sem DEV_API_KEY (abre na tela de Setup para testar 401/409 e colagem manual de chave)
-bash e2e-maestro/scripts/web-start.sh --no-dev-key
-
-# Preservar storage entre reloads (RESET_STORAGE=false, ex.: testar persistência de sessão/offline)
-bash e2e-maestro/scripts/web-start.sh --keep-storage
-
-# Apontando para outro worktree do front
-bash e2e-maestro/scripts/web-start.sh /caminho/para/worktree-front
+bash e2e-maestro/scripts/doctor.sh                   # stack completa + contexto
+bash e2e-maestro/scripts/doctor.sh --context-only    # só cabeçalho/contexto (read-only)
+bash e2e-maestro/scripts/doctor.sh --backend-only    # DB/S3/API, sem proxy
 ```
 
-- Sempre serve em `http://localhost:3000` (Secure Context exigido pelo WebCrypto do `FlutterSecureStorage`).
-- **Default `E2E_WEB_MODE=profile`**: um único `flutter build web --profile` por SHA do front, cacheado em `~/.cache/e2e-maestro/web-builds/<chave>/` e servido por worker pelo `scripts/web-server.py`. `--no-dev-key`, `--keep-storage` e o proxy do worker chegam por `window.__E2E_CONFIG__` (injetado no `index.html`, sem rebuildar): o mesmo cache atende todos os workers.
-- **`E2E_WEB_MODE=dev`** volta ao `flutter run -d web-server` (um build por worker, `--dart-define` por worker). Estratégia, cache e invalidação em [suite-paralela.md](./suite-paralela.md#flutter-web-build-único-cacheado-por-sha).
-- Usa `STORAGE_NAMESPACE=e2e_maestro` e `RESET_STORAGE=true` para não poluir o storage do dev local.
-- Logs em `e2e-maestro/.runs/web.log` (build em `web-build.log`).
-
----
-
-## 6. Geração de Chaves On-Demand (`keygen.sh`)
-
-Para criar uma chave `ADMIN` ou `SERVICE` sintética sob demanda (calculando SHA-256 e fazendo upsert em `api_keys`):
-
-```bash
-# Gera chave ADMIN aleatória e imprime o valor em texto plano no stdout
-bash e2e-maestro/scripts/keygen.sh --role ADMIN --name e2e-sessao-2
-
-# Insere uma chave específica com bound_device_id (útil para cenários de 409)
-bash e2e-maestro/scripts/keygen.sh --role SERVICE --key minha-chave-teste --bound-device outro-pc-01
-```
+O `doctor.sh` é estritamente read-only (não chama `/api/auth/token` nem altera o banco).

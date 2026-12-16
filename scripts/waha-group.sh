@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Liga/desliga o WhatsApp automático (Fake WAHA, sessão WORKING) na stack do ambiente
-# atual (E2E_RUNS_DIR/E2E_API_PORT/E2E_WAHA_PORT; worker k: eval de workers-up.sh --env k)
-# só enquanto roda o grupo `ocom` (run-suite.sh) ou um flow avulso que precise dele.
+# atual (E2E_RUNS_DIR/E2E_API_PORT/E2E_WAHA_PORT) só enquanto o grupo `commercial_whatsapp`
+# do Patrol precisa dele.
 #
 # Uso:
 #   bash e2e-maestro/scripts/waha-group.sh up     # Fake WAHA WORKING + API com WAHA
 #   bash e2e-maestro/scripts/waha-group.sh down   # desfaz tudo o que os `up` fizeram
 #   bash e2e-maestro/scripts/waha-group.sh status
 #   E2E_WAHA_SKIP_TEARDOWN_REBOOT=1 bash e2e-maestro/scripts/waha-group.sh down
-#                                                 # idem, mas SEM religar a API (worker efêmero)
+#                                                 # idem, mas SEM religar a API
 #
 # up: sobe o Fake WAHA em :$E2E_WAHA_PORT se não estiver saudável (se já estava, grava o
 # status/exists da sessão para o down restaurar), aplica a sessão WORKING e, se a API não
@@ -19,22 +19,15 @@
 # gravado também no modo posicional do stack-up.sh): com --ref religa `--ref <SHA>`; sem
 # ref religa do mesmo diretório, só se o HEAD dele ainda for o SHA gravado. Sem registro
 # confiável o up recusa (exit 1 -> WAHA_SETUP_FAIL) e nunca cai no API_DIR do .env.
-# Na stack padrão (.runs) com o watchdog do `stack-up.sh --watch` ativo, o up o pausa
-# (senão ele religaria a API sem WAHA na mesma porta) e o down o retoma. A API religada
-# roda fora da unidade systemd do stack-up (sessão do chamador); o stack-down a derruba
-# pelo api.pid como sempre.
 # down: religa a API sem WAHA (mesma origem), para o Fake WAHA que o up subiu ou restaura
-# o status anterior e retoma o watchdog. O estado ($E2E_RUNS_DIR/waha-group.state) é
-# cumulativo: um up interrompido (Ctrl-C, worker morto) deixa o que fez registrado e o
-# próximo up/down reaproveita; o down só apaga o que conseguiu desfazer.
+# o status anterior. O estado ($E2E_RUNS_DIR/waha-group.state) é cumulativo: um up
+# interrompido (Ctrl-C, kill) deixa o que fez registrado e o próximo up/down reaproveita;
+# o down só apaga o que conseguiu desfazer.
 #
 # E2E_WAHA_SKIP_TEARDOWN_REBOOT=1 (só no `down`; WORKS-69): desfaz o resto normalmente
-# (derruba o Fake WAHA / restaura a sessão, retoma o watchdog, limpa o estado) mas PULA o
-# reboot que devolve a API ao modo noop (o `api-start.sh` de restauração). Use apenas
-# quando a API vai ser derrubada logo depois — o worker efêmero que a suíte destrói em
-# seguida (`run-suite.sh --jobs N`, worker k>=2, `ocom` como último grupo do worker).
-# Sem a variável (ou `=0`) o teardown é o completo, como sempre: é o modo obrigatório no
-# w1, em worker reutilizado/`--keep-workers` e em uso manual pela CLI.
+# (derruba o Fake WAHA / restaura a sessão, limpa o estado) mas PULA o reboot que devolve
+# a API ao modo noop (o `api-start.sh` de restauração). Use apenas quando a API vai ser
+# derrubada logo depois. Sem a variável (ou `=0`) o teardown é o completo, como sempre.
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -54,11 +47,6 @@ state_has() { [[ -f "$STATE" ]] && grep -q "^$1\(	\|\$\)" "$STATE"; }
 state_get() { awk -F'\t' -v k="$1" '$1 == k { sub(/^[^\t]*\t/, ""); print; exit }' "$STATE"; }
 state_add() { state_has "$1" || printf '%s\n' "$*" | tr ' ' '\t' >>"$STATE"; }
 state_del() { [[ -f "$STATE" ]] || return 0; { grep -v "^$1\(	\|\$\)" "$STATE" || true; } >"$STATE.tmp"; mv "$STATE.tmp" "$STATE"; }
-is_main_runs() { [[ "$(cd "$RUNS_DIR" && pwd -P)" == "$(cd "$E2E_ROOT/.runs" 2>/dev/null && pwd -P)" ]]; }
-watch_alive() {
-  local f="$E2E_ROOT/.runs/stack-watch.pid"
-  [[ -f "$f" ]] && kill -0 "$(cat "$f" 2>/dev/null)" 2>/dev/null
-}
 
 # Origem da API no ar como "<modo> <repo> <dir> <sha>" (api.source); falha se não houver
 # registro confiável para religar exatamente o mesmo código.
@@ -139,11 +127,6 @@ do_up() {
   src="$(api_source)" || return 1
   # shellcheck disable=SC2086 # src = 4 campos sem espaço
   source_ok $src || return 1
-  if is_main_runs && watch_alive; then
-    echo "[waha-group] pausando o watchdog da stack (stack-watch.sh) enquanto a API roda com WAHA..."
-    state_add watch_paused
-    bash "$E2E_ROOT/scripts/stack-watch.sh" stop >/dev/null
-  fi
   # Primeiro registro vence (é a origem sem WAHA para a qual o down volta), salvo se a
   # API está hoje sem WAHA em outra origem: alguém a trocou depois de um down que falhou,
   # e o registro velho religaria código antigo.
@@ -170,10 +153,10 @@ do_down() {
   if state_has api_restarted; then
     src="$(state_get api_restarted | tr '\t' ' ')"
     if [[ "${E2E_WAHA_SKIP_TEARDOWN_REBOOT:-0}" == "1" ]]; then
-      # Worker efêmero: a API e a stack inteira caem no workers-down logo depois, então
-      # o boot de restauração (API sem WAHA) não serve a ninguém. Derruba o Fake WAHA e
-      # limpa o estado; a API segue com WAHA até o worker morrer.
-      echo "[waha-group] pulando o reboot de restauração da API :$E2E_API_PORT (E2E_WAHA_SKIP_TEARDOWN_REBOOT=1: worker efêmero será derrubado; 1 boot economizado)."
+      # A API/stack inteira vai ser derrubada logo depois, então o boot de restauração
+      # (API sem WAHA) não serve a ninguém. Derruba o Fake WAHA e limpa o estado; a API
+      # segue com WAHA até ser derrubada.
+      echo "[waha-group] pulando o reboot de restauração da API :$E2E_API_PORT (E2E_WAHA_SKIP_TEARDOWN_REBOOT=1: 1 boot economizado)."
     elif [[ -z "$(cat "$MARKER" 2>/dev/null)" ]] && [[ "$(sed -n '4p' "$SOURCE_FILE" 2>/dev/null)" == "${src##* }" ]] \
       && curl -fsS --max-time 5 "http://127.0.0.1:$E2E_API_PORT/actuator/health" >/dev/null 2>&1; then
       echo "[waha-group] API :$E2E_API_PORT já está sem WAHA em ${src##* }."
@@ -194,14 +177,6 @@ do_down() {
       rc=1; keep+=("$(grep '^waha_status' "$STATE" | head -1)")
     fi
   fi
-  if state_has watch_paused; then
-    if (( rc == 0 )); then
-      bash "$E2E_ROOT/scripts/stack-watch.sh" start || { rc=1; keep+=(watch_paused); }
-    else
-      echo "[waha-group] watchdog segue pausado até o down concluir." >&2
-      keep+=(watch_paused)
-    fi
-  fi
   if (( ${#keep[@]} > 0 )); then
     printf '%s\n' "${keep[@]}" >"$STATE"
     echo "[waha-group] ERRO: down incompleto; pendências em $STATE (rode down de novo)." >&2
@@ -215,7 +190,7 @@ cmd="${1:-status}"
 case "$cmd" in
   up|down)
     mkdir -p "$RUNS_DIR"
-    # Serializa up/down do mesmo ambiente (trap do worker x cleanup do orquestrador).
+    # Serializa up/down do mesmo ambiente (chamador x cleanup).
     # -o: o fd do lock não vaza para a API/Fake WAHA (setsid), que o segurariam.
     exec flock -o "$RUNS_DIR/waha-group.lock" bash "$0" "_$cmd"
     ;;

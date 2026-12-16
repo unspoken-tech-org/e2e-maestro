@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Diagnóstico read-only da stack E2E (DB, Flyway, seed, API key, API, Proxy, Web).
+# Diagnóstico read-only da stack E2E (DB, Flyway, seed, API key, API, Proxy).
 # Nunca altera estado e nunca chama /api/auth/token (preserva token_version da sessão web).
 #
 # Uso:
@@ -12,8 +12,9 @@
 set -euo pipefail
 
 # Estritamente read-only: nunca cria $RUNS_DIR nem grava/altera ports.env no source de lib.sh.
+# shellcheck disable=SC2034 # lida por lib.sh durante o source
 E2E_LIB_READONLY=1
-# shellcheck source=lib.sh
+# shellcheck source=scripts/lib.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 BACKEND_ONLY=false
@@ -81,62 +82,17 @@ check_managed_process() {
 }
 
 echo "=== e2e-maestro doctor (read-only) ==="
-echo "RUNS_DIR=$RUNS_DIR | DB=$E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME | API=:$E2E_API_PORT | PROXY=:$E2E_PROXY_PORT | WEB=:$E2E_WEB_PORT | S3=$(e2e_s3_endpoint)/$E2E_S3_BUCKET"
+echo "RUNS_DIR=$RUNS_DIR | DB=$E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME | API=:$E2E_API_PORT | PROXY=:$E2E_PROXY_PORT | S3=$(e2e_s3_endpoint)/$E2E_S3_BUCKET"
 
-# Contexto efetivo da stack: o que os checks abaixo vão ASSUMIR. Boa parte dos falsos
-# negativos do doctor é a stack apontando para outro modo/sessão/cache, não um bug.
-# Tudo aqui é leitura de env/arquivo — nenhuma conexão em DB/API/Proxy/Web.
-
-# Mesma cadeia de precedência do run-flow.sh (a fonte da verdade do binário), só que
-# sem executar nada: MAESTRO_BIN do ambiente (custom) > fork no cache XDG
-# (E2E_FORK_DIR) > fork legado em .runs/ > stock apenas com E2E_USE_STOCK_MAESTRO=1.
-maestro_context() {
-  local cache_root="${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro"
-  local fork_root="${E2E_FORK_DIR:-$cache_root/maestro-fork}"
-  local legacy_root="$E2E_ROOT/.runs/maestro-fork"
-
-  if [[ -n "${MAESTRO_BIN:-}" ]]; then
-    printf 'custom (%s)' "$MAESTRO_BIN"
-    return 0
-  fi
-  if [[ "${E2E_USE_STOCK_MAESTRO:-0}" == "1" ]]; then
-    printf 'stock (%s, E2E_USE_STOCK_MAESTRO=1; ~2,5x mais lento)' "${MAESTRO_HOME:-$HOME/.maestro}/bin/maestro"
-    return 0
-  fi
-
-  local root="$fork_root" label="fork"
-  if [[ ! -x "$fork_root/bin/maestro" ]]; then
-    if [[ -z "${E2E_FORK_DIR:-}" && -x "$legacy_root/bin/maestro" ]]; then
-      root="$legacy_root"
-      label="fork-legado"
-    else
-      printf 'ausente (compile com: bash e2e-maestro/scripts/maestro-fork.sh)'
-      return 0
-    fi
-  fi
-
-  local details="" patches version
-  if [[ -f "$root/.fork-meta" ]]; then
-    # .fork-meta é gravado por maestro-fork.sh (write_meta): patch_sha256 + versão.
-    patches="$(sed -n 's/^patch_sha256=//p' "$root/.fork-meta" | head -n1)"
-    version="$(sed -n 's/^maestro_version=//p' "$root/.fork-meta" | head -n1)"
-    [[ -n "$patches" ]] && details+="patches ${patches:0:12}"
-    [[ -n "$version" ]] && details+="${details:+, }v$version"
-  else
-    details="binário presente, sem .fork-meta"
-  fi
-  printf '%s (%s%s)' "$label" "$root" "${details:+, $details}"
-}
+# Contexto efetivo da stack: o que os checks abaixo vão ASSUMIR. Tudo aqui é
+# leitura de env/arquivo — nenhuma conexão em DB/API/Proxy.
 
 print_stack_context() {
-  local web_url proxy_url
-  web_url="$(e2e_web_url)"
+  local proxy_url
   proxy_url="$(e2e_proxy_url)"
   echo "--- contexto efetivo da stack ---"
-  echo "WEB_MODE=${E2E_WEB_MODE:-profile} | SESSION=${E2E_SESSION:-<vazio>} | PORTLESS=${E2E_PORTLESS:-0} | WORKER=${E2E_WORKER:-1}"
-  echo "WEB_URL=$web_url | PROXY_URL=$proxy_url"
-  echo "POINTER_MOVE_MODE=${MAESTRO_WEB_POINTER_MOVE_MODE:-selective}"
-  echo "MAESTRO=$(maestro_context)"
+  echo "SESSION=${E2E_SESSION:-<vazio>} | PORTLESS=${E2E_PORTLESS:-0} | WORKER=${E2E_WORKER:-1}"
+  echo "API_URL=$(e2e_api_url) | PROXY_URL=$proxy_url"
 }
 
 print_stack_context
@@ -173,7 +129,6 @@ if [[ "$DB_UP" == "true" ]]; then
   HAS_FLYWAY="$(e2e_psql -tAc "SELECT to_regclass('public.flyway_schema_history') IS NOT NULL;" 2>/dev/null || echo "f")"
   if [[ "$HAS_FLYWAY" == "t" ]]; then
     DB_MIGRATION="$(e2e_psql -tAc "SELECT COALESCE((SELECT version FROM flyway_schema_history WHERE success = true AND version IS NOT NULL ORDER BY installed_rank DESC LIMIT 1), '0');" 2>/dev/null || echo "0")"
-    META_MSG=""
     if [[ -f "$E2E_ROOT/db/metadata.env" ]]; then
       # shellcheck source=/dev/null
       source "$E2E_ROOT/db/metadata.env"
@@ -263,7 +218,7 @@ if [[ "$API_RUNNING" == "true" ]]; then
   fi
 fi
 
-# 4) Proxy e Flutter Web (pulados com --backend-only)
+# 4) Proxy (pulados com --backend-only)
 if [[ "$BACKEND_ONLY" == "false" ]]; then
   PROXY_RUNNING=false
   if check_managed_process "Proxy" "$RUNS_DIR/proxy.pid" "$E2E_PROXY_PORT" "bash e2e-maestro/scripts/proxy-start.sh"; then
@@ -288,29 +243,8 @@ if [[ "$BACKEND_ONLY" == "false" ]]; then
       fail "Proxy não encaminhou /actuator/health em http://127.0.0.1:$E2E_PROXY_PORT/actuator/health"
     fi
   fi
-
-  print_component_sha "Front" web
-  WEB_RUNNING=false
-  if check_managed_process "Flutter Web" "$RUNS_DIR/web.pid" "$E2E_WEB_PORT" "bash e2e-maestro/scripts/web-start.sh"; then
-    WEB_RUNNING=true
-  fi
-
-  if [[ "$WEB_RUNNING" == "true" ]]; then
-    if curl -fsS --max-time 3 -o /dev/null "http://localhost:$E2E_WEB_PORT" 2>/dev/null; then
-      # Só o `flutter run` (E2E_WEB_MODE=dev) anuncia "is being served at" no log; no
-      # profile (default) quem responde é o web-server.py e o HTTP 200 já é a prova.
-      if [[ "${E2E_WEB_MODE:-profile}" == "dev" && -f "$RUNS_DIR/web.log" ]] \
-        && ! grep -q "is being served at" "$RUNS_DIR/web.log" 2>/dev/null; then
-        warn "Flutter Web responde HTTP em :$E2E_WEB_PORT, mas web.log ainda não registra 'is being served at'"
-      else
-        ok "Flutter Web pronto em http://localhost:$E2E_WEB_PORT"
-      fi
-    else
-      fail "Flutter Web não respondeu HTTP 200 em http://localhost:$E2E_WEB_PORT"
-    fi
-  fi
 else
-  echo "[INFO] --backend-only ativo: checks de Proxy e Flutter Web ignorados."
+  echo "[INFO] --backend-only ativo: checks de Proxy ignorados."
 fi
 
 echo "=== resumo: ${PASS_COUNT} OK, ${WARN_COUNT} WARN, ${FAIL_COUNT} FAIL ==="

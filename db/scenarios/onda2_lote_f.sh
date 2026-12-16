@@ -15,7 +15,7 @@
 #                     rodapé "Fim da lista · 30 OS"; a mais antiga fica ENTREGUE (R52/A32).
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
-source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por stack)
 # Snapshot do estado final do cenário (cache em ~/.cache/e2e-maestro/db-snapshots):
 # com a mesma massa/migrations/dia, restaura o dump em 1 psql em vez das dezenas de
 # chamadas HTTP abaixo. Opt-out: E2E_DB_SNAPSHOT=0.

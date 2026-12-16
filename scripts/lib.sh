@@ -5,31 +5,26 @@ E2E_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Variáveis de configuração *por execução*: o valor vindo do ambiente do chamador
 # vence o `.env`. O `.env` é carregado com `set -a`, então sem isso ele sobrescreveria
-# tudo e uma stack isolada (worker) não conseguiria trocar banco/portas/estado:
+# tudo e uma stack isolada não conseguiria trocar banco/portas/estado:
 #   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_S3_BUCKET=e2e-photos-w2 \
 #   E2E_API_PORT=8095 E2E_PROXY_PORT=8096 E2E_WEB_PORT=3002 \
 #     bash e2e-maestro/scripts/api-start.sh
-# API_DIR/FRONT_DIR também são overrides: stack-up.sh aponta ambos para as
-# worktrees em .runs/worktrees (inclusive nos workers 2..N via workers-up.sh).
+# API_DIR também é override: stack-up.sh o aponta para a worktree em .runs/worktrees/api.
 _E2E_OVERRIDE_VARS=(
   API_DIR FRONT_DIR
-  E2E_VIEWPORT
   E2E_RUNS_DIR
   E2E_DB_HOST E2E_DB_PORT E2E_DB_NAME E2E_DB_USER E2E_DB_PASSWORD
   E2E_DB_ADMIN_NAME
-  # Gateway S3 das fotos da OS (F2/WORKS-118): worker isola por bucket.
+  # Gateway S3 das fotos da OS (F2/WORKS-118): isolamento por bucket.
   E2E_S3_HOST E2E_S3_PORT E2E_S3_REGION E2E_S3_ACCESS_KEY E2E_S3_SECRET_KEY
   E2E_S3_BUCKET E2E_PHOTOS_STORAGE
   E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT
-  E2E_API_TIMEOUT_SEC E2E_WEB_TIMEOUT_SEC E2E_WATCH_INTERVAL_SEC
+  E2E_API_TIMEOUT_SEC
   E2E_API_LOG_FILE E2E_ADMIN_API_KEY
   E2E_WAHA_HOST E2E_WAHA_PORT E2E_WAHA_SESSION E2E_WAHA_API_KEY
   E2E_WAHA_MODE E2E_WAHA_CONTAINER E2E_WAHA_IMAGE E2E_WAHA_VOLUME
   E2E_WAHA_TIMEOUT_SEC E2E_WAHA_PHONE E2E_WAHA_PUSH_NAME E2E_WAHA_START_STATUS
-  E2E_STORAGE_NAMESPACE
-  # Flutter Web (WORKS-68): modo (profile|dev) e diretório do cache de builds.
-  E2E_WEB_MODE E2E_WEB_CACHE_DIR
-  # Isolamento de workers por sessão (WORKS-60): o chamador decide a sessão/modo.
+  # Isolamento de stack por sessão (WORKS-60): o chamador decide a sessão/modo.
   E2E_USE_PORTLESS E2E_SESSION_ID E2E_WORKER
   # WhatsApp da API: stack-up.sh exporta estes valores para a API e eles não
   # podem ser sobrescritos por um .env local ao sourcing deste arquivo.
@@ -67,8 +62,8 @@ for _var in "${!_CALLER_ENV[@]}"; do
 done
 unset _var _CALLER_ENV _E2E_OVERRIDE_VARS
 
-# Diretório de estado por execução (pids, logs, trace do proxy, saída do Maestro).
-# `E2E_RUNS_DIR` permite isolar workers (ex.: E2E_RUNS_DIR=.runs/w2); caminhos
+# Diretório de estado por execução (pids, logs, trace do proxy, saída dos testes).
+# `E2E_RUNS_DIR` permite isolar stacks (ex.: E2E_RUNS_DIR=.runs/w2); caminhos
 # relativos são resolvidos a partir de $E2E_ROOT para não depender do CWD.
 E2E_RUNS_DIR="${E2E_RUNS_DIR:-$E2E_ROOT/.runs}"
 if [[ "$E2E_RUNS_DIR" != /* ]]; then
@@ -101,13 +96,6 @@ E2E_WAHA_CONTAINER="${E2E_WAHA_CONTAINER:-e2e-maestro-waha}"
 E2E_WAHA_IMAGE="${E2E_WAHA_IMAGE:-devlikeapro/waha:noweb-2026.11.1@sha256:64aa714ae0c25441e2e94f2bcc91ad2174656c5598d7861be4052c9fe5b53022}"
 E2E_WAHA_VOLUME="${E2E_WAHA_VOLUME:-${E2E_WAHA_CONTAINER}-sessions}"
 E2E_WAHA_TIMEOUT_SEC="${E2E_WAHA_TIMEOUT_SEC:-120}"
-# Namespace do storage local do Flutter Web (por worker: e2e_maestro_w2, ...).
-E2E_STORAGE_NAMESPACE="${E2E_STORAGE_NAMESPACE:-e2e_maestro}"
-E2E_VIEWPORT="${E2E_VIEWPORT:-1920x1400}"
-# Modo do Flutter Web (WORKS-68): `profile` (default) builda uma vez por SHA e serve
-# o bundle estático por worker; `dev` mantém o caminho legado (`flutter run -d
-# web-server`, um build por worker). A validação do valor fica no web-start.sh.
-E2E_WEB_MODE="${E2E_WEB_MODE:-profile}"
 
 e2e_psql() {
   PGPASSWORD="$E2E_DB_PASSWORD" psql \
@@ -122,7 +110,7 @@ e2e_psql() {
 port_in_use() {
   local port="$1"
   if command -v ss >/dev/null 2>&1; then
-    ss -tln "sport = :$port" | tail -n +2 | grep -q .
+    [[ -n "$(ss -tln "sport = :$port" 2>/dev/null | tail -n +2 || true)" ]]
   else
     python3 -c "import socket, sys; s=socket.socket(); sys.exit(0 if s.connect_ex(('127.0.0.1', int(sys.argv[1])))==0 else 1)" "$port"
   fi
@@ -175,8 +163,8 @@ wait_port_free() {
 #
 #     https://w<k>-<serviço>.<sessão>.localhost   (api|proxy|web|waha)
 #
-# Duas sessões simultâneas (checkouts/worktrees diferentes, ou E2E_SESSION_ID
-# explícito) nunca colidem em porta nem em rota — é isso que libera `--jobs 4..6`.
+# Duas sessões simultâneas (checkouts diferentes, ou E2E_SESSION_ID explícito)
+# nunca colidem em porta nem em rota.
 # O proxy do portless (:443, HTTPS, CA local) é compartilhado e NUNCA é derrubado
 # por estes scripts; o teardown remove apenas as rotas da sessão atual.
 #
@@ -184,7 +172,7 @@ wait_port_free() {
 #   E2E_USE_PORTLESS=1   força ligado (falha se `portless` não estiver no PATH)
 #   (default: ligado quando `portless` está no PATH)
 #   E2E_SESSION_ID=<id>  default: <basename do checkout>-<hash6 do caminho>
-#   E2E_WORKER=<k>       worker dono das rotas (default 1; workers-up.sh exporta)
+#   E2E_WORKER=<k>       sufixo da rota (default 1)
 #
 # Pré-requisito de host (uma vez por máquina): `portless trust` (CA local no SO e
 # no NSSDB do Chrome). Sem isso o Chrome headless recusa o HTTPS .localhost.
@@ -193,8 +181,8 @@ E2E_PORTS_FILE="$RUNS_DIR/ports.env"
 E2E_ROUTES_FILE="$RUNS_DIR/portless.routes"
 
 # --- Fotos da OS: gateway S3-compatível (F2/WORKS-118) -------------------------------
-# Um container (db/compose.e2e.yml) atende todos os workers; o isolamento é por
-# BUCKET, como o Postgres isola por database: e2e-photos-w<k>. O endpoint é loopback
+# Um container (db/compose.e2e.yml) atende a stack; o isolamento é por BUCKET,
+# como o Postgres isola por database: e2e-photos-w<k>. O endpoint é loopback
 # em HTTP: o Chrome trata http://127.0.0.1 como origem confiável (não é mixed content
 # na página HTTPS do portless) e o Java assina a URL pelo mesmo host.
 # Credenciais sintéticas de teste do harness (as do S3TestServer dos ITs da API são
@@ -271,8 +259,8 @@ e2e_portless_enabled() {
 }
 
 # Identificador da sessão, sanitizado para label DNS ([a-z0-9-], máx. 40).
-# Determinístico a partir do caminho do checkout: comandos avulsos (workers-up.sh,
-# run-flow.sh, ...) resolvem as MESMAS rotas sem precisar repassar a sessão.
+# Determinístico a partir do caminho do checkout: comandos avulsos (api-start.sh,
+# proxy-start.sh, ...) resolvem as MESMAS rotas sem precisar repassar a sessão.
 e2e_session_id() {
   local base hash
   if [[ -n "${E2E_SESSION_ID:-}" ]]; then
@@ -345,8 +333,8 @@ e2e_route_url() {
 # URL interna (loopback) da API: cenários e scripts batem direto nela.
 e2e_api_url() { printf 'http://127.0.0.1:%s\n' "$E2E_API_PORT"; }
 
-# URL que o Flutter Web deve usar como BASE_URL e que o Maestro abre: a rota do
-# PROXY do worker (AppConfig aceita https://), ou o loopback no modo legado.
+# URL que o app/Patrol usa como BASE_URL: a rota do PROXY
+# (AppConfig aceita https://), ou o loopback no modo legado.
 e2e_proxy_url() {
   if [[ "$E2E_PORTLESS" == 1 ]]; then
     e2e_route_url "$E2E_WORKER" proxy
@@ -355,7 +343,7 @@ e2e_proxy_url() {
   fi
 }
 
-# URL do Flutter Web (what Maestro/flow usa como `url:`).
+# URL do Flutter Web usada como origem nas requisições e no CORS da API.
 e2e_web_url() {
   if [[ "$E2E_PORTLESS" == 1 ]]; then
     e2e_route_url "$E2E_WORKER" web
@@ -411,9 +399,8 @@ e2e_ports_write() {
 }
 
 # Porta pinada pelo chamador: exportada no ambiente e diferente do que está em
-# ports.env. Decidido uma vez por processo (e2e_ports_ensure) e nunca realocado; quem
-# só repassa a porta do worker (`workers-up.sh --env` -> lib.sh do filho) tem o mesmo
-# valor do ports.env e, por isso, não pina.
+# ports.env. Decidido uma vez por processo (e2e_ports_ensure) e nunca realocado;
+# valores herdados iguais aos de ports.env não pinam.
 declare -A _E2E_PINNED_PORT=()
 
 e2e_port_pinned() { [[ -n "${_E2E_PINNED_PORT[${1:-}]:-}" ]]; }
@@ -421,7 +408,7 @@ e2e_port_pinned() { [[ -n "${_E2E_PINNED_PORT[${1:-}]:-}" ]]; }
 # Portas efetivas desta stack. Modo portless: porta livre efêmera por componente,
 # persistida em $RUNS_DIR/ports.env (é para ela que a rota da sessão aponta) e
 # reutilizada pelos comandos seguintes; porta pinada pelo chamador vence.
-# Modo legado: no-op (a tabela fixa do .env/workers-up.sh continua valendo).
+# Modo legado: no-op (a tabela fixa do .env continua valendo).
 e2e_ports_ensure() {
   [[ "$E2E_PORTLESS" == 1 ]] || return 0
   local var val used=()
@@ -463,8 +450,10 @@ e2e_port_reserve() {
     printf -v "$var" '%s' "$(e2e_free_port)"
     e2e_ports_write
     echo "[$label] porta efêmera registrada estava ocupada; usando ${!var} (portless)." >&2
-    ! port_in_use "${!var}"
-    return
+    if port_in_use "${!var}"; then
+      return 1
+    fi
+    return 0
   fi
   return 1
 }
@@ -603,17 +592,17 @@ if [[ -z "$E2E_SESSION" ]]; then
   echo "[portless] ERRO: E2E_SESSION_ID sanitizado ficou vazio; use [a-z0-9-]." >&2
   exit 2
 fi
-# Filhos (workers do run-suite, cenários, Maestro) herdam o modo/sessão resolvidos.
+# Filhos (cenários, api-start.sh, proxy-start.sh, ...) herdam o modo/sessão resolvidos.
 export E2E_PORTLESS E2E_SESSION E2E_WORKER
 e2e_ports_ensure
 
-# --- Ref da API / do front (api-start.sh --ref, web-start.sh --ref) ---------------
-# api-start.sh/web-start.sh --ref gravam "$RUNS_DIR/<api|web>.worktree" (linha 1: repo
-# base, linha 2: worktree detached, linha 3: SHA; a origem completa da API para religar
-# fica em $RUNS_DIR/api.source). É a fonte da verdade sobre a ref em que o
-# componente desta stack roda; api-stop.sh/web-stop.sh apagam o arquivo e o worktree.
+# --- Ref da API (api-start.sh --ref) ---------------------------------------------
+# api-start.sh --ref grava "$RUNS_DIR/api.worktree" (linha 1: repo base, linha 2:
+# worktree detached, linha 3: SHA; a origem completa da API para religar fica em
+# $RUNS_DIR/api.source). É a fonte da verdade sobre a ref em que a API roda;
+# api-stop.sh apaga o arquivo e o worktree.
 
-# Repo base do componente (api -> API_DIR, web -> FRONT_DIR).
+# Repo base do componente (api -> API_DIR).
 component_repo() {
   case "$1" in
     api) printf '%s\n' "${API_DIR:-}" ;;
@@ -670,7 +659,7 @@ component_sha() {
     return 0
   fi
   repo="$(component_repo "$comp")"
-  # API_DIR/FRONT_DIR vazio ou inexistente: nada (o doctor mostra "indisponível").
+  # API_DIR vazio ou inexistente: nada (o doctor mostra "indisponível").
   [[ -n "$repo" && -d "$repo" ]] || return 0
   sha="$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)"
   [[ -n "$sha" ]] && printf '%s checkout:%s(%s)\n' "$sha" "$repo" "$(git -C "$repo" rev-parse --abbrev-ref HEAD 2>/dev/null)"

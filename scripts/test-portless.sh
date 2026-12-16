@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2016 # snippets avaliados por lib_eval
 # Testa o isolamento por sessão do modo portless (WORKS-60) SEM tocar no host:
 # um stub de `portless` no PATH guarda as rotas num diretório temporário e um
 # listener local faz o papel de proxy (port_in_use). Cobre:
@@ -339,6 +340,7 @@ api_case() { # <script|comando> [args...]
 }
 api_case "$E2E_ROOT/scripts/proxy-start.sh" >/dev/null 2>&1
 case_args "$TMP/api" E2E_USE_PORTLESS=1 E2E_SESSION_ID=api-e2e E2E_API_MODE=bootrun \
+  E2E_PHOTOS_STORAGE=0 \
   FAKE_API_PY="$TMP/fakeapi/api.py" FAKE_API_OUT="$TMP/fakeapi/out.json"
 env "${ENV_ARGS[@]}" bash "$E2E_ROOT/scripts/api-start.sh" "$TMP/fakeapi" >/dev/null 2>&1
 api_out="$(python3 -c 'import json,sys;d=json.load(open(sys.argv[1]));print(d["server_port"], d["cors"])' "$TMP/fakeapi/out.json" 2>/dev/null || echo FALHOU)"

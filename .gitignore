@@ -1,7 +1,7 @@
 # Configuração local ativa (copie de .env.example)
 .env
 
-# Artefatos de execução (logs, PIDs, worktrees temporários, relatórios Maestro)
+# Artefatos de execução (logs, PIDs, worktrees temporários, artefatos dos testes)
 .runs/
 .evidence/
 __pycache__/

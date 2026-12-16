@@ -42,6 +42,7 @@ export E2E_WAHA_CONTAINER="e2e-maestro-waha-test-$$"
 export E2E_WAHA_VOLUME="${E2E_WAHA_CONTAINER}-sessions"
 export E2E_WAHA_TIMEOUT_SEC=15
 export E2E_API_TIMEOUT_SEC=15
+export E2E_PHOTOS_STORAGE=0
 export FAKE_DOCKER_STATE FAKE_DOCKER_LOG FAKE_WAHA_SERVER
 export PATH="$FAKE_BIN:$PATH"
 # Cinto e suspensório: mesmo que o fake falhe, nenhum docker real é alcançado.

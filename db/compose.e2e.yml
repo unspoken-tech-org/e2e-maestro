@@ -1,9 +1,9 @@
 services:
   # Gateway S3-compatível das fotos da OS (F2/WORKS-118). Mesma imagem + digest dos
   # testes de integração da API (apps/api/src/test/.../support/S3TestServer.java):
-  # Versity S3 Gateway (Apache-2.0) sobre o backend POSIX. Um container atende todos
-  # os workers; o isolamento é por BUCKET (e2e-photos-w<k>), como o Postgres isola
-  # por database. Credenciais sintéticas de teste, nunca reais.
+  # Versity S3 Gateway (Apache-2.0) sobre o backend POSIX. Um container atende a
+  # stack; o isolamento é por BUCKET (e2e-photos-w<k>), como o Postgres isola por
+  # database. Credenciais sintéticas de teste, nunca reais.
   e2e-maestro-s3:
     container_name: e2e-maestro-s3
     image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5

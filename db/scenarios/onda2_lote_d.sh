@@ -14,7 +14,7 @@
 #   Joana Lote D   -> OS EM_ANDAMENTO, garantia 90d (R22: contato com status ENTREGUE)
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
-source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por stack)
 api() { bash "$S/api.sh" "$@"; }
 sql() { bash "$S/sql.sh" "$@" >/dev/null; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }

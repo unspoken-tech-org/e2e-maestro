@@ -3,13 +3,13 @@
 # Rodar depois de `db-seed.sh --reset` com a API da onda no ar e o gateway S3 do
 # harness de pé (`db-up.sh` sobe ambos). Tudo nasce pela API — intenção, PUT na URL
 # assinada e confirmação — e os ids vão para $RUNS_DIR/scenario-fotos.env, que
-# run-flow.sh repassa aos flows como `-e`.
+# O Patrol lê esse arquivo e repassa os valores aos testes como `-e`.
 #   Tania Fotos -> OS ABERTA (o fluxo não depende do status), técnica Mariana Souza, com 3
 #                  fotos confirmadas: ENTRADA, DEFEITO e PRONTO (o flow exclui a PRONTO em
 #                  nome de Carlos Silva e confere a trilha em "Fotos excluídas").
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
-source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker) e E2E_ROOT
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por stack) e E2E_ROOT
 api() { bash "$S/api.sh" "$@"; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 
@@ -73,7 +73,7 @@ put FOTOS_DEFEITO_PHOTO "$defeito"
 pronto=$(add_photo PRONTO) || exit 1
 put FOTOS_PRONTO_PHOTO "$pronto"
 
-# Conferência do flow (flows/scripts/photos_state.js): loopback da API e chave própria
+# Conferência do estado gravado: loopback da API e chave própria
 # (autenticar com a chave do app derrubaria a sessão do navegador).
 put PHOTOS_API_URL "http://127.0.0.1:${E2E_API_PORT:-8085}"
 photos_key=$(bash "$S/keygen.sh" --role ADMIN --name e2e-photos-check) || {

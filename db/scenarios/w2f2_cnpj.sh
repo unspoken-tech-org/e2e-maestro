@@ -4,7 +4,7 @@
 # Cria via API clientes CNPJ sem `gender` e grava os dados em $RUNS_DIR/scenario-w2f2_cnpj.env.
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
-source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por stack)
 api() { bash "$S/api.sh" "$@"; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 fmt_cnpj() {
