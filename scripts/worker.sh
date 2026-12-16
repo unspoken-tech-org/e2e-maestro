@@ -311,10 +311,12 @@ remove_worker_markers() {
 }
 
 # --- Postgres: posse serializada por advisory lock (janela CREATE/COMMENT) ----
-db_claim_for_up() {
-  local out rc=0
-  DB_TOUCHED=1
-  out="$(db_admin -tAq -v dbname="$E2E_DB_NAME" -v dbuser="$E2E_DB_USER" -v owner="$WORKER_DIR" <<'SQL'
+db_owned_op() { # <claim|drop>
+  local action="$1" verb="remover" out rc=0
+  [[ "$action" == "claim" ]] && verb="preparar"
+  [[ "$action" == "claim" ]] && DB_TOUCHED=1
+  out="$(db_admin -tAq -v dbname="$E2E_DB_NAME" -v dbuser="$E2E_DB_USER" \
+    -v owner="$WORKER_DIR" -v action="$action" <<'SQL'
 SET statement_timeout = '15s';
 SET lock_timeout = '15s';
 SELECT pg_advisory_lock(hashtext('workshop-worker-db:' || :'dbname'));
@@ -326,52 +328,16 @@ SELECT COALESCE(shobj_description(oid, 'pg_database'), '') AS db_owner
 FROM pg_database WHERE datname = :'dbname' \gset
 \endif
 SELECT (:'db_owner' <> '' AND :'db_owner' <> :'owner') AS db_foreign \gset
+SELECT (:'action' = 'claim') AS do_claim \gset
 \if :db_foreign
 \echo WORKER_DB_FOREIGN :'db_owner'
-\else
+\elif :do_claim
 \if :db_exists
 SELECT format('DROP DATABASE %I WITH (FORCE)', :'dbname') \gexec
 \endif
 CREATE DATABASE :"dbname" OWNER :"dbuser";
 COMMENT ON DATABASE :"dbname" IS :'owner';
-\echo WORKER_DB_READY
-\endif
-SELECT pg_advisory_unlock(hashtext('workshop-worker-db:' || :'dbname'));
-SQL
-)" || rc=$?
-  if (( rc != 0 )); then
-    echo "[worker] ERRO: falha ao preparar o banco $E2E_DB_NAME (Postgres respondeu erro/timeout)." >&2
-    return 1
-  fi
-  if grep -q '^WORKER_DB_FOREIGN ' <<<"$out"; then
-    local owner="${out#*WORKER_DB_FOREIGN }"
-    owner="${owner%%$'\n'*}"
-    foreign_owner_error "$owner"
-    return 1
-  fi
-  if ! grep -qx 'WORKER_DB_READY' <<<"$out"; then
-    echo "[worker] ERRO: não foi possível confirmar a criação do banco $E2E_DB_NAME." >&2
-    return 1
-  fi
-  return 0
-}
-
-db_drop_owned() {
-  local out rc=0
-  out="$(db_admin -tAq -v dbname="$E2E_DB_NAME" -v owner="$WORKER_DIR" <<'SQL'
-SET statement_timeout = '15s';
-SET lock_timeout = '15s';
-SELECT pg_advisory_lock(hashtext('workshop-worker-db:' || :'dbname'));
-\set db_exists f
-SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'dbname') AS db_exists \gset
-\set db_owner ''
-\if :db_exists
-SELECT COALESCE(shobj_description(oid, 'pg_database'), '') AS db_owner
-FROM pg_database WHERE datname = :'dbname' \gset
-\endif
-SELECT (:'db_owner' <> '' AND :'db_owner' <> :'owner') AS db_foreign \gset
-\if :db_foreign
-\echo WORKER_DB_FOREIGN :'db_owner'
+\echo WORKER_DB_CLAIMED
 \elif :db_exists
 SELECT format('DROP DATABASE %I WITH (FORCE)', :'dbname') \gexec
 \echo WORKER_DB_DROPPED
@@ -382,16 +348,25 @@ SELECT pg_advisory_unlock(hashtext('workshop-worker-db:' || :'dbname'));
 SQL
 )" || rc=$?
   if (( rc != 0 )); then
-    echo "[worker] ERRO: falha ao remover o banco $E2E_DB_NAME." >&2
+    echo "[worker] ERRO: falha ao $verb o banco $E2E_DB_NAME (Postgres respondeu erro/timeout)." >&2
     return 1
   fi
   if grep -q '^WORKER_DB_FOREIGN ' <<<"$out"; then
     local owner="${out#*WORKER_DB_FOREIGN }"
     owner="${owner%%$'\n'*}"
+    if [[ "$action" == "claim" ]]; then
+      foreign_owner_error "$owner"
+      return 1
+    fi
     echo "[worker] AVISO: banco $E2E_DB_NAME pertence a $owner; não removendo." >&2
     return 2
   fi
-  if grep -qx 'WORKER_DB_DROPPED' <<<"$out"; then
+  if [[ "$action" == "claim" ]]; then
+    if ! grep -qx 'WORKER_DB_CLAIMED' <<<"$out"; then
+      echo "[worker] ERRO: não foi possível confirmar a criação do banco $E2E_DB_NAME." >&2
+      return 1
+    fi
+  elif grep -qx 'WORKER_DB_DROPPED' <<<"$out"; then
     echo "[worker] banco $E2E_DB_NAME removido."
   fi
   return 0
@@ -527,7 +502,7 @@ remove_db_and_bucket() { # <allow_ownerless 0|1>
   fi
   if (( exists == 1 )); then
     local drop_rc=0
-    db_drop_owned || drop_rc=$?
+    db_owned_op drop || drop_rc=$?
     if (( drop_rc == 1 )); then
       rc=1
     fi
@@ -621,7 +596,7 @@ run_up() {
   rm -f "$RUNS_DIR"/{api.log,api-build.log,proxy.log,proxy-trace.jsonl,proxy.stderr.log,waha-mock.log,waha-messages.jsonl}
   pick_worker_ports
   export_worker_env
-  if ! db_claim_for_up; then
+  if ! db_owned_op claim; then
     echo "[worker] ERRO: banco $E2E_DB_NAME não pôde ser preparado." >&2
     rollback_up 1
   fi
