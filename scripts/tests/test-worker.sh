@@ -818,6 +818,9 @@ echo "== 13. segundo sinal durante o rollback (INT+INT e INT+TERM) =="
 for mode in int_int int_term; do
   worker_down 1 >/dev/null 2>&1 || true
   start_bg_up 1 "$TMP/sig-$mode.log" "$TMP/sig-$mode.pid"
+  for i in $(seq 1 300); do
+    s3_status PUT "/e2e-photos-patrol-w1/sig-$mode-$i" --data-binary x >/dev/null
+  done
   kill -INT -- "-$BG_RUNNER_PID" 2>/dev/null || true
   sleep 0.6
   if [[ "$mode" == int_int ]]; then
