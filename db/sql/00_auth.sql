@@ -1,10 +1,10 @@
 -- 00_auth.sql
 -- Chaves de API sintéticas exclusivas para E2E (compatível com v1.28.0 / V19).
 -- ATENÇÃO: api_keys.key_value armazena o hash SHA-256 em hex minúsculo (V14).
--- Os valores em texto plano correspondentes estão em e2e-maestro/.env.example:
---   ID 1 (ADMIN ativa):            e2e-maestro-admin-key-synthetic-0001
---   ID 2 (SERVICE já vinculada):   e2e-maestro-service-bound-synthetic-0002  (testa 409 device.bound)
---   ID 3 (SERVICE revogada):       e2e-maestro-revoked-synthetic-0003        (testa 401 credencial inativa)
+-- Os valores em texto plano correspondentes estão em workshop-e2e-stack/.env.example:
+--   ID 1 (ADMIN ativa):            workshop-e2e-stack-admin-key-synthetic-0001
+--   ID 2 (SERVICE já vinculada):   workshop-e2e-stack-service-bound-synthetic-0002  (testa 409 device.bound)
+--   ID 3 (SERVICE revogada):       workshop-e2e-stack-revoked-synthetic-0003        (testa 401 credencial inativa)
 
 BEGIN;
 
@@ -24,7 +24,7 @@ INSERT INTO api_keys (
 (
     1,
     '26be8c61c51770936378438c2700768e4294db4c214d03d04ffe137e826457ce',
-    'e2e-maestro-admin',
+    'workshop-e2e-stack-admin',
     'e2e-admin',
     'WEB',
     'ADMIN',
@@ -37,7 +37,7 @@ INSERT INTO api_keys (
 (
     2,
     '28e18419819e3e3df47ff972c425e69401e8ef11f5010f380f7ce8cb4ab1bdae',
-    'e2e-maestro-service-bound',
+    'workshop-e2e-stack-service-bound',
     'e2e-service-bound',
     'WEB',
     'SERVICE',
@@ -50,7 +50,7 @@ INSERT INTO api_keys (
 (
     3,
     '3e638bad96033aa04cb4c1e795f52a8ecf3a811ad073784b2b3774781a5d7f3a',
-    'e2e-maestro-revoked',
+    'workshop-e2e-stack-revoked',
     'e2e-revoked',
     'WEB',
     'SERVICE',

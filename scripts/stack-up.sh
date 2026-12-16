@@ -4,15 +4,15 @@
 # nos arquivos não commitados de API_DIR.
 #
 # Uso:
-#   bash e2e-maestro/scripts/stack-up.sh
-#   bash e2e-maestro/scripts/stack-up.sh --branch feat/minha-feature
-#   bash e2e-maestro/scripts/stack-up.sh --api-branch origin/main --no-fetch
-#   bash e2e-maestro/scripts/stack-up.sh --waha mock
-#   bash e2e-maestro/scripts/stack-up.sh --waha real \
+#   bash workshop-e2e-stack/scripts/stack-up.sh
+#   bash workshop-e2e-stack/scripts/stack-up.sh --branch feat/minha-feature
+#   bash workshop-e2e-stack/scripts/stack-up.sh --api-branch origin/main --no-fetch
+#   bash workshop-e2e-stack/scripts/stack-up.sh --waha mock
+#   bash workshop-e2e-stack/scripts/stack-up.sh --waha real \
 #     --whatsapp-redirect-to 5511987654321
-#   bash e2e-maestro/scripts/stack-up.sh --dry-run --waha real
-#   bash e2e-maestro/scripts/stack-up.sh --waha mock --waha-status WORKING
-#   bash e2e-maestro/scripts/stack-up.sh --extra-origin http://localhost:5173
+#   bash workshop-e2e-stack/scripts/stack-up.sh --dry-run --waha real
+#   bash workshop-e2e-stack/scripts/stack-up.sh --waha mock --waha-status WORKING
+#   bash workshop-e2e-stack/scripts/stack-up.sh --extra-origin http://localhost:5173
 #
 # Flags:
 #   --branch <ref>        ref (branch/tag/commit) usada na API (atalho de --api-branch)
@@ -37,7 +37,7 @@
 #   -h, --help            mostra esta ajuda
 #
 # A worktree fica em .runs/worktrees/api (detached HEAD) e o estado da stack ativa
-# em .runs/stack.env. Teardown: bash e2e-maestro/scripts/stack-down.sh
+# em .runs/stack.env. Teardown: bash workshop-e2e-stack/scripts/stack-down.sh
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"
@@ -354,7 +354,7 @@ STARTED_PROXY=0
 DB_PREEXISTING=0
 
 if command -v docker >/dev/null 2>&1 &&
-  [[ -n "$(docker ps --format '{{.Names}}' 2>/dev/null | grep -Fx 'e2e-maestro-db' || true)" ]]; then
+  [[ -n "$(docker ps --format '{{.Names}}' 2>/dev/null | grep -Fx 'workshop-e2e-stack-db' || true)" ]]; then
   DB_PREEXISTING=1
 fi
 

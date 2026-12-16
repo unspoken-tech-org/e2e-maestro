@@ -9,14 +9,14 @@ Stack/infraestrutura E2E local para o **Eletroluk Workshop Management System**: 
 
 Os testes E2E e o runner **Patrol** vivem em [`flutter-workshop-front`](https://github.com/unspoken-tech-org/flutter-workshop-front) (`scripts/patrol/`). Este repositório fornece apenas a stack e os utilitários de dados/API usados pelo Patrol e por verificações de backend.
 
-> **Parte do workspace full-stack:** [`workshop_rest_api`](https://github.com/unspoken-tech-org/workshop_rest_api), [`flutter-workshop-front`](https://github.com/unspoken-tech-org/flutter-workshop-front), `e2e-maestro` e [`workshop-coord`](https://github.com/unspoken-tech-org/workshop-coord).
+> **Parte do workspace full-stack:** [`workshop_rest_api`](https://github.com/unspoken-tech-org/workshop_rest_api), [`flutter-workshop-front`](https://github.com/unspoken-tech-org/flutter-workshop-front), `workshop-e2e-stack` e [`workshop-coord`](https://github.com/unspoken-tech-org/workshop-coord).
 
 ---
 
 ## Componentes
 
-- **PostgreSQL 16 temporário:** container `e2e-maestro-db` em `tmpfs` (`127.0.0.1:5545`, database `workshop_db`) com seed SQL sintético em `db/sql/`.
-- **Gateway S3 das fotos:** container `e2e-maestro-s3` (`127.0.0.1:7070`) no mesmo compose, com isolamento por bucket (`e2e-photos-w<E2E_WORKER>`).
+- **PostgreSQL 16 temporário:** container `workshop-e2e-stack-db` em `tmpfs` (`127.0.0.1:5545`, database `workshop_db`) com seed SQL sintético em `db/sql/`.
+- **Gateway S3 das fotos:** container `workshop-e2e-stack-s3` (`127.0.0.1:7070`) no mesmo compose, com isolamento por bucket (`e2e-photos-w<E2E_WORKER>`).
 - **API Spring Boot real:** `api-start.sh` sobe a API de `workshop_rest_api` com cache de bootJar por SHA e worktree temporária via `--ref`.
 - **Proxy de falhas:** `scripts/proxy.py` entre Flutter Web e API, registrando trace JSONL e injetando modos `pass`, `502`, `403html`, `403json`, `403revoked` e `refresh400` (`proxy-mode.sh`).
 - **Fake WAHA:** `scripts/waha-mock.py` simula sessões, QR Code e `sendText`; `waha-group.sh` liga/desliga a API com WhatsApp automático para o grupo `commercial_whatsapp` do Patrol. WAHA real em Docker é opcional (`--waha real`).
@@ -33,36 +33,36 @@ Clone os repositórios irmãos no mesmo diretório:
 workshop-fe-be/
 ├── workshop_rest_api/
 ├── flutter-workshop-front/
-└── e2e-maestro/
+└── workshop-e2e-stack/
 ```
 
 ```bash
 # 1. Configuração local (opcional; defaults sintéticos em .env.example)
-cp e2e-maestro/.env.example e2e-maestro/.env
+cp workshop-e2e-stack/.env.example workshop-e2e-stack/.env
 
 # 2. Subir o banco tmpfs + gateway S3
-bash e2e-maestro/scripts/db-up.sh
+bash workshop-e2e-stack/scripts/db-up.sh
 
 # 3. Subir a API (Flyway aplica as migrations) e semear os dados base
-bash e2e-maestro/scripts/api-start.sh
-# bash e2e-maestro/scripts/api-start.sh --ref origin/feature/minha-branch
-bash e2e-maestro/scripts/db-seed.sh --reset
+bash workshop-e2e-stack/scripts/api-start.sh
+# bash workshop-e2e-stack/scripts/api-start.sh --ref origin/feature/minha-branch
+bash workshop-e2e-stack/scripts/db-seed.sh --reset
 
 # 4. Subir o proxy de falhas
-bash e2e-maestro/scripts/proxy-start.sh
+bash workshop-e2e-stack/scripts/proxy-start.sh
 
 # 5. Conferir a stack (read-only)
-bash e2e-maestro/scripts/doctor.sh
+bash workshop-e2e-stack/scripts/doctor.sh
 
 # 6. Rodar o Patrol apontando para esta stack
-(cd flutter-workshop-front && E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh linux <grupo>)
-# ou: (cd flutter-workshop-front && E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh linux customers_base commercial_whatsapp)
+(cd flutter-workshop-front && E2E_DIR=../workshop-e2e-stack bash scripts/patrol/run.sh linux <grupo>)
+# ou: (cd flutter-workshop-front && E2E_DIR=../workshop-e2e-stack bash scripts/patrol/run.sh linux customers_base commercial_whatsapp)
 
 # 7. Derrubar a stack
-bash e2e-maestro/scripts/stack-down.sh
+bash workshop-e2e-stack/scripts/stack-down.sh
 ```
 
-Alternativamente, `bash e2e-maestro/scripts/stack-up.sh` sobe DB+S3+API+proxy (e WAHA opcional) a partir de uma worktree isolada da ref pedida e grava o estado em `.runs/stack.env`.
+Alternativamente, `bash workshop-e2e-stack/scripts/stack-up.sh` sobe DB+S3+API+proxy (e WAHA opcional) a partir de uma worktree isolada da ref pedida e grava o estado em `.runs/stack.env`.
 
 > **Pré-requisitos:** Docker, Java 25 (para construir/rodar a API), Python 3, `psql` e, para o Patrol, Flutter/Dart conforme o repositório do frontend.
 
@@ -71,7 +71,7 @@ Alternativamente, `bash e2e-maestro/scripts/stack-up.sh` sobe DB+S3+API+proxy (e
 ## Estrutura
 
 ```text
-e2e-maestro/
+workshop-e2e-stack/
 ├── db/
 │   ├── compose.e2e.yml       # PostgreSQL 16 tmpfs + gateway S3 de fotos
 │   ├── fixtures/fotos/       # Imagens sintéticas usadas pelos cenários

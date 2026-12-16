@@ -2,9 +2,9 @@
 # Gera CNPJ sintético válido (numérico por padrão, ou alfanumérico com --alpha)
 # seguindo a IN RFB 2.229/2024 (ASCII - 48, pesos 5..2 e 6..2).
 # Uso:
-#   bash e2e-maestro/scripts/cnpjgen.sh          # numérico sem máscara (14 chars)
-#   bash e2e-maestro/scripts/cnpjgen.sh --alpha  # alfanumérico sem máscara (14 chars)
-#   bash e2e-maestro/scripts/cnpjgen.sh --format # formatado XX.XXX.XXX/XXXX-00
+#   bash workshop-e2e-stack/scripts/cnpjgen.sh          # numérico sem máscara (14 chars)
+#   bash workshop-e2e-stack/scripts/cnpjgen.sh --alpha  # alfanumérico sem máscara (14 chars)
+#   bash workshop-e2e-stack/scripts/cnpjgen.sh --format # formatado XX.XXX.XXX/XXXX-00
 set -euo pipefail
 
 ALPHA=0

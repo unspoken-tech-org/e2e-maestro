@@ -8,8 +8,8 @@
 -- IDs hardcoded. Datas são relativas a NOW() para não envelhecer.
 --
 -- Uso:
---   bash e2e-maestro/scripts/db-seed.sh --reset scenarios/debug_rich_edge_cases.sql
---   bash e2e-maestro/scripts/db-seed.sh --reset --qa scenarios/debug_rich_edge_cases.sql
+--   bash workshop-e2e-stack/scripts/db-seed.sh --reset scenarios/debug_rich_edge_cases.sql
+--   bash workshop-e2e-stack/scripts/db-seed.sh --reset --qa scenarios/debug_rich_edge_cases.sql
 
 BEGIN;
 

@@ -48,7 +48,7 @@ STATUSES = ("STOPPED", "STARTING", "SCAN_QR_CODE", "WORKING", "FAILED")
 WAHA_VERSION = "2026.1.0-e2e-mock"
 MAX_BODY_BYTES = 1024 * 1024
 
-DEFAULT_API_KEY = "e2e-maestro-waha-key-synthetic"
+DEFAULT_API_KEY = "workshop-e2e-stack-waha-key-synthetic"
 DEFAULT_PHONE = "5511987654321"
 DEFAULT_PUSH_NAME = "Oficina E2E"
 
@@ -494,7 +494,7 @@ class FakeWahaHandler(BaseHTTPRequestHandler):
         if path == "/":
             self._send_json(
                 200,
-                {"name": "Fake WAHA (e2e-maestro)", "status": "ok", "version": WAHA_VERSION},
+                {"name": "Fake WAHA (workshop-e2e-stack)", "status": "ok", "version": WAHA_VERSION},
             )
             return
         if path == "/api/version":

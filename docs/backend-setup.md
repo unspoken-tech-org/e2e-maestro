@@ -1,6 +1,6 @@
 # Backend, banco, S3, API e proxy de falhas
 
-Guia de operação dos componentes da stack E2E em `e2e-maestro/`. Configure `.env` a partir de `.env.example` (defaults sintéticos; nunca use chaves reais).
+Guia de operação dos componentes da stack E2E em `workshop-e2e-stack/`. Configure `.env` a partir de `.env.example` (defaults sintéticos; nunca use chaves reais).
 
 Principais variáveis:
 
@@ -17,13 +17,13 @@ Principais variáveis:
 
 | Script | O que faz |
 | :--- | :--- |
-| `bash e2e-maestro/scripts/db-up.sh` | Sobe `e2e-maestro-db` (`tmpfs`, `TZ=America/Sao_Paulo`) + `e2e-maestro-s3` e cria o bucket das fotos |
-| `bash e2e-maestro/scripts/db-reset.sh` | `TRUNCATE ... RESTART IDENTITY CASCADE` em todas as tabelas `public` exceto `flyway_schema_history` |
-| `bash e2e-maestro/scripts/db-seed.sh [--reset] [--qa] [cenario.sql ...]` | Valida `flyway_schema_history` contra `db/metadata.env` e aplica SQL base + cenários |
-| `bash e2e-maestro/scripts/db-recreate.sh` | `db-down.sh` + `db-up.sh` (troca de branch/tag com migrations diferentes) |
-| `bash e2e-maestro/scripts/db-down.sh` | Derruba os containers e libera as portas |
-| `bash e2e-maestro/scripts/sql.sh --tables` / `--schema <tabela>` / `"SELECT ..."` | Inspeção SQL |
-| `bash e2e-maestro/scripts/db-snapshot.sh status` | Diagnóstico do cache de snapshots dos cenários pesados |
+| `bash workshop-e2e-stack/scripts/db-up.sh` | Sobe `workshop-e2e-stack-db` (`tmpfs`, `TZ=America/Sao_Paulo`) + `workshop-e2e-stack-s3` e cria o bucket das fotos |
+| `bash workshop-e2e-stack/scripts/db-reset.sh` | `TRUNCATE ... RESTART IDENTITY CASCADE` em todas as tabelas `public` exceto `flyway_schema_history` |
+| `bash workshop-e2e-stack/scripts/db-seed.sh [--reset] [--qa] [cenario.sql ...]` | Valida `flyway_schema_history` contra `db/metadata.env` e aplica SQL base + cenários |
+| `bash workshop-e2e-stack/scripts/db-recreate.sh` | `db-down.sh` + `db-up.sh` (troca de branch/tag com migrations diferentes) |
+| `bash workshop-e2e-stack/scripts/db-down.sh` | Derruba os containers e libera as portas |
+| `bash workshop-e2e-stack/scripts/sql.sh --tables` / `--schema <tabela>` / `"SELECT ..."` | Inspeção SQL |
+| `bash workshop-e2e-stack/scripts/db-snapshot.sh status` | Diagnóstico do cache de snapshots dos cenários pesados |
 
 O gateway S3 atende a stack em `http://$E2E_S3_HOST:$E2E_S3_PORT`; `s3-bucket.sh [bucket...]` cria buckets de forma idempotente (chamado por `db-up.sh` e `api-start.sh`). `db/scenarios/*.sh` montam a massa de cada grupo e gravam os valores em `$E2E_RUNS_DIR/scenario-*.env`, consumidos pelo Patrol.
 
@@ -33,16 +33,16 @@ O gateway S3 atende a stack em `http://$E2E_S3_HOST:$E2E_S3_PORT`; `s3-bucket.sh
 
 ```bash
 # API do API_DIR do .env, em modo jar cacheado por SHA (default)
-bash e2e-maestro/scripts/api-start.sh
+bash workshop-e2e-stack/scripts/api-start.sh
 
 # Worktree temporária de uma ref (removida no stop)
-bash e2e-maestro/scripts/api-start.sh --ref origin/feature/minha-branch
+bash workshop-e2e-stack/scripts/api-start.sh --ref origin/feature/minha-branch
 
 # Diretório local específico
-bash e2e-maestro/scripts/api-start.sh /caminho/para/worktree-api
+bash workshop-e2e-stack/scripts/api-start.sh /caminho/para/worktree-api
 ```
 
-- `E2E_API_MODE=jar` (default) compila `:apps:api:bootJar` uma vez por SHA em `~/.cache/e2e-maestro/api-jars/` e sobe com `java -jar`; `E2E_API_MODE=bootrun` usa `./gradlew :apps:api:bootRun`.
+- `E2E_API_MODE=jar` (default) compila `:apps:api:bootJar` uma vez por SHA em `~/.cache/workshop-e2e-stack/api-jars/` e sobe com `java -jar`; `E2E_API_MODE=bootrun` usa `./gradlew :apps:api:bootRun`.
 - `api-stop.sh` encerra o process group, aguarda a porta liberar e remove a worktree temporária de `--ref`.
 - `api-start.sh` grava a origem exata da API em `$E2E_RUNS_DIR/api.source` (usada por `waha-group.sh` para religar no mesmo código) e o marcador `api.whatsapp`.
 - `api.sh <METHOD> <path> [body]` usa uma chave ADMIN dedicada de cenário (`$RUNS_DIR/scenario-api-key`) para chamadas ad-hoc; `keygen.sh --role ADMIN --name ...` cria chaves sintéticas extras.
@@ -55,14 +55,14 @@ bash e2e-maestro/scripts/api-start.sh /caminho/para/worktree-api
 O proxy fica entre o cliente e a API (`E2E_PROXY_PORT` → `E2E_API_PORT`), registra trace completo em `$E2E_RUNS_DIR/proxy-trace.jsonl` (segredos mascarados) e permite injetar falhas sem alterar a API:
 
 ```bash
-bash e2e-maestro/scripts/proxy-start.sh
-bash e2e-maestro/scripts/proxy-mode.sh pass
-bash e2e-maestro/scripts/proxy-mode.sh 502
-bash e2e-maestro/scripts/proxy-mode.sh 403html
-bash e2e-maestro/scripts/proxy-mode.sh 403json
-bash e2e-maestro/scripts/proxy-mode.sh 403revoked
-bash e2e-maestro/scripts/proxy-mode.sh refresh400
-bash e2e-maestro/scripts/proxy-stop.sh
+bash workshop-e2e-stack/scripts/proxy-start.sh
+bash workshop-e2e-stack/scripts/proxy-mode.sh pass
+bash workshop-e2e-stack/scripts/proxy-mode.sh 502
+bash workshop-e2e-stack/scripts/proxy-mode.sh 403html
+bash workshop-e2e-stack/scripts/proxy-mode.sh 403json
+bash workshop-e2e-stack/scripts/proxy-mode.sh 403revoked
+bash workshop-e2e-stack/scripts/proxy-mode.sh refresh400
+bash workshop-e2e-stack/scripts/proxy-stop.sh
 ```
 
 Sempre volte para `proxy-mode.sh pass` depois de injetar falhas.
@@ -70,12 +70,12 @@ Sempre volte para `proxy-mode.sh pass` depois de injetar falhas.
 Inspeção de tráfego e logs:
 
 ```bash
-bash e2e-maestro/scripts/trace.sh                    # últimas 20 requisições
-bash e2e-maestro/scripts/trace.sh --errors           # apenas status >= 400
-bash e2e-maestro/scripts/trace.sh --rid 552b192c --body
-bash e2e-maestro/scripts/trace.sh --clear
-bash e2e-maestro/scripts/api-log.sh --errors
-bash e2e-maestro/scripts/api-log.sh --rid 552b192c
+bash workshop-e2e-stack/scripts/trace.sh                    # últimas 20 requisições
+bash workshop-e2e-stack/scripts/trace.sh --errors           # apenas status >= 400
+bash workshop-e2e-stack/scripts/trace.sh --rid 552b192c --body
+bash workshop-e2e-stack/scripts/trace.sh --clear
+bash workshop-e2e-stack/scripts/api-log.sh --errors
+bash workshop-e2e-stack/scripts/api-log.sh --rid 552b192c
 ```
 
 ---
@@ -83,9 +83,9 @@ bash e2e-maestro/scripts/api-log.sh --rid 552b192c
 ## 4. Diagnóstico (`doctor.sh`)
 
 ```bash
-bash e2e-maestro/scripts/doctor.sh                   # stack completa + contexto
-bash e2e-maestro/scripts/doctor.sh --context-only    # só cabeçalho/contexto (read-only)
-bash e2e-maestro/scripts/doctor.sh --backend-only    # DB/S3/API, sem proxy
+bash workshop-e2e-stack/scripts/doctor.sh                   # stack completa + contexto
+bash workshop-e2e-stack/scripts/doctor.sh --context-only    # só cabeçalho/contexto (read-only)
+bash workshop-e2e-stack/scripts/doctor.sh --backend-only    # DB/S3/API, sem proxy
 ```
 
 O `doctor.sh` é estritamente read-only (não chama `/api/auth/token` nem altera o banco).

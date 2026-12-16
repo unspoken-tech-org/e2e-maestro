@@ -4,8 +4,8 @@ services:
   # Versity S3 Gateway (Apache-2.0) sobre o backend POSIX. Um container atende a
   # stack; o isolamento é por BUCKET (e2e-photos-w<k>), como o Postgres isola por
   # database. Credenciais sintéticas de teste, nunca reais.
-  e2e-maestro-s3:
-    container_name: e2e-maestro-s3
+  workshop-e2e-stack-s3:
+    container_name: workshop-e2e-stack-s3
     image: versity/versitygw:v1.11.0@sha256:8319a530d08d537426e2f855bae5280709795dc73a3f0c347973ef915d6343c5
     # --cors-allow-origin: o Flutter Web faz PUT/GET direto nas URLs assinadas, de outra
     # origem (https://w<k>-web.<sessao>.localhost); sem ACAO o CanvasKit não decodifica
@@ -22,8 +22,8 @@ services:
     tmpfs:
       - /data:size=256m
 
-  e2e-maestro-db:
-    container_name: e2e-maestro-db
+  workshop-e2e-stack-db:
+    container_name: workshop-e2e-stack-db
     image: postgres:16.16-alpine3.24@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     environment:
       LC_ALL: C.UTF-8

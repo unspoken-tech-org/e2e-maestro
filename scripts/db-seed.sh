@@ -20,11 +20,11 @@ while [[ $# -gt 0 ]]; do
       ;;
     -h|--help)
       cat <<'EOF'
-Uso: bash e2e-maestro/scripts/db-seed.sh [--reset] [--qa] [cenario.sql ...]
+Uso: bash workshop-e2e-stack/scripts/db-seed.sh [--reset] [--qa] [cenario.sql ...]
 
 Aplica os SQLs base (db/sql/00_*.sql .. 99_*.sql) compatíveis com db/metadata.env
 e, opcionalmente, aplica SQLs adicionais de cenário (caminho absoluto, relativo ao CWD,
-ou relativo a e2e-maestro/db/sql/).
+ou relativo a workshop-e2e-stack/db/sql/).
 
 Opções:
   --reset   Executa db-reset.sh (TRUNCATE) antes de semear os dados base.
@@ -55,7 +55,7 @@ if [[ "$DO_QA" == "true" ]]; then
   QA_SEED="${API_DIR:-}/scripts/sql/qa_seed_data.sql"
   if [[ -z "${API_DIR:-}" || ! -f "$QA_SEED" ]]; then
     echo "[db-seed] ERRO: --qa exige o seed de QA em ${API_DIR:-<API_DIR vazio>}/scripts/sql/qa_seed_data.sql, mas o arquivo não foi encontrado." >&2
-    echo "[db-seed]       Verifique API_DIR no ambiente ou em e2e-maestro/.env." >&2
+    echo "[db-seed]       Verifique API_DIR no ambiente ou em workshop-e2e-stack/.env." >&2
     exit 1
   fi
 fi
@@ -64,7 +64,7 @@ fi
 HAS_FLYWAY=$(e2e_psql -tAc "SELECT to_regclass('public.flyway_schema_history') IS NOT NULL;")
 if [[ "$HAS_FLYWAY" != "t" ]]; then
   echo "[db-seed] ERRO: tabela flyway_schema_history não encontrada." >&2
-  echo "[db-seed] Inicie a API primeiro (bash e2e-maestro/scripts/api-start.sh) para que o Flyway crie o schema." >&2
+  echo "[db-seed] Inicie a API primeiro (bash workshop-e2e-stack/scripts/api-start.sh) para que o Flyway crie o schema." >&2
   exit 1
 fi
 
@@ -81,7 +81,7 @@ else
   HAS_DATA=$(e2e_psql -tAc "SELECT EXISTS (SELECT 1 FROM types LIMIT 1) OR EXISTS (SELECT 1 FROM customers LIMIT 1);")
   if [[ "$HAS_DATA" == "t" ]]; then
     echo "[db-seed] ERRO: o banco já possui dados semeados. Rode novamente com --reset para evitar conflito de PK:" >&2
-    echo "[db-seed]       bash e2e-maestro/scripts/db-seed.sh --reset" >&2
+    echo "[db-seed]       bash workshop-e2e-stack/scripts/db-seed.sh --reset" >&2
     exit 1
   fi
 fi

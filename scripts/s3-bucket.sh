@@ -5,9 +5,9 @@
 # por worker.
 #
 # Uso:
-#   bash e2e-maestro/scripts/s3-bucket.sh              # bucket do worker atual (E2E_S3_BUCKET)
-#   bash e2e-maestro/scripts/s3-bucket.sh e2e-photos-w2
-#   E2E_S3_ACCESS_KEY=... E2E_S3_SECRET_KEY=... bash e2e-maestro/scripts/s3-bucket.sh
+#   bash workshop-e2e-stack/scripts/s3-bucket.sh              # bucket do worker atual (E2E_S3_BUCKET)
+#   bash workshop-e2e-stack/scripts/s3-bucket.sh e2e-photos-w2
+#   E2E_S3_ACCESS_KEY=... E2E_S3_SECRET_KEY=... bash workshop-e2e-stack/scripts/s3-bucket.sh
 #
 # Nunca remove bucket nem objeto: se o bucket já existe, apenas informa e sai com 0.
 set -euo pipefail
@@ -17,7 +17,7 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 
 usage() {
   cat >&2 <<'EOF'
-Uso: bash e2e-maestro/scripts/s3-bucket.sh [bucket...]
+Uso: bash workshop-e2e-stack/scripts/s3-bucket.sh [bucket...]
 
 Cria (idempotente) os buckets no gateway S3 dos testes E2E. Sem argumentos usa
 E2E_S3_BUCKET (default e2e-photos-w<E2E_WORKER>). Nunca remove nada.
@@ -54,7 +54,7 @@ for _ in $(seq 1 60); do
 done
 if (( s3_ready == 0 )); then
   echo "[s3-bucket] ERRO: gateway S3 inacessível em $(e2e_s3_endpoint)." >&2
-  echo "[s3-bucket]       Suba o container primeiro: bash e2e-maestro/scripts/db-up.sh" >&2
+  echo "[s3-bucket]       Suba o container primeiro: bash workshop-e2e-stack/scripts/db-up.sh" >&2
   exit 1
 fi
 

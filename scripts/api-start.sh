@@ -98,7 +98,7 @@ fi
 # diretório, em vez de `./gradlew bootRun` (que configura o Gradle e sobe a JVM a
 # cada worker). `E2E_API_MODE=bootrun` mantém o caminho antigo, sem cache.
 API_MODE="${E2E_API_MODE:-jar}"
-API_JAR_CACHE_DIR="${E2E_API_JAR_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro/api-jars}"
+API_JAR_CACHE_DIR="${E2E_API_JAR_CACHE_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/workshop-e2e-stack/api-jars}"
 BUILD_LOG="$RUNS_DIR/api-build.log"
 case "$API_MODE" in
   jar|bootrun) ;;
@@ -254,8 +254,8 @@ if [[ "$E2E_PHOTOS_STORAGE" == "1" ]]; then
   # banco é por database). Idempotente: cria se faltar, nada faz se já existe.
   if ! bash "$E2E_ROOT/scripts/s3-bucket.sh" "$E2E_S3_BUCKET" >/dev/null; then
     echo "[api] ERRO: gateway S3 das fotos inacessível em $(e2e_s3_endpoint) (bucket $E2E_S3_BUCKET)." >&2
-    echo "[api]       Suba/repare o harness com: bash e2e-maestro/scripts/db-up.sh" >&2
-    echo "[api]       Ou suba a API sem fotos: E2E_PHOTOS_STORAGE=0 bash e2e-maestro/scripts/api-start.sh" >&2
+    echo "[api]       Suba/repare o harness com: bash workshop-e2e-stack/scripts/db-up.sh" >&2
+    echo "[api]       Ou suba a API sem fotos: E2E_PHOTOS_STORAGE=0 bash workshop-e2e-stack/scripts/api-start.sh" >&2
     cleanup_worktree
     exit 1
   fi

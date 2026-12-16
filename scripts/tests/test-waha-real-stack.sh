@@ -4,7 +4,7 @@
 # gradlew de mentira para provar o repasse das variáveis pelo api-start.sh.
 #
 # Uso:
-#   bash e2e-maestro/scripts/tests/test-waha-real-stack.sh
+#   bash workshop-e2e-stack/scripts/tests/test-waha-real-stack.sh
 #
 # Roda numa cópia temporária de scripts/ + .runs/, em portas livres, e encerra
 # tudo ao final (trap EXIT). Nenhum container Docker real é tocado.
@@ -38,7 +38,7 @@ export E2E_RUNS_DIR="$TEST_ROOT/.runs"
 export E2E_WAHA_PORT E2E_API_PORT
 export E2E_WAHA_SESSION="oficina"
 export E2E_WAHA_API_KEY="waha-real-stack-test-key"
-export E2E_WAHA_CONTAINER="e2e-maestro-waha-test-$$"
+export E2E_WAHA_CONTAINER="workshop-e2e-stack-waha-test-$$"
 export E2E_WAHA_VOLUME="${E2E_WAHA_CONTAINER}-sessions"
 export E2E_WAHA_TIMEOUT_SEC=15
 export E2E_API_TIMEOUT_SEC=15

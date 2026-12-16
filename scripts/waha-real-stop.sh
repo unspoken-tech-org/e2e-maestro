@@ -3,8 +3,8 @@
 # a porta e mantendo (por padrao) o volume de pareamento do WhatsApp.
 #
 # Uso:
-#   bash e2e-maestro/scripts/waha-real-stop.sh
-#   bash e2e-maestro/scripts/waha-real-stop.sh --wipe   # apaga o pareamento
+#   bash workshop-e2e-stack/scripts/waha-real-stop.sh
+#   bash workshop-e2e-stack/scripts/waha-real-stop.sh --wipe   # apaga o pareamento
 #
 # É seguro rodar sem o container ativo: apenas informa que ele nao existe.
 # Sem --wipe, uma proxima subida reaproveita a sessao pareada (sem novo QR).

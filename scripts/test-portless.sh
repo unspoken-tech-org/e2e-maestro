@@ -13,8 +13,8 @@
 #   - com proxy fora do ar, o registro falha alto em vez de publicar URL http://:1355;
 #   - api-start.sh: porta efêmera, CORS e rotas isoladas por componente.
 #
-# Uso: bash e2e-maestro/scripts/test-portless.sh
-#      E2E_TEST_REAL_PORTLESS=1 bash e2e-maestro/scripts/test-portless.sh
+# Uso: bash workshop-e2e-stack/scripts/test-portless.sh
+#      E2E_TEST_REAL_PORTLESS=1 bash workshop-e2e-stack/scripts/test-portless.sh
 #        (roda também um smoke contra o `portless` de verdade: sobe 1 listener,
 #         registra a rota da sessão, faz curl pelo proxy HTTPS e remove só ela)
 set -uo pipefail

@@ -3,12 +3,12 @@
 # Nunca altera estado e nunca chama /api/auth/token (preserva token_version da sessão web).
 #
 # Uso:
-#   bash e2e-maestro/scripts/doctor.sh
-#   bash e2e-maestro/scripts/doctor.sh --context-only   # só cabeçalho + contexto efetivo
-#   bash e2e-maestro/scripts/doctor.sh --backend-only
+#   bash workshop-e2e-stack/scripts/doctor.sh
+#   bash workshop-e2e-stack/scripts/doctor.sh --context-only   # só cabeçalho + contexto efetivo
+#   bash workshop-e2e-stack/scripts/doctor.sh --backend-only
 #   E2E_RUNS_DIR=.runs/w2 E2E_DB_NAME=workshop_db_w2 E2E_S3_BUCKET=e2e-photos-w2 \
 #   E2E_API_PORT=8095 E2E_PROXY_PORT=8096 E2E_WEB_PORT=3002 \
-#     bash e2e-maestro/scripts/doctor.sh
+#     bash workshop-e2e-stack/scripts/doctor.sh
 set -euo pipefail
 
 # Estritamente read-only: nunca cria $RUNS_DIR nem grava/altera ports.env no source de lib.sh.
@@ -81,7 +81,7 @@ check_managed_process() {
   return 1
 }
 
-echo "=== e2e-maestro doctor (read-only) ==="
+echo "=== workshop-e2e-stack doctor (read-only) ==="
 echo "RUNS_DIR=$RUNS_DIR | DB=$E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME | API=:$E2E_API_PORT | PROXY=:$E2E_PROXY_PORT | S3=$(e2e_s3_endpoint)/$E2E_S3_BUCKET"
 
 # Contexto efetivo da stack: o que os checks abaixo vão ASSUMIR. Tudo aqui é
@@ -105,15 +105,15 @@ fi
 
 # 1) Configuração local (.env e chave admin)
 if [[ -f "$E2E_ROOT/.env" ]]; then
-  ok "configuração carregada de e2e-maestro/.env"
+  ok "configuração carregada de workshop-e2e-stack/.env"
 else
-  warn "e2e-maestro/.env não encontrado (usando fallback .env.example)"
+  warn "workshop-e2e-stack/.env não encontrado (usando fallback .env.example)"
 fi
 
 if [[ -n "${E2E_ADMIN_API_KEY:-}" ]]; then
   ok "E2E_ADMIN_API_KEY configurada no ambiente/.env"
 else
-  fail "E2E_ADMIN_API_KEY não definida em e2e-maestro/.env"
+  fail "E2E_ADMIN_API_KEY não definida em workshop-e2e-stack/.env"
 fi
 
 # 2) PostgreSQL + Flyway + Seed + Auth read-only
@@ -122,7 +122,7 @@ if e2e_psql -tAc "SELECT 1;" >/dev/null 2>&1; then
   ok "PostgreSQL acessível em $E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME"
   DB_UP=true
 else
-  fail "PostgreSQL inacessível em $E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME (inicie com: bash e2e-maestro/scripts/db-up.sh)"
+  fail "PostgreSQL inacessível em $E2E_DB_HOST:$E2E_DB_PORT/$E2E_DB_NAME (inicie com: bash workshop-e2e-stack/scripts/db-up.sh)"
 fi
 
 if [[ "$DB_UP" == "true" ]]; then
@@ -148,7 +148,7 @@ if [[ "$DB_UP" == "true" ]]; then
   if [[ "$HAS_SEED" == "t" ]]; then
     ok "seed base presente no banco"
   else
-    fail "seed base ausente (rode: bash e2e-maestro/scripts/db-seed.sh --reset)"
+    fail "seed base ausente (rode: bash workshop-e2e-stack/scripts/db-seed.sh --reset)"
   fi
 
   if [[ -n "${E2E_ADMIN_API_KEY:-}" ]]; then
@@ -165,7 +165,7 @@ if [[ "$DB_UP" == "true" ]]; then
           fail "E2E_ADMIN_API_KEY encontrada em api_keys, mas inativa (client='${k_client}')"
         fi
       else
-        fail "E2E_ADMIN_API_KEY não encontrada em api_keys (rode: bash e2e-maestro/scripts/db-seed.sh --reset)"
+        fail "E2E_ADMIN_API_KEY não encontrada em api_keys (rode: bash workshop-e2e-stack/scripts/db-seed.sh --reset)"
       fi
     else
       fail "tabela api_keys ausente no banco"
@@ -182,10 +182,10 @@ if [[ "$E2E_PHOTOS_STORAGE" == "1" ]]; then
     if e2e_s3_bucket_exists "$E2E_S3_BUCKET"; then
       ok "bucket '$E2E_S3_BUCKET' presente no gateway S3"
     else
-      fail "bucket '$E2E_S3_BUCKET' ausente no gateway S3 (crie com: bash e2e-maestro/scripts/db-up.sh)"
+      fail "bucket '$E2E_S3_BUCKET' ausente no gateway S3 (crie com: bash workshop-e2e-stack/scripts/db-up.sh)"
     fi
   else
-    fail "gateway S3 das fotos inacessível em $(e2e_s3_endpoint) (suba com: bash e2e-maestro/scripts/db-up.sh)"
+    fail "gateway S3 das fotos inacessível em $(e2e_s3_endpoint) (suba com: bash workshop-e2e-stack/scripts/db-up.sh)"
   fi
 else
   echo "[INFO] E2E_PHOTOS_STORAGE=0: a API sobe sem storage de fotos (operações de foto -> 502)."
@@ -193,7 +193,7 @@ fi
 
 # 3) API Spring Boot
 API_RUNNING=false
-if check_managed_process "API" "$RUNS_DIR/api.pid" "$E2E_API_PORT" "bash e2e-maestro/scripts/api-start.sh"; then
+if check_managed_process "API" "$RUNS_DIR/api.pid" "$E2E_API_PORT" "bash workshop-e2e-stack/scripts/api-start.sh"; then
   API_RUNNING=true
 fi
 
@@ -221,7 +221,7 @@ fi
 # 4) Proxy (pulados com --backend-only)
 if [[ "$BACKEND_ONLY" == "false" ]]; then
   PROXY_RUNNING=false
-  if check_managed_process "Proxy" "$RUNS_DIR/proxy.pid" "$E2E_PROXY_PORT" "bash e2e-maestro/scripts/proxy-start.sh"; then
+  if check_managed_process "Proxy" "$RUNS_DIR/proxy.pid" "$E2E_PROXY_PORT" "bash workshop-e2e-stack/scripts/proxy-start.sh"; then
     PROXY_RUNNING=true
   fi
 
@@ -230,7 +230,7 @@ if [[ "$BACKEND_ONLY" == "false" ]]; then
     PROXY_MODE="$(tr -d '[:space:]' < "$RUNS_DIR/proxy.mode")"
   fi
   if [[ "$PROXY_MODE" != "pass" ]]; then
-    fail "Proxy preso em modo '$PROXY_MODE' (restaure com: bash e2e-maestro/scripts/proxy-mode.sh pass)"
+    fail "Proxy preso em modo '$PROXY_MODE' (restaure com: bash workshop-e2e-stack/scripts/proxy-mode.sh pass)"
   elif [[ "$PROXY_RUNNING" == "true" ]]; then
     ok "Proxy em modo 'pass'"
   fi

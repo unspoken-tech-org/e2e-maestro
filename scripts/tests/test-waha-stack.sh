@@ -4,7 +4,7 @@
 # (PID file, porta e assinatura de processo órfão).
 #
 # Uso:
-#   bash e2e-maestro/scripts/tests/test-waha-stack.sh
+#   bash workshop-e2e-stack/scripts/tests/test-waha-stack.sh
 #
 # Roda numa cópia temporária de scripts/ + .runs/, em porta livre: não toca na
 # stack real do desenvolvedor. Encerra tudo ao final (trap EXIT).
