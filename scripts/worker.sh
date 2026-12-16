@@ -9,7 +9,15 @@
 # workshop_db_w<k> e bucket e2e-photos-patrol-w<k> próprios. O estado fica em
 # .runs/workers/w<k>/ e o ambiente resolvido em worker.env (carregue com source).
 # O Fake WAHA não sobe aqui: use waha-group.sh up/down com worker.env carregado.
+# Um sinal enviado só ao PID é tratado apenas quando o api-start.sh em andamento
+# termina; o chamador deve sinalizar o grupo, ou esperar o up sair antes do down.
 set -Eeuo pipefail
+
+# Reprograma INT/TERM para o default (o worker pode ser chamado como `up &` sem job control).
+if [[ "${_E2E_WORKER_SIGNAL_RESET:-0}" != 1 ]]; then
+  exec env --default-signal=INT,TERM _E2E_WORKER_SIGNAL_RESET=1 bash "$0" "$@"
+fi
+unset _E2E_WORKER_SIGNAL_RESET
 
 CMD="${1:-}"
 K="${2:-}"
@@ -555,7 +563,8 @@ rollback_up() {
   local rc="${1:-1}" allow=0
   [[ "$ROLLBACK_DONE" == 1 ]] && exit "$rc"
   ROLLBACK_DONE=1
-  trap - ERR INT TERM
+  trap - ERR
+  trap '' INT TERM PIPE
   set +e
   echo "[worker] ERRO/INTERROMPIDO durante o up do w$K (exit=$rc); desfazendo..." >&2
   stop_worker_processes || true
@@ -638,7 +647,9 @@ run_up() {
 
 run_down() {
   local rc=0
-  trap - ERR INT TERM
+  trap - ERR
+  trap '' INT TERM PIPE
+  set +e
   stop_worker_processes || true
   remove_worker_worktrees || true
   remove_db_and_bucket 1 || rc=$?
