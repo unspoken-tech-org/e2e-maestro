@@ -5,8 +5,10 @@
 # Sinal enviado só ao PID só é tratado quando o api-start.sh em andamento termina;
 # o chamador deve sinalizar o grupo, ou esperar o up sair antes do down.
 set -Eeuo pipefail
+# O down nunca é interrompido: ignora os sinais desde já, não só durante a limpeza.
+[[ "${1:-}" != "down" ]] || trap '' INT TERM HUP PIPE
 # Reprograma INT/TERM para o default (o worker pode ser chamado como `up &` sem job control).
-if [[ "${_E2E_WORKER_SIGNAL_RESET:-0}" != "1" ]]; then
+if [[ "${1:-}" == "up" && "${_E2E_WORKER_SIGNAL_RESET:-0}" != "1" ]]; then
   exec env --default-signal=INT,TERM _E2E_WORKER_SIGNAL_RESET=1 bash "$0" "$@"
 fi
 unset _E2E_WORKER_SIGNAL_RESET
@@ -149,6 +151,7 @@ proc_worker_component() {
     java) printf 'api\n'; return 0 ;;
     python|python3*)
       for arg in "${argv[@]:1}"; do
+        arg="$(realpath -m -- "$arg" 2>/dev/null || true)" # chamador pode ter usado symlink
         [[ "$arg" == "$E2E_ROOT/scripts/proxy.py" ]] && { printf 'proxy\n'; return 0; }
         [[ "$arg" == "$E2E_ROOT/scripts/waha-mock.py" ]] && { printf 'waha\n'; return 0; }
       done
@@ -378,7 +381,7 @@ reset_bucket_for_up() {
 cleanup_down_db_bucket() {
   local out owner="" rc=0
   db_available || { echo "[worker] AVISO: Postgres fora do ar; pulando banco/bucket (tmpfs, dados já sumiram)." >&2; return 0; }
-  out="$(db_owned_op inspect 2>/dev/null)" || { echo "[worker] AVISO: não foi possível consultar $E2E_DB_NAME; preservando banco e bucket." >&2; return 0; }
+  out="$(db_owned_op inspect 2>/dev/null)" || { echo "[worker] ERRO: não foi possível consultar $E2E_DB_NAME; preservando banco e bucket." >&2; return 1; }
   [[ "$out" != "ABSENT" ]] || { echo "[worker] banco $E2E_DB_NAME não existe; bucket não é tocado."; return 0; }
   [[ "$out" == OWNER$'\t'* ]] || { echo "[worker] AVISO: resposta inesperada ao consultar $E2E_DB_NAME; preservando banco e bucket." >&2; return 0; }
   owner="${out#OWNER$'\t'}"
@@ -439,7 +442,7 @@ rollback_up() {
   [[ "$ROLLBACK_DONE" == "1" ]] && exit "$rc"
   ROLLBACK_DONE=1
   trap - ERR
-  trap '' INT TERM PIPE
+  trap '' INT TERM HUP PIPE
   set +e
   echo "[worker] ERRO/INTERROMPIDO durante o up do w$K (exit=$rc); desfazendo..." >&2
   stop_worker_processes || true
@@ -455,6 +458,8 @@ run_up() {
   trap 'rollback_up $?' ERR
   trap 'rollback_up 130' INT
   trap 'rollback_up 143' TERM
+  trap 'rollback_up 129' HUP
+  trap 'rollback_up 141' PIPE
   mkdir -p "$RUNS_DIR"
   stop_worker_processes
   remove_worker_markers
@@ -469,22 +474,21 @@ run_up() {
   echo "[worker] API: $API_DIR @ ${api_sha:-<sem-sha>}"
   bash "$E2E_ROOT/scripts/api-start.sh"
   bash "$E2E_ROOT/scripts/proxy-start.sh"
-  trap - ERR INT TERM
   echo "[worker] w$K no ar: API http://127.0.0.1:$E2E_API_PORT, proxy http://127.0.0.1:$E2E_PROXY_PORT, DB $E2E_DB_NAME, bucket $E2E_S3_BUCKET; estado: $RUNS_DIR/worker.env"
   exit 0
 }
 run_down() {
   local rc=0
-  trap - ERR
-  trap '' INT TERM PIPE
   set +e
   stop_worker_processes || true
   cleanup_down_db_bucket
   rc=$?
   if (( rc == 0 )); then
     remove_worker_markers
+    echo "[worker] w$K encerrado."
+  else
+    echo "[worker] ERRO: down do w$K incompleto; rode de novo." >&2
   fi
-  echo "[worker] w$K encerrado."
   return "$rc"
 }
 case "$CMD" in

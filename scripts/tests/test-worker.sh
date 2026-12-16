@@ -952,6 +952,10 @@ echo "== 21. down por symlink =="
 worker_down 1 >/dev/null 2>&1 || true
 worker_up 1 >"$TMP/up-symlink.log" 2>&1 || { cat "$TMP/up-symlink.log" >&2; fail "up 1 (symlink) falhou"; }
 ln -sfn "$TEST_ROOT" "$TMP/e2e-link"
+worker_exec 1 bash "$TMP/e2e-link/scripts/waha-group.sh" up >"$TMP/waha-symlink.log" 2>&1 || {
+  cat "$TMP/waha-symlink.log" >&2
+  fail "waha-group up por symlink falhou"
+}
 env API_DIR="$API_DIR" bash "$TMP/e2e-link/scripts/worker.sh" down 1 \
   >"$TMP/down-symlink.log" 2>&1 || { cat "$TMP/down-symlink.log" >&2; fail "down por symlink falhou"; }
 assert_worker_clean 1
@@ -1043,6 +1047,40 @@ rm -f "$TEST_ROOT/.env"
 assert_worker_clean 1
 ok ".env com WHATSAPP_* não vaza; waha-group up liga e down desliga"
 
+echo
+echo "== 24. sinais durante o down, HUP e leitor do pipe encerrado no up =="
+worker_up 1 >"$TMP/up24.log" 2>&1 || { cat "$TMP/up24.log" >&2; fail "up 1 (cenário 24) falhou"; }
+env --default-signal=INT,TERM,HUP API_DIR="$API_DIR" setsid bash "$SCRIPTS/worker.sh" down 1 \
+  >"$TMP/down24.log" 2>&1 &
+down_pid=$!
+for sig in INT TERM HUP INT; do
+  sleep 0.15
+  kill "-$sig" -- "-$down_pid" 2>/dev/null || true
+done
+down_rc=0
+wait "$down_pid" || down_rc=$?
+[[ "$down_rc" == "0" ]] || { cat "$TMP/down24.log" >&2; fail "down interrompido por sinais saiu com $down_rc"; }
+assert_worker_clean 1
+
+env --default-signal=HUP API_DIR="$API_DIR" setsid bash "$SCRIPTS/worker.sh" up 1 \
+  >"$TMP/up24-hup.log" 2>&1 &
+up_pid=$!
+wait_path "$RUNS_ROOT/workers/w1/api.pid" 400 || fail "up 1 (HUP) não iniciou a API"
+kill -HUP -- "-$up_pid" 2>/dev/null || fail "up 1 terminou antes do HUP"
+up_rc=0
+wait "$up_pid" || up_rc=$?
+(( up_rc != 0 )) || fail "up 1 com HUP deveria sair diferente de 0"
+assert_worker_clean 1
+
+set +o pipefail
+worker_up 1 2>"$TMP/up24-pipe.log" | true
+set -o pipefail
+for _ in $(seq 1 100); do
+  [[ -e "$RUNS_ROOT/workers/w1/worker.env" ]] || break
+  sleep 0.1
+done
+assert_worker_clean 1
+ok "down resiste a INT/TERM/HUP; HUP e pipe fechado no up desfazem tudo"
 
 echo
 echo "OK: $CHECKS verificações do worker isolado passaram."
