@@ -82,7 +82,8 @@ restart_api() { # <com_waha 0|1> <modo> <repo> <dir> <sha>
     export WHATSAPP_NOTIFICATIONS_ENABLED=true WHATSAPP_PROVIDER=waha
     export WAHA_BASE_URL="$WAHA_URL" WAHA_SESSION="$E2E_WAHA_SESSION" WAHA_API_KEY="$E2E_WAHA_API_KEY"
   else
-    unset WHATSAPP_NOTIFICATIONS_ENABLED WHATSAPP_PROVIDER WAHA_BASE_URL WAHA_SESSION WAHA_API_KEY
+    export WHATSAPP_NOTIFICATIONS_ENABLED=false WHATSAPP_PROVIDER=noop
+    unset WAHA_BASE_URL WAHA_SESSION WAHA_API_KEY
   fi
   if [[ "$kind" == ref ]]; then
     bash "$E2E_ROOT/scripts/api-start.sh" --timeout "$timeout" --ref "$sha" "$base" | grep -E '^\[api\] (pronta|WhatsApp)' || true
