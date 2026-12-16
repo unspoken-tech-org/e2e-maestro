@@ -158,6 +158,11 @@ published() { # <qtd esperada de .sql e .env publicados>
 
 db_snapshot_paths lote_e "$SCENARIO"
 
+echo "== formato do cache =="
+[[ "$DB_SNAPSHOT_FORMAT" == "3" ]] || fail "DB_SNAPSHOT_FORMAT inesperado: '$DB_SNAPSHOT_FORMAT' (esperado '3')"
+ok "DB_SNAPSHOT_FORMAT é 3"
+
+echo
 echo "== container em outra porta (sem E2E_DB_CONTAINER): fallback pg_dump -h/-p =="
 rm -f "$TMP/cache"/*
 : >"$LOG"
@@ -197,6 +202,31 @@ published 0
 ok "container em outra porta + dump sem o cenário: nada publicado, rc 0"
 
 echo
+echo "== porta publicada com prefixo da E2E_DB_PORT (55450 vs 5545): não casa =="
+rm -f "$TMP/cache"/*
+: >"$LOG"
+save "$DUMP_OK" "$(printf '12\tRenata Lote E')" "127.0.0.1:55450" || fail "save deveria retornar 0"
+grep -q "^docker port workshop-e2e-stack-db 5432/tcp" "$LOG" || fail "docker port não foi consultado"
+! grep -q "^docker exec " "$LOG" || fail "usou docker exec com porta publicada 55450"
+grep -q "^pg_dump -h 127.0.0.1 -p 5545 -U workshop_admin -d workshop_db" "$LOG" ||
+  fail "fallback pg_dump -h/-p não usado: $(grep pg_dump "$LOG")"
+published 1
+ok "porta 55450 não casa com 5545; usa pg_dump do host"
+
+echo
+echo "== E2E_DB_HOST remoto: não usa docker exec =="
+rm -f "$TMP/cache"/*
+: >"$LOG"
+E2E_DB_HOST=10.0.0.5 FAKE_EXEC_DUMP="$DUMP_OK" FAKE_PG_DUMP="$DUMP_OK" \
+  FAKE_CUSTOMER_NAMES="$(printf '12\tRenata Lote E')" FAKE_DOCKER_PORT="127.0.0.1:5545" \
+  db_snapshot_save lote_e "$SCENARIO" "$ENV_FILE" 2>"$TMP/stderr" || fail "save deveria retornar 0"
+! grep -q "^docker " "$LOG" || fail "usou docker com E2E_DB_HOST remoto: $(grep docker "$LOG")"
+grep -q "^pg_dump -h 10.0.0.5 -p 5545 -U workshop_admin -d workshop_db" "$LOG" ||
+  fail "pg_dump não usou o host remoto: $(grep pg_dump "$LOG")"
+published 1
+ok "host remoto 10.0.0.5 ignora o container e usa pg_dump -h 10.0.0.5"
+
+echo
 echo "== dump sem os dados do cenário: avisa e não publica =="
 for dump in "$DUMP_OTHER" "$DUMP_SEED"; do
   rm -f "$TMP/cache"/*
@@ -218,6 +248,67 @@ FAKE_EXEC_DUMP="$DUMP_OK" save "$DUMP_OK" "$(printf '12\tOutro Nome')" "127.0.0.
 grep -q "customers id=12" "$TMP/stderr" || fail "probe do nome do cliente não foi aplicado: $(cat "$TMP/stderr")"
 published 0
 ok "id existe com outro conteúdo: AVISO e nada publicado"
+
+echo
+echo "== ID repetido no .env: deduplica marcadores =="
+rm -f "$TMP/cache"/*
+: >"$LOG"
+ENV_DUP="$TMP/scenario-dup.env"
+cat >"$ENV_DUP" <<'EOF'
+RENATA_CUSTOMER=12
+A_ORDER=44
+B_ORDER=44
+EOF
+FAKE_EXEC_DUMP="$DUMP_OK" FAKE_PG_DUMP="$DUMP_OK" \
+  FAKE_CUSTOMER_NAMES="$(printf '12\tRenata Lote E')" FAKE_DOCKER_PORT="127.0.0.1:5545" \
+  db_snapshot_save lote_e "$SCENARIO" "$ENV_DUP" 2>"$TMP/stderr" || fail "save com ID repetido deveria retornar 0"
+grep -q "^\[snapshot\] salvo (lote_e" "$TMP/stderr" || fail "ID repetido gerou falso negativo: $(cat "$TMP/stderr")"
+published 1
+ok "A_ORDER=44 + B_ORDER=44 deduplicado; dump válido publicado"
+
+echo
+echo "== nome de cliente com '&': probe preservado =="
+rm -f "$TMP/cache"/*
+ENV_AMP="$TMP/scenario-amp.env"
+cat >"$ENV_AMP" <<'EOF'
+RENATA_CUSTOMER=12
+RENATA_OPEN_ORDER=44
+EOF
+DUMP_AMP="$TMP/dump-amp.sql"
+cat >"$DUMP_AMP" <<'EOF'
+COPY public.customers (id, name, insert_date, cpf, gender, email) FROM stdin;
+12	Silva & Filhos	2026-01-01 00:00:00	00000000001	F	\N
+\.
+COPY public.service_orders (id, customer_device_id, code, problem) FROM stdin;
+44	30	OS-0044	Nao liga
+\.
+EOF
+FAKE_EXEC_DUMP="$DUMP_AMP" FAKE_PG_DUMP="$DUMP_AMP" \
+  FAKE_CUSTOMER_NAMES="$(printf '12\tSilva & Filhos')" FAKE_DOCKER_PORT="127.0.0.1:5545" \
+  db_snapshot_save lote_e "$SCENARIO" "$ENV_AMP" 2>"$TMP/stderr" || fail "save com nome '&' deveria retornar 0"
+grep -q "^\[snapshot\] salvo (lote_e" "$TMP/stderr" || fail "nome com '&' corrompeu o probe: $(cat "$TMP/stderr")"
+published 1
+ok "'Silva & Filhos' preservado no probe; dump válido publicado"
+
+echo
+echo "== chamada direta sob set -e: dump recusado e .env sem IDs =="
+rm -f "$TMP/cache"/*
+FAKE_EXEC_DUMP="$DUMP_OTHER" FAKE_PG_DUMP="$DUMP_OTHER" \
+  FAKE_CUSTOMER_NAMES="$(printf '12\tRenata Lote E')" FAKE_DOCKER_PORT="127.0.0.1:5545" \
+  db_snapshot_save lote_e "$SCENARIO" "$ENV_FILE" 2>"$TMP/stderr"
+grep -q "AVISO: pg_dump não contém os dados do cenário" "$TMP/stderr" || fail "aviso ausente: $(cat "$TMP/stderr")"
+published 0
+ENV_NO_IDS="$TMP/scenario-no-ids.env"
+cat >"$ENV_NO_IDS" <<'EOF'
+WILLIAM_GROUP=12-30_31
+XAVIER_CURRENT_ORDER_CODE=OS-0047
+EOF
+FAKE_EXEC_DUMP="$DUMP_OK" FAKE_PG_DUMP="$DUMP_OK" \
+  FAKE_CUSTOMER_NAMES="" FAKE_DOCKER_PORT="127.0.0.1:5545" \
+  db_snapshot_save lote_e "$SCENARIO" "$ENV_NO_IDS" 2>"$TMP/stderr"
+grep -q "não registra nenhum ID de cenário" "$TMP/stderr" || fail "aviso de .env sem IDs ausente: $(cat "$TMP/stderr")"
+published 0
+ok "db_snapshot_save direto sob set -e retorna 0 sem publicar"
 
 echo
 echo "== dump válido: publica .sql e .env =="

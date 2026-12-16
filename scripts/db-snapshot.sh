@@ -227,12 +227,26 @@ db_snapshot_markers() {
   [[ -n "$markers" ]] || return 1
   if [[ -n "$customer_ids" ]]; then
     # Nome com barra invertida é escapado no COPY e curinga de glob atrapalharia a
-    # substituição abaixo; nesses casos fica só o id como marcador.
+    # montagem do marcador; nesses casos fica só o id como marcador.
     names="$(e2e_psql -tAc "select id || E'\\t' || name from customers where id in (${customer_ids%,})" 2>/dev/null |
       awk -F'\t' 'index($2, "\\") == 0 && $2 !~ /[*?\[]/ { print $1 "\t" $2 }')" || true
-    while IFS= read -r line; do
-      [[ -n "$line" ]] && markers="${markers/customers	${line%%$'\t'*}	/customers	${line//$'\t'/	}}"
-    done <<<"$names"
+    if [[ -n "$names" ]]; then
+      # Mapa id -> nome em vez de `${var/pat/rep}`: no bash 5.2+ `&` no nome seria
+      # expandido para o texto casado (ex.: "Silva & Filhos").
+      local -A names_by_id=()
+      local cust_id cust_name table_part id_part probe rebuilt_markers=""
+      while IFS=$'\t' read -r cust_id cust_name; do
+        [[ -n "$cust_id" ]] && names_by_id["$cust_id"]="$cust_name"
+      done <<<"$names"
+      while IFS=$'\t' read -r table_part id_part probe; do
+        [[ -n "$table_part" ]] || continue
+        if [[ "$table_part" == customers && -n "${names_by_id[$id_part]+x}" ]]; then
+          probe="${names_by_id[$id_part]}"
+        fi
+        rebuilt_markers+="$table_part"$'\t'"$id_part"$'\t'"$probe"$'\n'
+      done <<<"$markers"
+      markers="$rebuilt_markers"
+    fi
   fi
   printf '%s' "$markers"
 }
@@ -248,6 +262,7 @@ db_snapshot_dump_has_markers() {
         if (L[i] == "") continue
         split(L[i], kv, "\t")
         key = kv[1] SUBSEP kv[2]
+        if (key in left) continue
         probe[key] = kv[3]
         left[key] = 1
         missing++
@@ -373,7 +388,7 @@ db_snapshot_try_restore() {
 # Salva o snapshot de <nome> a partir do estado atual do banco + do .env do
 # cenário. Nunca falha a execução: sem cache, o cenário continua funcionando.
 db_snapshot_save() {
-  local name="$1" script="$2" env_file="$3" tmp_sql="" tmp_env="" err="" lock_file=""
+  local name="$1" script="$2" env_file="$3" tmp_sql="" tmp_env="" err="" lock_file="" markers="" missing=""
   if ! db_snapshot_enabled; then
     return 0
   fi
