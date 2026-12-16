@@ -22,22 +22,24 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 E2E_ROOT_BASE="$(cd "$SCRIPT_DIR/.." && pwd)"
 WORKER_DIR="$E2E_ROOT_BASE/.runs/workers/w$K"
 
-# Nada de WhatsApp/portless/estado de outra stack herdado do chamador entra no worker.
-sanitize_inherited_env() {
+unset_prefix() {
   local _v
   while IFS= read -r _v; do
     [[ -n "$_v" ]] && unset "$_v"
-  done < <(compgen -v WHATSAPP_ 2>/dev/null || true)
-  while IFS= read -r _v; do
-    [[ -n "$_v" ]] && unset "$_v"
-  done < <(compgen -v WAHA_ 2>/dev/null || true)
-  unset E2E_RUNS_DIR E2E_WORKER E2E_DB_NAME E2E_S3_BUCKET
-  unset E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_WAHA_PORT
-  unset E2E_USE_PORTLESS E2E_PORTLESS E2E_SESSION_ID
-  unset E2E_PHOTOS_STORAGE E2E_WAHA_MODE E2E_WAHA_CONTAINER E2E_WAHA_VOLUME
-  unset E2E_WAHA_HOST E2E_WAHA_SESSION E2E_WAHA_API_KEY E2E_WAHA_PHONE
-  unset E2E_WAHA_PUSH_NAME E2E_WAHA_START_STATUS E2E_WAHA_TIMEOUT_SEC
-  unset E2E_API_LOG_FILE E2E_CORS_EXTRA_ORIGINS
+  done < <(compgen -v "$1" 2>/dev/null || true)
+}
+
+# Nada de WhatsApp/portless/estado de outra stack herdado do chamador entra no worker.
+sanitize_inherited_env() {
+  local _v
+  unset_prefix WHATSAPP_
+  unset_prefix WAHA_
+  for _v in $(compgen -v E2E_ 2>/dev/null || true); do
+    case "$_v" in
+      E2E_DB_HOST|E2E_DB_PORT|E2E_DB_USER|E2E_DB_PASSWORD|E2E_S3_HOST|E2E_S3_PORT|E2E_S3_REGION|E2E_S3_ACCESS_KEY|E2E_S3_SECRET_KEY|E2E_API_TIMEOUT_SEC|E2E_API_MODE|E2E_API_JAR_CACHE_DIR|E2E_DB_SNAPSHOTS_DIR) ;;
+      *) unset "$_v" ;;
+    esac
+  done
   unset SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE
 }
 
@@ -78,7 +80,6 @@ export E2E_PHOTOS_STORAGE=1
 RUNS_DIR="$WORKER_DIR"
 WORKER_DIR="$E2E_RUNS_DIR"
 
-LOGS=(api.log api-build.log proxy.log proxy-trace.jsonl proxy.stderr.log waha-mock.log waha-messages.jsonl)
 DB_TOUCHED=0
 ROLLBACK_DONE=0
 PROTECTED_PIDS=()
@@ -201,42 +202,24 @@ pid_alive() {
   [[ "$state" != "Z" ]]
 }
 
-pid_is_protected() {
-  local pid="$1" p
-  for p in "${PROTECTED_PIDS[@]}"; do
-    [[ "$p" == "$pid" ]] && return 0
-  done
-  return 1
-}
-
-proc_worker_dir_matches() {
-  local pid="$1" val want
-  val="$(tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | sed -n 's/^E2E_RUNS_DIR=//p' | head -n1 || true)"
+proc_worker_component() {
+  local pid="$1" val want cmd arg
+  pid_alive "$pid" || return 1
+  [[ " ${PROTECTED_PIDS[*]} " == *" $pid "* ]] && return 1
+  val="$(tr '\0' '\n' 2>/dev/null <"/proc/$pid/environ" | sed -n 's/^E2E_RUNS_DIR=//p' | head -n1 || true)"
   [[ -n "$val" ]] || return 1
   want="$(realpath -m "$WORKER_DIR" 2>/dev/null || printf '%s' "$WORKER_DIR")"
   val="$(realpath -m "$val" 2>/dev/null || printf '%s' "$val")"
-  [[ "$val" == "$want" ]]
-}
-
-proc_worker_component() {
-  local pid="$1" cmd arg base first
-  pid_alive "$pid" || return 1
-  proc_worker_dir_matches "$pid" || return 1
-  cmd="$(tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null || true)"
-  [[ -n "$cmd" ]] || return 1
-  first="${cmd%% *}"
-  base="${first##*/}"
-  if [[ "$cmd" == *"waha-mock.py"* ]]; then printf 'waha\n'; return 0; fi
-  if [[ "$cmd" == *"proxy.py"* ]]; then printf 'proxy\n'; return 0; fi
+  [[ "$val" == "$want" ]] || return 1
+  cmd="$(tr '\0' ' ' 2>/dev/null <"/proc/$pid/cmdline" || true)"
+  case "$cmd" in
+    *waha-mock.py*) printf 'waha\n'; return 0 ;;
+    *proxy.py*) printf 'proxy\n'; return 0 ;;
+  esac
   while IFS= read -r arg; do
-    base="${arg##*/}"
-    case "$base" in
-      java|gradle|gradlew) printf 'api\n'; return 0 ;;
-    esac
-    case "$arg" in
-      *GradleWrapperMain*|*bootRun*) printf 'api\n'; return 0 ;;
-    esac
-  done < <(tr '\0' '\n' <"/proc/$pid/cmdline" 2>/dev/null || true)
+    case "${arg##*/}" in java|gradle|gradlew) printf 'api\n'; return 0 ;; esac
+    case "$arg" in *GradleWrapperMain*|*bootRun*) printf 'api\n'; return 0 ;; esac
+  done < <(tr '\0' '\n' 2>/dev/null <"/proc/$pid/cmdline" || true)
   return 1
 }
 
@@ -245,40 +228,32 @@ find_worker_pids() {
   for d in /proc/[0-9]*; do
     [[ -d "$d" ]] || continue
     pid="${d##*/}"
-    pid_is_protected "$pid" && continue
-    proc_worker_component "$pid" >/dev/null 2>&1 || continue
-    printf '%s\n' "$pid"
+    proc_worker_component "$pid" >/dev/null 2>&1 && printf '%s\n' "$pid"
   done
 }
 
-warn_foreign_pidfiles() {
-  local pf pid
-  for pf in "$RUNS_DIR"/api.pid "$RUNS_DIR"/proxy.pid "$RUNS_DIR"/waha.pid; do
-    [[ -f "$pf" ]] || continue
-    pid="$(tr -dc '0-9' <"$pf" 2>/dev/null || true)"
-    if [[ -n "$pid" ]] && pid_alive "$pid" && ! proc_worker_component "$pid" >/dev/null 2>&1; then
-      echo "[worker] AVISO: ${pf##*/} aponta para PID $pid de outro processo; não encerrando." >&2
+signal_worker_pids() {
+  local sig="$1" pid pgid mypgid
+  local -a pids=()
+  mypgid="$(ps -o pgid= -p $$ 2>/dev/null | tr -d '[:space:]' || true)"
+  mapfile -t pids < <(find_worker_pids || true)
+  for pid in "${pids[@]}"; do
+    pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d '[:space:]' || true)"
+    if [[ -n "$pgid" && "$pgid" == "$pid" && "$pgid" != "$mypgid" ]]; then
+      kill "-$sig" -- "-$pgid" 2>/dev/null || true
+    else
+      kill "-$sig" "$pid" 2>/dev/null || true
     fi
   done
 }
 
 stop_worker_processes() {
   protect_ancestors
-  warn_foreign_pidfiles
   local -a pids=()
-  local pid pgid mypgid
-  mypgid="$(ps -o pgid= -p $$ 2>/dev/null | tr -d '[:space:]' || true)"
   mapfile -t pids < <(find_worker_pids || true)
   if (( ${#pids[@]} > 0 )); then
     echo "[worker] encerrando processos do worker w$K: ${pids[*]}"
-    for pid in "${pids[@]}"; do
-      pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d '[:space:]' || true)"
-      if [[ -n "$pgid" && "$pgid" == "$pid" && "$pgid" != "$mypgid" ]]; then
-        kill -TERM -- "-$pgid" 2>/dev/null || true
-      else
-        kill -TERM "$pid" 2>/dev/null || true
-      fi
-    done
+    signal_worker_pids TERM
     for _ in $(seq 1 20); do
       mapfile -t pids < <(find_worker_pids || true)
       (( ${#pids[@]} == 0 )) && break
@@ -286,14 +261,7 @@ stop_worker_processes() {
     done
     if (( ${#pids[@]} > 0 )); then
       echo "[worker] SIGKILL nos processos restantes: ${pids[*]}" >&2
-      for pid in "${pids[@]}"; do
-        pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d '[:space:]' || true)"
-        if [[ -n "$pgid" && "$pgid" == "$pid" && "$pgid" != "$mypgid" ]]; then
-          kill -KILL -- "-$pgid" 2>/dev/null || true
-        else
-          kill -KILL "$pid" 2>/dev/null || true
-        fi
-      done
+      signal_worker_pids KILL
     fi
   fi
   [[ -d "$RUNS_DIR" ]] && rm -f "$RUNS_DIR"/*.pid 2>/dev/null || true
@@ -301,22 +269,19 @@ stop_worker_processes() {
 }
 
 remove_worker_worktrees() {
-  local wf="$RUNS_DIR/api.worktree" base="" wt="" d target
+  local wf="$RUNS_DIR/api.worktree" base="" wt="" d
   if [[ -f "$wf" ]]; then
     base="$(sed -n '1p' "$wf" 2>/dev/null || true)"
     wt="$(sed -n '2p' "$wf" 2>/dev/null || true)"
-    if [[ -n "$wt" && -d "$wt" ]]; then
-      target="$(realpath -m "$wt" 2>/dev/null || printf '%s' "$wt")"
-      if [[ "$target" == "$(realpath -m "$RUNS_DIR")"/* ]]; then
-        if [[ -n "$base" && -d "$base" ]]; then
-          git -C "$base" worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
-        else
-          rm -rf "$wt"
-        fi
-        echo "[worker] worktree temporária da API removida ($wt)."
-      fi
+  fi
+  base="${base:-${API_DIR:-}}"
+  if [[ -n "$wt" && -d "$wt" && "$(realpath -m "$wt")" == "$(realpath -m "$RUNS_DIR")"/* ]]; then
+    if [[ -n "$base" && -d "$base" ]]; then
+      git -C "$base" worktree remove --force "$wt" 2>/dev/null || rm -rf "$wt"
+    else
+      rm -rf "$wt"
     fi
-    rm -f "$wf"
+    echo "[worker] worktree temporária da API removida ($wt)."
   fi
   if [[ -d "$RUNS_DIR/worktrees" ]]; then
     for d in "$RUNS_DIR/worktrees"/*; do
@@ -327,12 +292,12 @@ remove_worker_worktrees() {
         rm -rf "$d"
       fi
     done
-    [[ -n "$base" && -d "$base" ]] && git -C "$base" worktree prune >/dev/null 2>&1 || true
     rmdir "$RUNS_DIR/worktrees" 2>/dev/null || true
   fi
-  if [[ -n "${API_DIR:-}" && -d "$API_DIR" ]]; then
-    git -C "$API_DIR" worktree prune >/dev/null 2>&1 || true
-  fi
+  for d in "$base" "${API_DIR:-}"; do
+    [[ -n "$d" && -d "$d" ]] && git -C "$d" worktree prune >/dev/null 2>&1 || true
+  done
+  rm -f "$wf"
   return 0
 }
 
@@ -343,14 +308,6 @@ remove_worker_markers() {
     "$RUNS_DIR"/waha-group.state "$RUNS_DIR"/waha.env "$RUNS_DIR"/proxy.mode \
     "$RUNS_DIR"/ports.env
   rm -f "$RUNS_DIR"/*.pid 2>/dev/null || true
-}
-
-clear_old_logs() {
-  local f
-  [[ -d "$RUNS_DIR" ]] || return 0
-  for f in "${LOGS[@]}"; do
-    rm -f "$RUNS_DIR/$f"
-  done
 }
 
 # --- Postgres: posse serializada por advisory lock (janela CREATE/COMMENT) ----
@@ -579,58 +536,32 @@ remove_db_and_bucket() { # <allow_ownerless 0|1>
 }
 
 export_worker_env() {
-  export API_DIR E2E_WORKER E2E_RUNS_DIR
-  export E2E_DB_HOST E2E_DB_PORT E2E_DB_NAME E2E_DB_USER E2E_DB_PASSWORD
-  export E2E_S3_HOST E2E_S3_PORT E2E_S3_REGION E2E_S3_ACCESS_KEY E2E_S3_SECRET_KEY
-  export E2E_S3_BUCKET E2E_PHOTOS_STORAGE
-  export E2E_USE_PORTLESS E2E_PORTLESS
-  export E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_WAHA_PORT
-  export E2E_WAHA_HOST E2E_WAHA_SESSION E2E_WAHA_API_KEY E2E_WAHA_PHONE
-  export E2E_WAHA_PUSH_NAME E2E_WAHA_START_STATUS E2E_WAHA_TIMEOUT_SEC
-  export SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=10
   local _v
-  while IFS= read -r _v; do
-    [[ -n "$_v" ]] && unset "$_v"
-  done < <(compgen -v WHATSAPP_ 2>/dev/null || true)
-  while IFS= read -r _v; do
-    [[ -n "$_v" ]] && unset "$_v"
-  done < <(compgen -v WAHA_ 2>/dev/null || true)
+  for _v in API_DIR E2E_WORKER E2E_RUNS_DIR E2E_DB_HOST E2E_DB_PORT E2E_DB_NAME     E2E_DB_USER E2E_DB_PASSWORD E2E_S3_HOST E2E_S3_PORT E2E_S3_REGION     E2E_S3_ACCESS_KEY E2E_S3_SECRET_KEY E2E_S3_BUCKET E2E_PHOTOS_STORAGE     E2E_USE_PORTLESS E2E_PORTLESS E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT     E2E_WAHA_PORT E2E_WAHA_HOST E2E_WAHA_SESSION E2E_WAHA_API_KEY     E2E_WAHA_PHONE E2E_WAHA_PUSH_NAME E2E_WAHA_START_STATUS E2E_WAHA_TIMEOUT_SEC; do
+    export "${_v?}"
+  done
+  export SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=10
+  unset_prefix WHATSAPP_
+  unset_prefix WAHA_
 }
 
 write_worker_env() {
-  local tmp="$RUNS_DIR/worker.env.tmp.$$"
+  local tmp="$RUNS_DIR/worker.env.tmp.$$" _v
+  local -a vars=(
+    E2E_WORKER E2E_RUNS_DIR E2E_DB_HOST E2E_DB_PORT E2E_DB_NAME E2E_DB_USER
+    E2E_DB_PASSWORD E2E_S3_HOST E2E_S3_PORT E2E_S3_REGION E2E_S3_ACCESS_KEY
+    E2E_S3_SECRET_KEY E2E_S3_BUCKET E2E_PHOTOS_STORAGE E2E_USE_PORTLESS
+    E2E_PORTLESS E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_WAHA_PORT
+    E2E_WAHA_HOST E2E_WAHA_SESSION E2E_WAHA_API_KEY E2E_WAHA_PHONE
+    E2E_WAHA_PUSH_NAME E2E_WAHA_START_STATUS E2E_WAHA_TIMEOUT_SEC
+    SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE API_DIR
+  )
   mkdir -p "$RUNS_DIR"
   {
     printf '# Worker w%s — gerado por scripts/worker.sh em %s\n' "$K" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-    printf 'export E2E_WORKER=%q\n' "$K"
-    printf 'export E2E_RUNS_DIR=%q\n' "$WORKER_DIR"
-    printf 'export E2E_DB_HOST=%q\n' "$E2E_DB_HOST"
-    printf 'export E2E_DB_PORT=%q\n' "$E2E_DB_PORT"
-    printf 'export E2E_DB_NAME=%q\n' "$E2E_DB_NAME"
-    printf 'export E2E_DB_USER=%q\n' "$E2E_DB_USER"
-    printf 'export E2E_DB_PASSWORD=%q\n' "$E2E_DB_PASSWORD"
-    printf 'export E2E_S3_HOST=%q\n' "$E2E_S3_HOST"
-    printf 'export E2E_S3_PORT=%q\n' "$E2E_S3_PORT"
-    printf 'export E2E_S3_REGION=%q\n' "$E2E_S3_REGION"
-    printf 'export E2E_S3_ACCESS_KEY=%q\n' "$E2E_S3_ACCESS_KEY"
-    printf 'export E2E_S3_SECRET_KEY=%q\n' "$E2E_S3_SECRET_KEY"
-    printf 'export E2E_S3_BUCKET=%q\n' "$E2E_S3_BUCKET"
-    printf 'export E2E_PHOTOS_STORAGE=%q\n' "1"
-    printf 'export E2E_USE_PORTLESS=%q\n' "0"
-    printf 'export E2E_PORTLESS=%q\n' "0"
-    printf 'export E2E_API_PORT=%q\n' "$E2E_API_PORT"
-    printf 'export E2E_PROXY_PORT=%q\n' "$E2E_PROXY_PORT"
-    printf 'export E2E_WEB_PORT=%q\n' "$E2E_WEB_PORT"
-    printf 'export E2E_WAHA_PORT=%q\n' "$E2E_WAHA_PORT"
-    printf 'export E2E_WAHA_HOST=%q\n' "$E2E_WAHA_HOST"
-    printf 'export E2E_WAHA_SESSION=%q\n' "$E2E_WAHA_SESSION"
-    printf 'export E2E_WAHA_API_KEY=%q\n' "$E2E_WAHA_API_KEY"
-    printf 'export E2E_WAHA_PHONE=%q\n' "$E2E_WAHA_PHONE"
-    printf 'export E2E_WAHA_PUSH_NAME=%q\n' "$E2E_WAHA_PUSH_NAME"
-    printf 'export E2E_WAHA_START_STATUS=%q\n' "$E2E_WAHA_START_STATUS"
-    printf 'export E2E_WAHA_TIMEOUT_SEC=%q\n' "$E2E_WAHA_TIMEOUT_SEC"
-    printf 'export SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=%q\n' "10"
-    printf 'export API_DIR=%q\n' "$API_DIR"
+    for _v in "${vars[@]}"; do
+      printf 'export %s=%q\n' "$_v" "${!_v}"
+    done
     cat <<'EOF'
 # WhatsApp/portless herdados do chamador não entram neste worker.
 while IFS= read -r _worker_var; do
@@ -646,28 +577,17 @@ EOF
 }
 
 rollback_up() {
-  local rc="${1:-1}"
-  if [[ "$ROLLBACK_DONE" == 1 ]]; then
-    exit "$rc"
-  fi
+  local rc="${1:-1}" allow=0
+  [[ "$ROLLBACK_DONE" == 1 ]] && exit "$rc"
   ROLLBACK_DONE=1
   trap - ERR INT TERM
   set +e
   echo "[worker] ERRO/INTERROMPIDO durante o up do w$K (exit=$rc); desfazendo..." >&2
   stop_worker_processes || true
   remove_worker_worktrees || true
-  local allow_empty=0
-  [[ "$DB_TOUCHED" == 1 ]] && allow_empty=1
-  if [[ "$DB_TOUCHED" == 1 ]]; then
-    remove_db_and_bucket "$allow_empty" || true
-  else
-    if db_available && db_exists; then
-      local owner
-      owner="$(db_owner)"
-      if [[ "$owner" == "$WORKER_DIR" ]]; then
-        remove_db_and_bucket 0 || true
-      fi
-    fi
+  [[ "$DB_TOUCHED" == 1 ]] && allow=1
+  if [[ "$DB_TOUCHED" == 1 ]] || { db_available && db_exists && [[ "$(db_owner)" == "$WORKER_DIR" ]]; }; then
+    remove_db_and_bucket "$allow" || true
   fi
   remove_worker_markers || true
   echo "[worker] rollback do w$K concluído." >&2
@@ -695,7 +615,10 @@ run_up() {
   trap 'rollback_up 143' TERM
 
   mkdir -p "$RUNS_DIR"
-  cleanup_worker_local_up
+  stop_worker_processes
+  remove_worker_worktrees
+  remove_worker_markers
+  rm -f "$RUNS_DIR"/{api.log,api-build.log,proxy.log,proxy-trace.jsonl,proxy.stderr.log,waha-mock.log,waha-messages.jsonl}
   pick_worker_ports
   export_worker_env
   if ! db_claim_for_up; then
@@ -738,55 +661,12 @@ run_up() {
   exit 0
 }
 
-cleanup_worker_local_up() {
-  stop_worker_processes
-  remove_worker_worktrees
-  remove_worker_markers
-  clear_old_logs
-}
-
 run_down() {
-  local rc=0 db_up=0 s3_up=0 exists=0 owner=""
+  local rc=0
   trap - ERR INT TERM
   stop_worker_processes || true
   remove_worker_worktrees || true
-
-  if db_available; then
-    db_up=1
-    if db_exists; then
-      exists=1
-      owner="$(db_owner)"
-      if [[ -n "$owner" && "$owner" != "$WORKER_DIR" ]]; then
-        echo "[worker] AVISO: banco $E2E_DB_NAME pertence a $owner; ignorando banco e bucket." >&2
-        owner="__FOREIGN__"
-      fi
-    fi
-  else
-    echo "[worker] AVISO: Postgres fora do ar; pulando banco e bucket (tmpfs, dados já sumiram)." >&2
-  fi
-
-  if e2e_s3_healthy; then
-    s3_up=1
-  else
-    echo "[worker] AVISO: gateway S3 fora do ar; pulando bucket $E2E_S3_BUCKET (tmpfs, dados já sumiram)." >&2
-  fi
-
-  if (( db_up == 1 )) && [[ "$owner" != "__FOREIGN__" ]]; then
-    if (( s3_up == 1 )); then
-      s3_bucket_remove_if_exists "$E2E_S3_BUCKET" || rc=1
-    fi
-    if (( exists == 1 )); then
-      local drop_rc=0
-      db_drop_owned || drop_rc=$?
-      if (( drop_rc == 1 )); then
-        rc=1
-      fi
-    fi
-  elif (( db_up == 0 )) && (( s3_up == 1 )); then
-    # Sem o banco não dá para provar posse pelo COMMENT; não toca no bucket.
-    :
-  fi
-
+  remove_db_and_bucket 1 || rc=$?
   remove_worker_markers
   echo "[worker] w$K encerrado."
   return "$rc"

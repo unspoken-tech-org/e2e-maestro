@@ -194,8 +194,8 @@ cleanup() {
 trap cleanup EXIT
 
 if ! command -v docker >/dev/null 2>&1 ||
-  ! docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'workshop-e2e-stack-db' ||
-  ! docker ps --format '{{.Names}}' 2>/dev/null | grep -qx 'workshop-e2e-stack-s3'; then
+  ! grep -qx 'workshop-e2e-stack-db' <<<"$(docker ps --format '{{.Names}}' 2>/dev/null || true)" ||
+  ! grep -qx 'workshop-e2e-stack-s3' <<<"$(docker ps --format '{{.Names}}' 2>/dev/null || true)"; then
   echo "FAIL: containers workshop-e2e-stack-db e workshop-e2e-stack-s3 precisam estar no ar; rode: bash $REPO_ROOT/scripts/db-up.sh" >&2
   exit 1
 fi
@@ -261,7 +261,9 @@ worker_psql() { # <k> <sql>
 }
 
 port_listening() {
-  ss -tln "sport = :$1" 2>/dev/null | tail -n +2 | grep -q .
+  local out
+  out="$(ss -tln "sport = :$1" 2>/dev/null | tail -n +2 || true)"
+  [[ -n "$out" ]]
 }
 
 worker_proc_count() { # <k>
@@ -270,8 +272,8 @@ worker_proc_count() { # <k>
     [[ -d "$d" ]] || continue
     pid="${d##*/}"
     [[ -r "$d/environ" ]] || continue
-    if tr '\0' '\n' <"$d/environ" 2>/dev/null | grep -qxF "E2E_RUNS_DIR=$want"; then
-      cmd="$(tr '\0' ' ' <"$d/cmdline" 2>/dev/null || true)"
+    if grep -qxF "E2E_RUNS_DIR=$want" <<<"$(tr '\0' '\n' 2>/dev/null <"$d/environ" || true)"; then
+      cmd="$(tr '\0' ' ' 2>/dev/null <"$d/cmdline" || true)"
       case "$cmd" in
         *waha-mock.py*|*proxy.py*|*java*|*gradle*|*bootRun*) count=$((count + 1)) ;;
       esac
@@ -285,7 +287,7 @@ verify_api_healthy() { # <port>
 }
 
 verify_pool_limit() { # <k> <expected>
-  local k="$1" expected="$2" db port locker max=0 c c2 i
+  local k="$1" expected="$2" db port locker max=0 c c2
   local -a curls=()
   db="$(worker_var "$k" E2E_DB_NAME)"
   port="$(worker_var "$k" E2E_API_PORT)"
@@ -309,7 +311,7 @@ verify_pool_limit() { # <k> <expected>
     wait "$locker" 2>/dev/null || true
     fail "não consegui travar api_keys do w$k para medir o pool"
   fi
-  for i in $(seq 1 20); do
+  for _ in $(seq 1 20); do
     curl -s -o /dev/null --max-time 10 -X POST \
       -H 'X-API-Key: workshop-e2e-stack-admin-key-synthetic-0001' \
       -H 'Content-Type: application/json' \
@@ -344,7 +346,6 @@ verify_pool_limit() { # <k> <expected>
 }
 
 start_normal_stack() {
-  local free_port
   free_port() {
     python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()'
   }
@@ -418,8 +419,9 @@ for k in 1 2; do
   base=$((18100 + (k - 1) * 100))
   for var in E2E_API_PORT E2E_PROXY_PORT E2E_WEB_PORT E2E_WAHA_PORT; do
     val="$(worker_var "$k" "$var")"
-    [[ "$val" =~ ^[0-9]+$ ]] && (( val >= base && val <= base + 99 )) ||
+    if ! [[ "$val" =~ ^[0-9]+$ ]] || (( val < base || val > base + 99 )); then
       fail "w$k: $var=$val fora da faixa $base..$((base + 99))"
+    fi
   done
 done
 [[ "$(worker_var 1 E2E_API_PORT)" != "$(worker_var 2 E2E_API_PORT)" ]] || fail "portas de API colidiram"
@@ -683,7 +685,7 @@ echo
 echo "== 11. SIGINT no meio do up não deixa processo, banco nem bucket =="
 worker_down 1 >/dev/null 2>&1 || true
 sig_file="$TMP/sigint.pid"
-setsid bash -c 'echo $$ > "$1"; exec bash "$2" up 1' _ "$sig_file" "$SCRIPTS/worker.sh" \
+env --default-signal=INT setsid bash -c 'echo $$ > "$1"; exec bash "$2" up 1' _ "$sig_file" "$SCRIPTS/worker.sh" \
   >"$TMP/sigint.log" 2>&1 &
 sig_launcher=$!
 for _ in $(seq 1 200); do
@@ -693,8 +695,7 @@ done
 [[ -s "$sig_file" ]] || { cat "$TMP/sigint.log" >&2; fail "não consegui iniciar o up para o SIGINT"; }
 sig_pid="$(cat "$sig_file")"
 for _ in $(seq 1 400); do
-  if [[ -f "$RUNS_ROOT/workers/w1/worker.env" ]] ||
-    [[ "$(admin_psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'workshop_db_w1'" 2>/dev/null || true)" == "1" ]]; then
+  if [[ -f "$RUNS_ROOT/workers/w1/api.pid" ]]; then
     break
   fi
   kill -0 "$sig_pid" 2>/dev/null || break
