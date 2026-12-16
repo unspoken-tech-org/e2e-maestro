@@ -305,8 +305,8 @@ remove_worker_markers() {
   [[ -d "$RUNS_DIR" ]] || return 0
   rm -f "$RUNS_DIR"/worker.env \
     "$RUNS_DIR"/api.whatsapp "$RUNS_DIR"/api.source "$RUNS_DIR"/api.worktree \
-    "$RUNS_DIR"/waha-group.state "$RUNS_DIR"/waha.env "$RUNS_DIR"/proxy.mode \
-    "$RUNS_DIR"/ports.env
+    "$RUNS_DIR"/waha-group.state "$RUNS_DIR"/waha-group.lock "$RUNS_DIR"/waha.env \
+    "$RUNS_DIR"/proxy.mode "$RUNS_DIR"/ports.env
   rm -f "$RUNS_DIR"/*.pid 2>/dev/null || true
 }
 
