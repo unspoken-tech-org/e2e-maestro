@@ -151,11 +151,16 @@ normal_run() {
 }
 
 cleanup() {
-  local rc=$? k db owner bucket
+  local rc=$? k db owner bucket p pgid
   trap - EXIT
   set +e
   for p in "${AUX_PIDS[@]}"; do
-    kill -TERM "$p" 2>/dev/null || true
+    pgid="$(ps -o pgid= -p "$p" 2>/dev/null | tr -d '[:space:]' || true)"
+    if [[ -n "$pgid" && "$pgid" == "$p" ]]; then
+      kill -KILL -- "-$p" 2>/dev/null || true
+    else
+      kill -KILL "$p" 2>/dev/null || true
+    fi
   done
   if [[ "$NORMAL_STARTED" == "1" ]]; then
     normal_run bash "$SCRIPTS/proxy-stop.sh" >/dev/null 2>&1 || true
@@ -286,6 +291,61 @@ verify_api_healthy() { # <port>
   curl -fsS --max-time 3 "http://127.0.0.1:$1/actuator/health" >/dev/null 2>&1
 }
 
+api_process_env() { # <k>
+  tr '\0' '\n' 2>/dev/null <"/proc/$(cat "$RUNS_ROOT/workers/w$1/api.pid")/environ"
+}
+
+assert_worker_clean() { # <k>
+  local k="$1"
+  [[ "$(worker_proc_count "$k")" == "0" ]] || fail "worker w$k deixou processo vivo"
+  [[ "$(admin_psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'workshop_db_w$k'")" != "1" ]] ||
+    fail "worker w$k deixou banco workshop_db_w$k"
+  [[ "$(s3_status HEAD "/e2e-photos-patrol-w$k")" != "200" ]] ||
+    fail "worker w$k deixou bucket e2e-photos-patrol-w$k"
+  [[ ! -e "$RUNS_ROOT/workers/w$k/worker.env" ]] || fail "worker w$k deixou worker.env"
+}
+
+wait_path() { # <arquivo> <tentativas>
+  local i
+  for ((i = 0; i < $2; i++)); do
+    [[ -e "$1" ]] && return 0
+    sleep 0.05
+  done
+  return 1
+}
+
+BG_RUNNER_PID=""
+RUNNER_UP="$TMP/run_up_bg.sh"
+cat >"$RUNNER_UP" <<'EOF'
+#!/usr/bin/env bash
+trap '' INT TERM
+bash "$1" up "$2" &
+echo $! >"$3"
+wait $!
+EOF
+chmod +x "$RUNNER_UP"
+
+start_bg_up() { # <k> <log> <pidfile>
+  local k="$1" log="$2" pidfile="$3"
+  env --default-signal=INT,TERM setsid bash "$RUNNER_UP" "$SCRIPTS/worker.sh" "$k" "$pidfile" \
+    >"$log" 2>&1 &
+  BG_RUNNER_PID=$!
+  AUX_PIDS+=("$BG_RUNNER_PID")
+  wait_path "$pidfile" 200 || fail "runner não iniciou o up $k"
+  wait_path "$RUNS_ROOT/workers/w$k/api.pid" 1200 || {
+    cat "$log" >&2
+    fail "up $k não chegou a iniciar a API antes do sinal"
+  }
+}
+
+finish_bg_runner() {
+  local rc=0
+  wait "$BG_RUNNER_PID" 2>/dev/null || rc=$?
+  untrack_aux "$BG_RUNNER_PID"
+  BG_RUNNER_PID=""
+  return "$rc"
+}
+
 verify_pool_limit() { # <k> <expected>
   local k="$1" expected="$2" db port locker max=0 c c2
   local -a curls=()
@@ -388,6 +448,8 @@ leak_env=(
   WHATSAPP_NOTIFICATIONS_ENABLED=true WHATSAPP_PROVIDER=waha
   WAHA_BASE_URL=http://127.0.0.1:9 WAHA_SESSION=leak WAHA_API_KEY=leak
   WHATSAPP_DEV_ALLOWLIST=5511999999999 E2E_PORTLESS=1 E2E_USE_PORTLESS=1
+  E2E_API_LOG_FILE=/tmp/leak-api.log E2E_CORS_EXTRA_ORIGINS=http://leak.example
+  E2E_ADMIN_API_KEY=caller-leak-admin
 )
 up1_log="$TMP/up1.log"
 up2_log="$TMP/up2.log"
@@ -437,24 +499,28 @@ leak_check="$(bash -c '
   export WHATSAPP_NOTIFICATIONS_ENABLED=true WHATSAPP_PROVIDER=waha
   export WAHA_BASE_URL=http://127.0.0.1:9 WAHA_SESSION=leak WAHA_API_KEY=leak
   export WHATSAPP_DEV_ALLOWLIST=5511999999999 E2E_PORTLESS=1
+  export E2E_API_LOG_FILE=/tmp/leak-api.log E2E_CORS_EXTRA_ORIGINS=http://leak.example
+  export E2E_ADMIN_API_KEY=caller-leak-admin
   source "$1"
-  [[ "${WHATSAPP_PROVIDER:-}" != waha ]] || exit 10
-  [[ "${WHATSAPP_NOTIFICATIONS_ENABLED:-}" != true ]] || exit 11
+  [[ "${WHATSAPP_PROVIDER:-}" == noop && "${WHATSAPP_NOTIFICATIONS_ENABLED:-}" == false ]] || exit 10
   [[ -z "${WAHA_BASE_URL:-}" && -z "${WAHA_SESSION:-}" && -z "${WAHA_API_KEY:-}" ]] || exit 12
   [[ -z "${WHATSAPP_DEV_ALLOWLIST:-}" ]] || exit 13
+  [[ -z "${E2E_API_LOG_FILE:-}" && -z "${E2E_CORS_EXTRA_ORIGINS:-}" && -z "${E2E_ADMIN_API_KEY:-}" ]] || exit 15
   [[ "$E2E_PORTLESS" == "0" && "$E2E_USE_PORTLESS" == "0" ]] || exit 14
-' _ "$(worker_env_file 1)" || fail "worker.env deixou vazar var de WhatsApp/portless do chamador")"
+' _ "$(worker_env_file 1)" || fail "worker.env deixou vazar var de WhatsApp/portless/credencial do chamador")"
 : "$leak_check"
 for k in 1 2; do
-  api_pid="$(cat "$RUNS_ROOT/workers/w$k/api.pid")"
-  api_env="$(tr '\0' '\n' <"/proc/$api_pid/environ")"
+  [[ "$(stat -c %a "$(worker_env_file "$k")")" == "600" ]] || fail "w$k: worker.env deveria ter modo 600"
+  ! grep -q '_E2E_WORKER_SIGNAL_RESET' "$(worker_env_file "$k")" || fail "w$k: guard do reexec vazou para worker.env"
+  api_env="$(api_process_env "$k")"
   grep -qx 'WHATSAPP_PROVIDER=noop' <<<"$api_env" || fail "w$k: API subiu com WHATSAPP_PROVIDER vazado"
   grep -qx 'WHATSAPP_NOTIFICATIONS_ENABLED=false' <<<"$api_env" || fail "w$k: API com notificação WhatsApp vazada"
   grep -qx 'WAHA_BASE_URL=' <<<"$api_env" || fail "w$k: WAHA_BASE_URL vazou para a API"
   grep -qx 'SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=10' <<<"$api_env" ||
     fail "w$k: API não herdou SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE=10"
+  ! grep -q '_E2E_WORKER_SIGNAL_RESET' <<<"$api_env" || fail "w$k: guard do reexec vazou para a API"
 done
-ok "WhatsApp/portless herdados não vazaram para worker.env nem para a API"
+ok "WhatsApp/portless/credenciais herdados não vazaram; worker.env modo 600"
 
 for k in 1 2; do
   port="$(worker_var "$k" E2E_API_PORT)"
@@ -618,15 +684,26 @@ proxy_real="$(cat "$RUNS_ROOT/workers/w1/proxy.pid")"
 sleep 60 &
 sleep_pid=$!
 AUX_PIDS+=("$sleep_pid")
+env E2E_RUNS_DIR="$RUNS_ROOT/workers/w1" tail -f "$SCRIPTS/proxy.py" >/dev/null 2>&1 &
+tail_pid=$!
+AUX_PIDS+=("$tail_pid")
+env E2E_RUNS_DIR="$RUNS_ROOT/workers/w1" bash -c 'sleep 60' gradle >/dev/null 2>&1 &
+gradle_pid=$!
+AUX_PIDS+=("$gradle_pid")
+sleep 0.2
 printf '%s\n' "$sleep_pid" >"$RUNS_ROOT/workers/w1/api.pid"
 rm -f "$RUNS_ROOT/workers/w1/proxy.pid"
 worker_down 1 || fail "down 1 com .pid alheio falhou"
 kill -0 "$sleep_pid" 2>/dev/null || fail "down matou o processo alheio do .pid (sleep)"
+kill -0 "$tail_pid" 2>/dev/null || fail "down matou tail -f proxy.py com o ambiente do worker"
+kill -0 "$gradle_pid" 2>/dev/null || fail "down matou bash -c com 'gradle' no argv e ambiente do worker"
 kill -0 "$api_real" 2>/dev/null && fail "down não encerrou a API real do worker com .pid trocado"
 kill -0 "$proxy_real" 2>/dev/null && fail "down não encerrou o proxy órfão sem .pid"
-kill "$sleep_pid" 2>/dev/null || true
-wait "$sleep_pid" 2>/dev/null || true
-untrack_aux "$sleep_pid"
+for p in "$sleep_pid" "$tail_pid" "$gradle_pid"; do
+  kill "$p" 2>/dev/null || true
+  wait "$p" 2>/dev/null || true
+  untrack_aux "$p"
+done
 [[ "$(admin_psql -tAc "SELECT 1 FROM pg_database WHERE datname = 'workshop_db_w1'")" != "1" ]] ||
   fail "down com .pid alheio não removeu banco do w1"
 [[ "$(s3_status HEAD "/e2e-photos-patrol-w1")" != "200" ]] || fail "down com .pid alheio não removeu bucket do w1"
@@ -735,6 +812,234 @@ rc=0
 out="$(env API_DIR="$API_DIR" bash "$SCRIPTS/worker.sh" up 2>&1)" || rc=$?
 [[ "$rc" == "2" ]] || fail "worker.sh up sem k deveria retornar 2 (retornou $rc)"
 ok "k inválido (0, 4, x, vazio e ausente) retorna 2 com mensagem"
+
+echo
+echo "== 13. segundo sinal durante o rollback (INT+INT e INT+TERM) =="
+for mode in int_int int_term; do
+  worker_down 1 >/dev/null 2>&1 || true
+  start_bg_up 1 "$TMP/sig-$mode.log" "$TMP/sig-$mode.pid"
+  kill -INT -- "-$BG_RUNNER_PID" 2>/dev/null || true
+  sleep 0.6
+  if [[ "$mode" == int_int ]]; then
+    kill -INT -- "-$BG_RUNNER_PID" 2>/dev/null || true
+  else
+    kill -TERM -- "-$BG_RUNNER_PID" 2>/dev/null || true
+  fi
+  sig_rc=0
+  finish_bg_runner || sig_rc=$?
+  (( sig_rc != 0 )) || fail "up com segundo sinal ($mode) deveria sair diferente de 0"
+  assert_worker_clean 1
+  ok "segundo sinal ($mode) durante o rollback não deixa sobras"
+done
+
+echo
+echo "== 14. up | tee interrompido por SIGINT =="
+worker_down 1 >/dev/null 2>&1 || true
+TEE_RUNNER="$TMP/run_up_tee.sh"
+cat >"$TEE_RUNNER" <<'EOF'
+#!/usr/bin/env bash
+bash "$1" up "$2" 2>&1 | tee "$3"
+EOF
+chmod +x "$TEE_RUNNER"
+env --default-signal=INT,TERM setsid bash "$TEE_RUNNER" "$SCRIPTS/worker.sh" 1 "$TMP/tee-up.log" \
+  >/dev/null 2>&1 &
+tee_runner=$!
+AUX_PIDS+=("$tee_runner")
+wait_path "$RUNS_ROOT/workers/w1/api.pid" 1200 || fail "up | tee não chegou a iniciar a API"
+kill -INT -- "-$tee_runner" 2>/dev/null || true
+for _ in $(seq 1 200); do
+  [[ ! -e "$RUNS_ROOT/workers/w1/worker.env" ]] && break
+  sleep 0.05
+done
+sleep 0.3
+kill -KILL -- "-$tee_runner" 2>/dev/null || kill -KILL "$tee_runner" 2>/dev/null || true
+wait "$tee_runner" 2>/dev/null || true
+untrack_aux "$tee_runner"
+assert_worker_clean 1
+ok "up | tee interrompido desfaz tudo sem abortar no SIGPIPE"
+
+echo
+echo "== 15. up & em script sem job control com INT no grupo =="
+worker_down 1 >/dev/null 2>&1 || true
+start_bg_up 1 "$TMP/bg-up.log" "$TMP/bg-up.pid"
+kill -INT -- "-$BG_RUNNER_PID" 2>/dev/null || true
+bg_rc=0
+finish_bg_runner || bg_rc=$?
+(( bg_rc != 0 )) || fail "up & deveria ser interrompido pelo INT no grupo (rc=0)"
+assert_worker_clean 1
+ok "up & em script sem job control recebe INT no grupo e desfaz tudo"
+
+echo
+echo "== 16. TERM no meio do up =="
+worker_down 1 >/dev/null 2>&1 || true
+start_bg_up 1 "$TMP/term-up.log" "$TMP/term-up.pid"
+kill -TERM -- "-$BG_RUNNER_PID" 2>/dev/null || true
+term_rc=0
+finish_bg_runner || term_rc=$?
+(( term_rc != 0 )) || fail "up interrompido por TERM deveria sair diferente de 0"
+assert_worker_clean 1
+ok "TERM no meio do up desfaz processo, banco, bucket e estado"
+
+echo
+echo "== 17. falha do api-start.sh desfaz o up =="
+worker_down 1 >/dev/null 2>&1 || true
+FAIL_API="$TMP/api-fail"
+mkdir -p "$FAIL_API"
+git -C "$FAIL_API" init -q
+printf '#!/bin/sh\necho falha >&2\nexit 1\n' >"$FAIL_API/gradlew"
+chmod +x "$FAIL_API/gradlew"
+git -C "$FAIL_API" add gradlew
+git -C "$FAIL_API" -c user.email=e2e@test -c user.name=e2e commit -qm fail
+fail_rc=0
+env API_DIR="$FAIL_API" E2E_API_JAR_CACHE_DIR="$TMP/jar-fail" bash "$SCRIPTS/worker.sh" up 1 \
+  >"$TMP/api-fail.log" 2>&1 || fail_rc=$?
+(( fail_rc != 0 )) || fail "up com api-start.sh falhando deveria sair diferente de 0"
+assert_worker_clean 1
+ok "falha do api-start.sh desfaz banco, bucket e worker.env"
+
+echo
+echo "== 18. chamador com E2E_RUNS_DIR do worker não é morto =="
+worker_down 1 >/dev/null 2>&1 || true
+worker_up 1 >"$TMP/up-caller.log" 2>&1 || { cat "$TMP/up-caller.log" >&2; fail "up 1 (chamador) falhou"; }
+caller_alive="$TMP/caller-alive"
+caller_rc=0
+env E2E_RUNS_DIR="$RUNS_ROOT/workers/w1" python3 -c '
+import subprocess, sys
+rc = subprocess.call(["bash", sys.argv[2], "down", "1"])
+open(sys.argv[3], "w").write("vivo\n")
+sys.exit(rc)
+' "$SCRIPTS/proxy.py" "$SCRIPTS/worker.sh" "$caller_alive" || caller_rc=$?
+(( caller_rc == 0 )) || fail "down chamado por processo chamador falhou (rc=$caller_rc)"
+[[ -f "$caller_alive" ]] || fail "down matou o processo chamador com o E2E_RUNS_DIR do worker"
+assert_worker_clean 1
+ok "processo chamador com E2E_RUNS_DIR do worker não é morto"
+
+echo
+echo "== 19. banco sem dono não trava o up =="
+worker_down 3 >/dev/null 2>&1 || true
+admin_psql -q -c 'DROP DATABASE IF EXISTS "workshop_db_w3" WITH (FORCE);' >/dev/null 2>&1 || true
+admin_psql -q -c 'CREATE DATABASE "workshop_db_w3";' >/dev/null
+timeout_rc=0
+timeout 90 env API_DIR="$API_DIR" bash "$SCRIPTS/worker.sh" up 3 >"$TMP/up-ownerless.log" 2>&1 || timeout_rc=$?
+if (( timeout_rc != 0 )); then
+  cat "$TMP/up-ownerless.log" >&2
+  fail "up com banco sem dono falhou ou estourou timeout (rc=$timeout_rc)"
+fi
+owner="$(admin_psql -tAc "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = 'workshop_db_w3'")"
+[[ "$owner" == "$TEST_ROOT/.runs/workers/w3" ]] || fail "banco sem dono não foi assumido pelo worker (dono='$owner')"
+verify_api_healthy "$(worker_var 3 E2E_API_PORT)" || fail "API do w3 não ficou saudável após assumir banco sem dono"
+worker_down 3 || fail "down 3 após banco sem dono falhou"
+assert_worker_clean 3
+ok "banco sem dono não trava o up e termina com dono correto"
+
+echo
+echo "== 20. containers fora do ar (portas mortas) =="
+dead_rc=0
+dead_out="$(env API_DIR="$API_DIR" E2E_DB_PORT=1 E2E_S3_PORT=1 bash "$SCRIPTS/worker.sh" up 1 2>&1)" || dead_rc=$?
+(( dead_rc != 0 )) || fail "up com portas mortas deveria sair diferente de 0"
+grep -q 'scripts/db-up.sh' <<<"$dead_out" || fail "up sem containers não orientou rodar db-up.sh: $dead_out"
+dead_down_rc=0
+env API_DIR="$API_DIR" E2E_DB_PORT=1 E2E_S3_PORT=1 bash "$SCRIPTS/worker.sh" down 1 \
+  >/dev/null 2>&1 || dead_down_rc=$?
+[[ "$dead_down_rc" == "0" ]] || fail "down com containers fora deveria sair 0 (rc=$dead_down_rc)"
+ok "containers fora: up falha com instrução de db-up.sh e down sai 0"
+
+echo
+echo "== 21. down por symlink =="
+worker_down 1 >/dev/null 2>&1 || true
+worker_up 1 >"$TMP/up-symlink.log" 2>&1 || { cat "$TMP/up-symlink.log" >&2; fail "up 1 (symlink) falhou"; }
+ln -sfn "$TEST_ROOT" "$TMP/e2e-link"
+env API_DIR="$API_DIR" bash "$TMP/e2e-link/scripts/worker.sh" down 1 \
+  >"$TMP/down-symlink.log" 2>&1 || { cat "$TMP/down-symlink.log" >&2; fail "down por symlink falhou"; }
+assert_worker_clean 1
+ok "up pelo caminho real e down por symlink usam o mesmo worker"
+
+echo
+echo "== 22. bucket órfão preservado e falha ao remover bucket mantém o banco =="
+worker_down 3 >/dev/null 2>&1 || true
+admin_psql -q -c 'DROP DATABASE IF EXISTS "workshop_db_w3" WITH (FORCE);' >/dev/null 2>&1 || true
+direct_bucket_remove e2e-photos-patrol-w3 >/dev/null 2>&1 || true
+[[ "$(s3_status PUT "/e2e-photos-patrol-w3")" =~ ^(200|201)$ ]] || fail "não criei bucket órfão de teste"
+[[ "$(s3_status PUT "/e2e-photos-patrol-w3/orphan.txt" --data-binary x)" =~ ^(200|201)$ ]] ||
+  fail "não gravei objeto no bucket órfão de teste"
+worker_down 3 >/dev/null 2>&1 || fail "down 3 com bucket órfão sem banco deveria sair 0"
+[[ "$(s3_status HEAD "/e2e-photos-patrol-w3")" == "200" ]] || fail "down 3 apagou bucket órfão sem banco"
+[[ "$(s3_status HEAD "/e2e-photos-patrol-w3/orphan.txt")" == "200" ]] || fail "down 3 apagou objeto do bucket órfão sem banco"
+direct_bucket_remove e2e-photos-patrol-w3 || fail "não limpei bucket órfão de teste"
+ok "bucket órfão sem banco é preservado pelo down"
+
+worker_down 1 >/dev/null 2>&1 || true
+worker_up 1 >"$TMP/up-bucket-fail.log" 2>&1 || { cat "$TMP/up-bucket-fail.log" >&2; fail "up 1 (falha bucket) falhou"; }
+cp "$(worker_env_file 1)" "$TMP/worker.env.bak"
+python3 - "$(worker_env_file 1)" <<'PY'
+import re
+import sys
+path = sys.argv[1]
+with open(path, encoding="utf-8") as f:
+    text = f.read()
+text = re.sub(r"^export E2E_S3_SECRET_KEY=.*$", "export E2E_S3_SECRET_KEY=wrong-secret", text, flags=re.M)
+with open(path, "w", encoding="utf-8") as f:
+    f.write(text)
+PY
+bucket_fail_rc=0
+worker_down 1 >"$TMP/down-bucket-fail.log" 2>&1 || bucket_fail_rc=$?
+(( bucket_fail_rc != 0 )) || fail "down com falha ao remover bucket deveria sair diferente de 0"
+[[ "$(admin_psql -tAc "SELECT COALESCE(shobj_description(oid, 'pg_database'), '') FROM pg_database WHERE datname = 'workshop_db_w1'")" == "$TEST_ROOT/.runs/workers/w1" ]] ||
+  fail "down dropou banco após falha na remoção do bucket"
+[[ "$(s3_status HEAD "/e2e-photos-patrol-w1")" == "200" ]] || fail "bucket do w1 deveria continuar após falha"
+cp "$TMP/worker.env.bak" "$(worker_env_file 1)"
+worker_down 1 >/dev/null 2>&1 || fail "down repetido após restaurar credencial falhou"
+assert_worker_clean 1
+ok "falha ao remover bucket mantém o banco e o down pode ser repetido"
+
+echo
+echo "== 23. .env sintético com WHATSAPP_* não vaza para o worker =="
+worker_down 1 >/dev/null 2>&1 || true
+cat >"$TEST_ROOT/.env" <<'EOF'
+E2E_DB_HOST=127.0.0.1
+E2E_DB_PORT=5545
+E2E_DB_NAME=workshop_db
+E2E_DB_USER=workshop_admin
+E2E_DB_PASSWORD=pass
+E2E_S3_HOST=127.0.0.1
+E2E_S3_PORT=7070
+E2E_S3_REGION=us-east-1
+E2E_S3_ACCESS_KEY=e2e-photos-test-access
+E2E_S3_SECRET_KEY=e2e-photos-test-secret-0123456789
+E2E_PHOTOS_STORAGE=1
+E2E_ADMIN_API_KEY=worker-env-synthetic-admin
+WHATSAPP_NOTIFICATIONS_ENABLED=true
+WHATSAPP_PROVIDER=waha
+WHATSAPP_DEV_ALLOWLIST=5511999999999
+WAHA_BASE_URL=http://127.0.0.1:3010
+WAHA_SESSION=default
+WAHA_API_KEY=leak
+EOF
+env API_DIR="$API_DIR" bash "$SCRIPTS/worker.sh" up 1 >"$TMP/up-envfile.log" 2>&1 || {
+  rm -f "$TEST_ROOT/.env"
+  cat "$TMP/up-envfile.log" >&2
+  fail "up 1 com .env sintético falhou"
+}
+grep -qx 'WHATSAPP_PROVIDER=noop' <<<"$(api_process_env 1)" || fail ".env sintético fez API subir com provider waha"
+grep -qx 'WHATSAPP_NOTIFICATIONS_ENABLED=false' <<<"$(api_process_env 1)" || fail ".env sintético ativou notificações WhatsApp"
+worker_exec 1 bash "$SCRIPTS/waha-group.sh" up >"$TMP/waha-envfile-up.log" 2>&1 || {
+  cat "$TMP/waha-envfile-up.log" >&2
+  fail "waha-group up falhou com .env sintético"
+}
+grep -qx 'WHATSAPP_PROVIDER=waha' <<<"$(api_process_env 1)" || fail "waha-group up não ligou provider waha"
+grep -qx 'WHATSAPP_NOTIFICATIONS_ENABLED=true' <<<"$(api_process_env 1)" || fail "waha-group up não ligou notificações"
+worker_exec 1 bash "$SCRIPTS/waha-group.sh" down >"$TMP/waha-envfile-down.log" 2>&1 || {
+  cat "$TMP/waha-envfile-down.log" >&2
+  fail "waha-group down falhou com .env sintético"
+}
+grep -qx 'WHATSAPP_PROVIDER=noop' <<<"$(api_process_env 1)" || fail "waha-group down não voltou provider noop"
+grep -qx 'WHATSAPP_NOTIFICATIONS_ENABLED=false' <<<"$(api_process_env 1)" || fail "waha-group down não desligou notificações"
+verify_api_healthy "$(worker_var 1 E2E_API_PORT)" || fail "API do w1 não ficou saudável com .env sintético"
+worker_down 1 || fail "down 1 após .env sintético falhou"
+rm -f "$TEST_ROOT/.env"
+assert_worker_clean 1
+ok ".env com WHATSAPP_* não vaza; waha-group up liga e down desliga"
+
 
 echo
 echo "OK: $CHECKS verificações do worker isolado passaram."
