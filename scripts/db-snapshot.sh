@@ -21,6 +21,11 @@
 # inteiro, sempre). O cache nunca derruba a execução: qualquer falha de
 # `pg_dump`/restauração cai de volta para o caminho completo.
 #
+# Guardas (WORKS-83): o `docker exec` no container E2E só acontece se ele publicar
+# exatamente `E2E_DB_PORT` (senão o dump poderia vir de outro banco); e antes de
+# publicar, o dump precisa conter os IDs que o `.env` do cenário registra
+# (ver `db_snapshot_dump_has_markers`), senão o par `.sql` + `.env` é descartado.
+#
 # Uso como biblioteca (nos cenários):
 #   source "$S/db-snapshot.sh"
 #   if db_snapshot_try_restore <nome> "${BASH_SOURCE[0]}" "$out"; then cat "$out"; exit 0; fi
@@ -39,7 +44,7 @@ if [[ -z "${E2E_ROOT:-}" || -z "${RUNS_DIR:-}" ]]; then
   source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib.sh"
 fi
 
-DB_SNAPSHOT_FORMAT="2"
+DB_SNAPSHOT_FORMAT="3"
 DB_SNAPSHOT_DIR="${E2E_DB_SNAPSHOTS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/workshop-e2e-stack/db-snapshots}"
 
 # Mesmo TRUNCATE do db-reset.sh (preserva o histórico do Flyway). Vai na MESMA
@@ -135,7 +140,9 @@ db_snapshot_paths() {
 # Container do Postgres E2E (container_name fixo em db/compose.e2e.yml). Usado para
 # rodar o pg_dump de dentro dele: o pg_dump do host, se de major maior que o server,
 # emite GUCs que o servidor não conhece (ex.: `transaction_timeout` no PG17+) e o
-# restore quebra. Imprime o nome do container; retorna 1 quando não dá para usar.
+# restore quebra. Imprime o nome do container; retorna 1 quando não dá para usar
+# (host remoto, sem docker, container parado ou container que não publica
+# `E2E_DB_PORT`: aí o `docker exec` gravaria outro banco no cache — WORKS-83).
 db_snapshot_db_container() {
   local c="${E2E_DB_CONTAINER:-workshop-e2e-stack-db}"
   case "${E2E_DB_HOST:-127.0.0.1}" in
@@ -143,13 +150,17 @@ db_snapshot_db_container() {
     *) return 1 ;;
   esac
   command -v docker >/dev/null 2>&1 || return 1
-  docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "$c" || return 1
+  grep -qx "$c" < <(docker ps --format '{{.Names}}' 2>/dev/null) || return 1
+  # `docker port` lista cada bind como <ip>:<porta> (ou [ipv6]:<porta>); basta um
+  # deles terminar na porta configurada. Sem porta publicada, a saída é vazia.
+  docker port "$c" 5432/tcp 2>/dev/null |
+    awk -F: -v p="$E2E_DB_PORT" '$NF == p { ok = 1 } END { exit(ok ? 0 : 1) }' || return 1
   printf '%s\n' "$c"
 }
 
 # pg_dump só dos dados (schema já existe: é o mesmo que o Flyway criou).
 db_snapshot_pg_dump() {
-  local out="$1" err="$2" container=""
+  local out_file="$1" err="$2" container=""
   local args=(
     --data-only
     --no-owner
@@ -161,11 +172,11 @@ db_snapshot_pg_dump() {
   # sem filtro de saneamento (dump feito pelo binário do próprio container).
   if container="$(db_snapshot_db_container)"; then
     if docker exec "$container" pg_dump -U "$E2E_DB_USER" -d "$E2E_DB_NAME" \
-      "${args[@]}" --disable-triggers >"$out" 2>"$err"; then
+      "${args[@]}" --disable-triggers >"$out_file" 2>"$err"; then
       return 0
     fi
     if docker exec "$container" pg_dump -U "$E2E_DB_USER" -d "$E2E_DB_NAME" \
-      "${args[@]}" >"$out" 2>"$err"; then
+      "${args[@]}" >"$out_file" 2>"$err"; then
       return 0
     fi
   fi
@@ -179,11 +190,119 @@ db_snapshot_pg_dump() {
     "${args[@]}"
   )
   if PGPASSWORD="$E2E_DB_PASSWORD" pg_dump "${host_args[@]}" --disable-triggers 2>"$err" \
-    | sed '/^SET transaction_timeout/d' >"$out"; then
+    | sed '/^SET transaction_timeout/d' >"$out_file"; then
     return 0
   fi
   PGPASSWORD="$E2E_DB_PASSWORD" pg_dump "${host_args[@]}" 2>"$err" \
-    | sed '/^SET transaction_timeout/d' >"$out"
+    | sed '/^SET transaction_timeout/d' >"$out_file"
+}
+
+# Tabela onde vive o ID guardado numa variável do `.env` do cenário (padrões dos
+# `db/scenarios/onda2_lote_[ef].sh`: `*_CUSTOMER`, `*_DEVICE[_X]`, `*_ORDER[_X]` e
+# os 6 IDs de OS do R50). Imprime a tabela; retorna 1 para variável que não é ID
+# (códigos `*_ORDER_CODE`, totais, rótulos de data...).
+db_snapshot_id_table() {
+  case "$1" in
+    *_CUSTOMER) printf 'customers\n' ;;
+    *_DEVICE|*_DEVICE_[A-Z]) printf 'customer_devices\n' ;;
+    *_ORDER|*_ORDER_[A-Z0-9]|R50_NOVO|R50_URGENT|R50_REVISION|R50_READY_URGENT|R50_DELIVERED|R50_DISPOSED)
+      printf 'service_orders\n' ;;
+    *) return 1 ;;
+  esac
+}
+
+# Marcadores de <env-file> no formato `<tabela>\t<id>\t<probe>` (probe = valor da
+# coluna `name` do cliente no banco CONFIGURADO, para o dump ter que bater id e
+# conteúdo; vazia nas outras tabelas). Imprime os marcadores; retorna 1 se o
+# `.env` não registra nenhum ID (não há como validar o dump).
+db_snapshot_markers() {
+  local env_file="$1" line var id table="" markers="" customer_ids="" names=""
+  while IFS= read -r line; do
+    [[ "$line" =~ ^([A-Z][A-Z0-9_]*)=([1-9][0-9]*)$ ]] || continue
+    var="${BASH_REMATCH[1]}" id="${BASH_REMATCH[2]}"
+    table="$(db_snapshot_id_table "$var")" || continue
+    markers+="$table	$id	"$'\n'
+    [[ "$table" == customers ]] && customer_ids+="$id,"
+  done <"$env_file"
+  [[ -n "$markers" ]] || return 1
+  if [[ -n "$customer_ids" ]]; then
+    # Nome com barra invertida é escapado no COPY e curinga de glob atrapalharia a
+    # montagem do marcador; nesses casos fica só o id como marcador.
+    names="$(e2e_psql -tAc "select id || E'\\t' || name from customers where id in (${customer_ids%,})" 2>/dev/null |
+      awk -F'\t' 'index($2, "\\") == 0 && $2 !~ /[*?\[]/ { print $1 "\t" $2 }')" || true
+    if [[ -n "$names" ]]; then
+      # Mapa id -> nome em vez de `${var/pat/rep}`: no bash 5.2+ `&` no nome seria
+      # expandido para o texto casado (ex.: "Silva & Filhos").
+      local -A names_by_id=()
+      local cust_id cust_name table_part id_part probe rebuilt_markers=""
+      while IFS=$'\t' read -r cust_id cust_name; do
+        [[ -n "$cust_id" ]] && names_by_id["$cust_id"]="$cust_name"
+      done <<<"$names"
+      while IFS=$'\t' read -r table_part id_part probe; do
+        [[ -n "$table_part" ]] || continue
+        if [[ "$table_part" == customers && -n "${names_by_id[$id_part]+x}" ]]; then
+          probe="${names_by_id[$id_part]}"
+        fi
+        rebuilt_markers+="$table_part"$'\t'"$id_part"$'\t'"$probe"$'\n'
+      done <<<"$markers"
+      markers="$rebuilt_markers"
+    fi
+  fi
+  printf '%s' "$markers"
+}
+
+# Retorna 0 se o dump (saída de `pg_dump --data-only`) contém, em cada tabela
+# marcada, uma linha com o id (e o probe, quando houver) do `.env` do cenário.
+db_snapshot_dump_has_markers() {
+  local dump="$1" markers="$2"
+  awk -v want="$markers" '
+    BEGIN {
+      n = split(want, L, "\n")
+      for (i = 1; i <= n; i++) {
+        if (L[i] == "") continue
+        split(L[i], kv, "\t")
+        key = kv[1] SUBSEP kv[2]
+        if (key in left) continue
+        probe[key] = kv[3]
+        left[key] = 1
+        missing++
+        total++
+      }
+    }
+    # COPY public.<tabela> (colunas...) FROM stdin;  -> acha a coluna `id` e a `name`
+    /^COPY / {
+      cur = $2
+      sub(/^public\./, "", cur)
+      idcol = namecol = 0
+      hdr = $0
+      sub(/^COPY [^ ]+ \(/, "", hdr)
+      sub(/\).*$/, "", hdr)
+      m = split(hdr, cols, /, */)
+      for (i = 1; i <= m; i++) {
+        if (cols[i] == "id") idcol = i
+        if (cols[i] == "name") namecol = i
+      }
+      next
+    }
+    /^\\\.$/ { cur = ""; next }
+    cur != "" && idcol > 0 {
+      split($0, f, "\t")
+      key = cur SUBSEP f[idcol]
+      if (key in left && (probe[key] == "" || (namecol > 0 && f[namecol] == probe[key]))) {
+        delete left[key]
+        missing--
+        if (missing == 0) exit 0
+      }
+    }
+    END {
+      if (total == 0) exit 3
+      for (k in left) {
+        split(k, kv, SUBSEP)
+        print kv[1] " id=" kv[2]
+      }
+      exit(missing ? 1 : 0)
+    }
+  ' "$dump"
 }
 
 # Garante token de cenário em $RUNS_DIR/scenario-api-token (o dump restaurado
@@ -211,7 +330,7 @@ db_snapshot_ensure_api_token() {
 # imprime o .env e encerra), 1 = miss/falha (rode o cenário completo),
 # 2 = restaurado mas sem token da API (não adianta rodar o cenário).
 db_snapshot_try_restore() {
-  local name="$1" script="$2" out="$3" restore_file="" lock_file="" snap_sql_copy="" snap_env_copy=""
+  local name="$1" script="$2" env_file="$3" restore_file="" lock_file="" snap_sql_copy="" snap_env_copy=""
   if ! db_snapshot_enabled; then
     echo "[snapshot] desativado (E2E_DB_SNAPSHOT=0): rodando o cenário completo." >&2
     return 1
@@ -256,25 +375,25 @@ db_snapshot_try_restore() {
     return 1
   fi
   rm -f "$restore_file" "$snap_sql_copy"
-  mv -f "$snap_env_copy" "$out"
+  mv -f "$snap_env_copy" "$env_file"
   rm -f "$RUNS_DIR/scenario-api-key" "$RUNS_DIR/scenario-api-token"
   if ! db_snapshot_ensure_api_token; then
     echo "[snapshot] ERRO: falha ao obter token da API em http://127.0.0.1:${E2E_API_PORT:-8085}." >&2
     return 2
   fi
-  echo "[snapshot] restaurado ($(wc -l <"$out") variáveis de $name em $out)." >&2
+  echo "[snapshot] restaurado ($(wc -l <"$env_file") variáveis de $name em $env_file)." >&2
   return 0
 }
 
 # Salva o snapshot de <nome> a partir do estado atual do banco + do .env do
 # cenário. Nunca falha a execução: sem cache, o cenário continua funcionando.
 db_snapshot_save() {
-  local name="$1" script="$2" out="$3" tmp_sql="" tmp_env="" err="" lock_file=""
+  local name="$1" script="$2" env_file="$3" tmp_sql="" tmp_env="" err="" lock_file="" markers="" missing=""
   if ! db_snapshot_enabled; then
     return 0
   fi
-  if [[ ! -s "$out" ]]; then
-    echo "[snapshot] AVISO: $out vazio; snapshot não salvo." >&2
+  if [[ ! -s "$env_file" ]]; then
+    echo "[snapshot] AVISO: $env_file vazio; snapshot não salvo." >&2
     return 0
   fi
   if ! command -v pg_dump >/dev/null 2>&1 && ! db_snapshot_db_container >/dev/null; then
@@ -292,8 +411,21 @@ db_snapshot_save() {
     return 0
   fi
   rm -f "$err"
+  # O dump tem que ser do banco CONFIGURADO com o cenário aplicado: confere os IDs
+  # (e nomes de clientes) que o `.env` registra. Sem isso, um dump de outro banco
+  # seria publicado e restaurado nas próximas execuções (WORKS-83).
+  if ! markers="$(db_snapshot_markers "$env_file")"; then
+    echo "[snapshot] AVISO: $env_file não registra nenhum ID de cenário (customers/customer_devices/service_orders); não dá para validar o dump, snapshot não salvo." >&2
+    rm -f "$tmp_sql"
+    return 0
+  fi
+  if ! missing="$(db_snapshot_dump_has_markers "$tmp_sql" "$markers")"; then
+    echo "[snapshot] AVISO: pg_dump não contém os dados do cenário ($(tr '\n' ' ' <<<"$missing" | sed 's/ *$//')); o dump veio de outro banco ou o cenário não foi aplicado. Snapshot não salvo." >&2
+    rm -f "$tmp_sql"
+    return 0
+  fi
   tmp_env="$(mktemp "$DB_SNAPSHOT_DIR/.${name}-${DB_SNAPSHOT_KEY}.XXXXXX.env")"
-  cp "$out" "$tmp_env"
+  cp "$env_file" "$tmp_env"
   # Publica o par .sql + .env atomicamente sob lock exclusivo para evitar
   # pareamento cruzado quando dois workers (ex: E e G) dão miss simultaneamente.
   if command -v flock >/dev/null 2>&1; then
@@ -334,7 +466,8 @@ if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
         printf '%s key=%s\n' "$(basename "$f")" "$(db_snapshot_key "$f")"
       done
       if [[ -d "$DB_SNAPSHOT_DIR" ]]; then
-        ls -1sh "$DB_SNAPSHOT_DIR" | tail -n +2
+        find "$DB_SNAPSHOT_DIR" -maxdepth 1 -type f \( -name '*.sql' -o -name '*.env' \) -print0 |
+          xargs -0 -r du -h --apparent-size
       else
         echo "(cache vazio: $DB_SNAPSHOT_DIR não existe)"
       fi
