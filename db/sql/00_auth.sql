@@ -23,7 +23,7 @@ INSERT INTO api_keys (
 ) VALUES
 (
     1,
-    '26be8c61c51770936378438c2700768e4294db4c214d03d04ffe137e826457ce',
+    'cb882401b6b44a493d36b76207da6f14b448a50b5dc4b76a2062af4b6a1d4df7',
     'workshop-e2e-stack-admin',
     'e2e-admin',
     'WEB',
@@ -36,7 +36,7 @@ INSERT INTO api_keys (
 ),
 (
     2,
-    '28e18419819e3e3df47ff972c425e69401e8ef11f5010f380f7ce8cb4ab1bdae',
+    '0efc150e94fab8fef817ee27b7b64e412d12328a45e5fc1e2c27140a7a3dfb0e',
     'workshop-e2e-stack-service-bound',
     'e2e-service-bound',
     'WEB',
@@ -49,7 +49,7 @@ INSERT INTO api_keys (
 ),
 (
     3,
-    '3e638bad96033aa04cb4c1e795f52a8ecf3a811ad073784b2b3774781a5d7f3a',
+    'c31c6c537ca86d55cb185ae0d65af6ca1d4cdab8f742f654307d22ef63c9471e',
     'workshop-e2e-stack-revoked',
     'e2e-revoked',
     'WEB',
