@@ -55,9 +55,8 @@ bash e2e-maestro/scripts/proxy-start.sh
 bash e2e-maestro/scripts/doctor.sh
 
 # 6. Rodar o Patrol apontando para esta stack
-cd flutter-workshop-front
-E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh linux <grupo>
-# ou em ambiente já montado: bash scripts/patrol/run.sh linux customers_base commercial_whatsapp
+(cd flutter-workshop-front && E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh linux <grupo>)
+# ou: (cd flutter-workshop-front && E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh linux customers_base commercial_whatsapp)
 
 # 7. Derrubar a stack
 bash e2e-maestro/scripts/stack-down.sh

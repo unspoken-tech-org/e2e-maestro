@@ -60,9 +60,8 @@ bash e2e-maestro/scripts/stack-up.sh --branch origin/feature/minha-branch --waha
 O Patrol lê `E2E_DIR` para localizar esta stack e usa `scripts/patrol/run.sh <linux|web|all> [grupos...]`:
 
 ```bash
-cd flutter-workshop-front
-E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh linux customers_base commercial_whatsapp
-# E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh web customers_base
+(cd flutter-workshop-front && E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh linux customers_base commercial_whatsapp)
+# (cd flutter-workshop-front && E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh web customers_base)
 ```
 
 Cada grupo reseta/seeda o banco via `db-seed.sh` + `db/scenarios/<cenario>.sh`, aplica `proxy-mode.sh pass` e roda os testes; o grupo `commercial_whatsapp` sobe o Fake WAHA com `waha-group.sh up` e desliga com `waha-group.sh down`.
