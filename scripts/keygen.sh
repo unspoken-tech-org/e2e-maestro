@@ -26,7 +26,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [[ -z "$PLAIN_KEY" ]]; then
-  PLAIN_KEY="e2e-maestro-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
+  PLAIN_KEY="workshop-e2e-stack-$(python3 -c 'import secrets; print(secrets.token_hex(12))')"
 fi
 
 KEY_HASH="$(printf '%s' "$PLAIN_KEY" | sha256sum | awk '{print $1}')"

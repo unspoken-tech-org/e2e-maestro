@@ -3,15 +3,15 @@
 # sendText) para os fluxos de WhatsApp automático sem depender de serviço externo.
 #
 # Uso:
-#   bash e2e-maestro/scripts/waha-mock-start.sh
-#   bash e2e-maestro/scripts/waha-mock-start.sh --port 3012 --session oficina
-#   E2E_RUNS_DIR=.runs/w2 E2E_WAHA_PORT=3012 bash e2e-maestro/scripts/waha-mock-start.sh
+#   bash workshop-e2e-stack/scripts/waha-mock-start.sh
+#   bash workshop-e2e-stack/scripts/waha-mock-start.sh --port 3012 --session oficina
+#   E2E_RUNS_DIR=.runs/w2 E2E_WAHA_PORT=3012 bash workshop-e2e-stack/scripts/waha-mock-start.sh
 #
 # Configuração (ambiente/.env): E2E_WAHA_HOST, E2E_WAHA_PORT (default 3010),
 # E2E_WAHA_SESSION, E2E_WAHA_API_KEY (vazio desliga a validação de X-Api-Key),
 # E2E_WAHA_PHONE, E2E_WAHA_PUSH_NAME, E2E_WAHA_START_STATUS.
 # Estado por execução em $E2E_RUNS_DIR: waha.pid, waha.env, waha-mock.log,
-# waha-messages.jsonl. Teardown: bash e2e-maestro/scripts/waha-mock-stop.sh
+# waha-messages.jsonl. Teardown: bash workshop-e2e-stack/scripts/waha-mock-stop.sh
 set -euo pipefail
 # shellcheck source=scripts/lib.sh
 source "$(dirname "$0")/lib.sh"

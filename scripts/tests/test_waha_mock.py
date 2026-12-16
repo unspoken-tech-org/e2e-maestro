@@ -2,7 +2,7 @@
 """Testes de contrato do Fake WAHA (scripts/waha-mock.py), somente stdlib.
 
 Uso:
-    python3 e2e-maestro/scripts/tests/test_waha_mock.py -v
+    python3 workshop-e2e-stack/scripts/tests/test_waha_mock.py -v
 """
 
 import base64

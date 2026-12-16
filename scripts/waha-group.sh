@@ -4,10 +4,10 @@
 # do Patrol precisa dele.
 #
 # Uso:
-#   bash e2e-maestro/scripts/waha-group.sh up     # Fake WAHA WORKING + API com WAHA
-#   bash e2e-maestro/scripts/waha-group.sh down   # desfaz tudo o que os `up` fizeram
-#   bash e2e-maestro/scripts/waha-group.sh status
-#   E2E_WAHA_SKIP_TEARDOWN_REBOOT=1 bash e2e-maestro/scripts/waha-group.sh down
+#   bash workshop-e2e-stack/scripts/waha-group.sh up     # Fake WAHA WORKING + API com WAHA
+#   bash workshop-e2e-stack/scripts/waha-group.sh down   # desfaz tudo o que os `up` fizeram
+#   bash workshop-e2e-stack/scripts/waha-group.sh status
+#   E2E_WAHA_SKIP_TEARDOWN_REBOOT=1 bash workshop-e2e-stack/scripts/waha-group.sh down
 #                                                 # idem, mas SEM religar a API
 #
 # up: sobe o Fake WAHA em :$E2E_WAHA_PORT se não estiver saudável (se já estava, grava o

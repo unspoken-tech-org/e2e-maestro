@@ -4,12 +4,12 @@
 # para capturar órfãos sem PID file.
 #
 # Uso:
-#   bash e2e-maestro/scripts/stack-procs.sh list          # tabela (default)
-#   bash e2e-maestro/scripts/stack-procs.sh kill --all    # encerra tudo
-#   bash e2e-maestro/scripts/stack-procs.sh kill api proxy
-#   bash e2e-maestro/scripts/stack-procs.sh kill waha     # Fake WAHA e/ou WAHA real
-#   bash e2e-maestro/scripts/stack-procs.sh kill db
-#   bash e2e-maestro/scripts/stack-procs.sh kill 12345    # PID numérico
+#   bash workshop-e2e-stack/scripts/stack-procs.sh list          # tabela (default)
+#   bash workshop-e2e-stack/scripts/stack-procs.sh kill --all    # encerra tudo
+#   bash workshop-e2e-stack/scripts/stack-procs.sh kill api proxy
+#   bash workshop-e2e-stack/scripts/stack-procs.sh kill waha     # Fake WAHA e/ou WAHA real
+#   bash workshop-e2e-stack/scripts/stack-procs.sh kill db
+#   bash workshop-e2e-stack/scripts/stack-procs.sh kill 12345    # PID numérico
 #
 # Alvos do kill:
 #   <pid>                encerra apenas aquele processo (não o grupo)
@@ -143,7 +143,7 @@ detect_db() {
   local line
   DB_CONTAINER=""
   command -v docker >/dev/null 2>&1 || return 0
-  line="$(docker ps --filter 'name=^e2e-maestro-db$' --format '{{.ID}}|{{.Status}}' 2>/dev/null | head -n1 || true)"
+  line="$(docker ps --filter 'name=^workshop-e2e-stack-db$' --format '{{.ID}}|{{.Status}}' 2>/dev/null | head -n1 || true)"
   [[ -n "$line" ]] || return 0
   DB_CONTAINER="${line%%|*}"
 }

@@ -1,24 +1,24 @@
-# AGENTS.md — Stack E2E (`e2e-maestro`)
+# AGENTS.md — Stack E2E (`workshop-e2e-stack`)
 
 Stack E2E local (PostgreSQL `tmpfs`, gateway S3 de fotos, API Spring Boot, proxy de falhas e Fake WAHA) usada pelo Patrol em `flutter-workshop-front/scripts/patrol/` e por verificações de API. O repositório não contém mais flows nem runtime Maestro.
 
 ## Essential Commands
 
-- Subir DB tmpfs + gateway S3: `bash e2e-maestro/scripts/db-up.sh`
-- Subir API (Flyway aplica migrations; `--ref <branch|tag|sha>` usa worktree temporária): `bash e2e-maestro/scripts/api-start.sh`
-- Semear dados base / cenário: `bash e2e-maestro/scripts/db-seed.sh --reset`
-- Subir o proxy de falhas: `bash e2e-maestro/scripts/proxy-start.sh`
-- Diagnóstico read-only da stack: `bash e2e-maestro/scripts/doctor.sh [--context-only|--backend-only]`
-- Subir/derrubar a stack completa: `bash e2e-maestro/scripts/stack-up.sh [--branch <ref>] [--waha mock|real]` / `bash e2e-maestro/scripts/stack-down.sh`
-- Ligar/desligar WhatsApp automático (Fake WAHA) para o grupo `commercial_whatsapp`: `bash e2e-maestro/scripts/waha-group.sh up|down|status`
-- Inspecionar/limpar processos da stack: `bash e2e-maestro/scripts/stack-procs.sh list|kill --all`
-- Restaurar o proxy após uma falha: `bash e2e-maestro/scripts/proxy-mode.sh pass`
-- Cliente HTTP autenticado / SQL: `bash e2e-maestro/scripts/api.sh GET /v1/customers/lookup?q=AP-0001` / `bash e2e-maestro/scripts/sql.sh "SELECT ..."`
-- Inspecionar tráfego e logs: `bash e2e-maestro/scripts/trace.sh [--errors]` / `bash e2e-maestro/scripts/api-log.sh [--errors]`
+- Subir DB tmpfs + gateway S3: `bash workshop-e2e-stack/scripts/db-up.sh`
+- Subir API (Flyway aplica migrations; `--ref <branch|tag|sha>` usa worktree temporária): `bash workshop-e2e-stack/scripts/api-start.sh`
+- Semear dados base / cenário: `bash workshop-e2e-stack/scripts/db-seed.sh --reset`
+- Subir o proxy de falhas: `bash workshop-e2e-stack/scripts/proxy-start.sh`
+- Diagnóstico read-only da stack: `bash workshop-e2e-stack/scripts/doctor.sh [--context-only|--backend-only]`
+- Subir/derrubar a stack completa: `bash workshop-e2e-stack/scripts/stack-up.sh [--branch <ref>] [--waha mock|real]` / `bash workshop-e2e-stack/scripts/stack-down.sh`
+- Ligar/desligar WhatsApp automático (Fake WAHA) para o grupo `commercial_whatsapp`: `bash workshop-e2e-stack/scripts/waha-group.sh up|down|status`
+- Inspecionar/limpar processos da stack: `bash workshop-e2e-stack/scripts/stack-procs.sh list|kill --all`
+- Restaurar o proxy após uma falha: `bash workshop-e2e-stack/scripts/proxy-mode.sh pass`
+- Cliente HTTP autenticado / SQL: `bash workshop-e2e-stack/scripts/api.sh GET /v1/customers/lookup?q=AP-0001` / `bash workshop-e2e-stack/scripts/sql.sh "SELECT ..."`
+- Inspecionar tráfego e logs: `bash workshop-e2e-stack/scripts/trace.sh [--errors]` / `bash workshop-e2e-stack/scripts/api-log.sh [--errors]`
 
 ## Critical Rules
 
-- **Patrol é o runner:** testes E2E vivem em `flutter-workshop-front/scripts/patrol/`; rode `E2E_DIR=<caminho>/e2e-maestro bash scripts/patrol/run.sh ...` de dentro do front.
+- **Patrol é o runner:** testes E2E vivem em `flutter-workshop-front/scripts/patrol/`; rode `E2E_DIR=<caminho>/workshop-e2e-stack bash scripts/patrol/run.sh ...` de dentro do front.
 - **Proxy sempre em `pass`:** após qualquer modo de falha (`502`, `403html`, `403json`, `403revoked`, `refresh400`), restaure `proxy-mode.sh pass`.
 - **Chaves sintéticas:** nunca use chaves reais de QA/PRD; `.env` local é ignorado e os defaults estão em `.env.example`. Nunca commite `.env`/`.runs`.
 - **Isolamento:** `E2E_USE_PORTLESS=1` (default quando `portless` está no `PATH`) usa portas efêmeras/rotas por sessão; use `E2E_SESSION_ID` ou `E2E_RUNS_DIR` para stacks paralelas. Opt-out `E2E_USE_PORTLESS=0`.

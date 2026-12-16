@@ -3,12 +3,12 @@
 # smoke manual de WhatsApp no Flutter Web local.
 #
 # Uso:
-#   bash e2e-maestro/scripts/waha-real-start.sh
-#   bash e2e-maestro/scripts/waha-real-start.sh --port 3012 --session oficina
-#   bash e2e-maestro/scripts/waha-real-start.sh --reset-sessions
-#   E2E_RUNS_DIR=.runs/w2 bash e2e-maestro/scripts/waha-real-start.sh
+#   bash workshop-e2e-stack/scripts/waha-real-start.sh
+#   bash workshop-e2e-stack/scripts/waha-real-start.sh --port 3012 --session oficina
+#   bash workshop-e2e-stack/scripts/waha-real-start.sh --reset-sessions
+#   E2E_RUNS_DIR=.runs/w2 bash workshop-e2e-stack/scripts/waha-real-start.sh
 #
-# Configuração (ambiente/.env): E2E_WAHA_CONTAINER (e2e-maestro-waha),
+# Configuração (ambiente/.env): E2E_WAHA_CONTAINER (workshop-e2e-stack-waha),
 # E2E_WAHA_IMAGE, E2E_WAHA_PORT (3010), E2E_WAHA_SESSION (default),
 # E2E_WAHA_API_KEY (chave sintética; NUNCA use uma chave real),
 # E2E_WAHA_TIMEOUT_SEC (120) e E2E_WAHA_VOLUME.
@@ -211,8 +211,8 @@ docker volume create "$VOLUME" >/dev/null
 echo "[waha] iniciando WAHA real (container $CONTAINER, $HOST:$PORT -> :3000, sessao $SESSION_NAME)..."
 CID="$(docker run -d \
   --name "$CONTAINER" \
-  --label e2e-maestro.component=waha \
-  --label e2e-maestro.real=true \
+  --label workshop-e2e-stack.component=waha \
+  --label workshop-e2e-stack.real=true \
   -p "$HOST:$PORT:3000" \
   -e WHATSAPP_API_KEY="$API_KEY" \
   -e WHATSAPP_DEFAULT_ENGINE=NOWEB \

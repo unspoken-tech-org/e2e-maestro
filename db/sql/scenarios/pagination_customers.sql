@@ -1,7 +1,7 @@
 -- scenarios/pagination_customers.sql
 -- Delta opcional: adiciona 30 clientes sintéticos para testar paginação / scroll infinito.
 -- Aplicar após os SQLs base:
---   bash e2e-maestro/scripts/db-seed.sh --reset scenarios/pagination_customers.sql
+--   bash workshop-e2e-stack/scripts/db-seed.sh --reset scenarios/pagination_customers.sql
 
 BEGIN;
 

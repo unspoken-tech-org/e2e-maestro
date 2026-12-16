@@ -2,7 +2,7 @@
 # Encerra o Fake WAHA local (scripts/waha-mock-start.sh) e libera a porta.
 #
 # Uso:
-#   bash e2e-maestro/scripts/waha-mock-stop.sh
+#   bash workshop-e2e-stack/scripts/waha-mock-stop.sh
 #
 # É seguro rodar sem o mock ativo: apenas informa que não há PID/porta ocupada.
 set -euo pipefail

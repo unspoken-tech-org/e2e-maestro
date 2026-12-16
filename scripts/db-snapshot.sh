@@ -28,9 +28,9 @@
 #   db_snapshot_save <nome> "${BASH_SOURCE[0]}" "$out"
 #
 # Uso direto (diagnóstico, sem tocar no banco):
-#   bash e2e-maestro/scripts/db-snapshot.sh key db/scenarios/onda2_lote_f.sh
-#   bash e2e-maestro/scripts/db-snapshot.sh paths lote_f db/scenarios/onda2_lote_f.sh
-#   bash e2e-maestro/scripts/db-snapshot.sh status
+#   bash workshop-e2e-stack/scripts/db-snapshot.sh key db/scenarios/onda2_lote_f.sh
+#   bash workshop-e2e-stack/scripts/db-snapshot.sh paths lote_f db/scenarios/onda2_lote_f.sh
+#   bash workshop-e2e-stack/scripts/db-snapshot.sh status
 set -euo pipefail
 
 # Nos cenários o lib.sh já foi carregado; no uso direto (CLI) carregamos aqui.
@@ -40,7 +40,7 @@ if [[ -z "${E2E_ROOT:-}" || -z "${RUNS_DIR:-}" ]]; then
 fi
 
 DB_SNAPSHOT_FORMAT="2"
-DB_SNAPSHOT_DIR="${E2E_DB_SNAPSHOTS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/e2e-maestro/db-snapshots}"
+DB_SNAPSHOT_DIR="${E2E_DB_SNAPSHOTS_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/workshop-e2e-stack/db-snapshots}"
 
 # Mesmo TRUNCATE do db-reset.sh (preserva o histórico do Flyway). Vai na MESMA
 # transação do dump na restauração: se o dump falhar, o banco volta ao estado
@@ -137,7 +137,7 @@ db_snapshot_paths() {
 # emite GUCs que o servidor não conhece (ex.: `transaction_timeout` no PG17+) e o
 # restore quebra. Imprime o nome do container; retorna 1 quando não dá para usar.
 db_snapshot_db_container() {
-  local c="${E2E_DB_CONTAINER:-e2e-maestro-db}"
+  local c="${E2E_DB_CONTAINER:-workshop-e2e-stack-db}"
   case "${E2E_DB_HOST:-127.0.0.1}" in
     127.0.0.1|localhost|::1) ;;
     *) return 1 ;;

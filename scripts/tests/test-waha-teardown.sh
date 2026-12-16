@@ -5,7 +5,7 @@
 # completo, religando a API sem WAHA).
 #
 # Uso:
-#   bash e2e-maestro/scripts/tests/test-waha-teardown.sh
+#   bash workshop-e2e-stack/scripts/tests/test-waha-teardown.sh
 #
 # Roda numa cópia temporária de scripts/ + .runs/, em portas livres, com `api-start.sh`,
 # `api-stop.sh` e `waha-mock-stop.sh` SUBSTITUÍDOS por stubs que só registram a chamada:

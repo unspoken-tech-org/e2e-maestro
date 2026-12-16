@@ -1,12 +1,12 @@
 # Estratégia de Dados, Cenários e Migrations (Flyway)
 
-Este guia orienta como planejar, criar e manter a massa SQL em `e2e-maestro/db/sql/`.
+Este guia orienta como planejar, criar e manter a massa SQL em `workshop-e2e-stack/db/sql/`.
 
 ---
 
 ## 1. Princípio: Base Espelha a Tag de Produção
 
-- Os arquivos commitados em `db/sql/00_*.sql .. 03_*.sql` **sempre acompanham o schema da última tag em produção**, registrada em `e2e-maestro/db/metadata.env` (`PROD_TAG` e `LAST_MIGRATION`).
+- Os arquivos commitados em `db/sql/00_*.sql .. 03_*.sql` **sempre acompanham o schema da última tag em produção**, registrada em `workshop-e2e-stack/db/metadata.env` (`PROD_TAG` e `LAST_MIGRATION`).
 - A pasta `db/sql/scenarios/` contém **deltas opcionais** aplicados *em cima* da base para testes específicos (paginação com >25 registros, bloqueios de status, edge cases pesados).
 - Todos os SQLs devem finalizar com `SELECT setval(pg_get_serial_sequence(...))` nas tabelas com ID explícito, garantindo que novos `POST`s da API não colidam com IDs semeados.
 
@@ -67,13 +67,13 @@ Cenário A      Cenário B
 ### Cenário B — Migration Incompatível (nova coluna `NOT NULL` sem default, coluna renomeada/removida, nova constraint)
 1. Inspecione o schema real criado pelo Flyway:
    ```bash
-   bash e2e-maestro/scripts/sql.sh --schema <tabela_afetada>
+   bash workshop-e2e-stack/scripts/sql.sh --schema <tabela_afetada>
    ```
 2. Crie um **SQL temporário de override** na sessão (ou em `.runs/branch-seed.sql`, que é ignorado pelo git) ajustado ao schema da branch, sem sobrescrever os SQLs base commitados de produção.
 3. Ao voltar para uma branch com schema mais antigo, **recrie o banco** para limpar o `flyway_schema_history`:
    ```bash
-   bash e2e-maestro/scripts/api-stop.sh
-   bash e2e-maestro/scripts/db-recreate.sh
+   bash workshop-e2e-stack/scripts/api-stop.sh
+   bash workshop-e2e-stack/scripts/db-recreate.sh
    ```
 
 ---
@@ -84,10 +84,10 @@ Sempre que uma nova tag de produção (`vX.Y.Z`) incluir novas migrations:
 
 1. Suba o banco limpo e a API apontando para a nova tag:
    ```bash
-   bash e2e-maestro/scripts/db-recreate.sh
-   bash e2e-maestro/scripts/api-start.sh --ref vX.Y.Z
+   bash workshop-e2e-stack/scripts/db-recreate.sh
+   bash workshop-e2e-stack/scripts/api-start.sh --ref vX.Y.Z
    ```
-2. Inspecione as tabelas alteradas com `bash e2e-maestro/scripts/sql.sh --schema <tabela>`.
-3. Atualize `e2e-maestro/db/metadata.env` (`PROD_TAG=vX.Y.Z`, `LAST_MIGRATION=<N>`).
-4. Atualize `e2e-maestro/db/sql/00_*.sql .. 03_*.sql` (e cenários afetados) para cobrir o novo schema.
-5. Valide com `bash e2e-maestro/scripts/db-seed.sh --reset` + grupos aplicáveis do Patrol e commite as alterações em `e2e-maestro/`.
+2. Inspecione as tabelas alteradas com `bash workshop-e2e-stack/scripts/sql.sh --schema <tabela>`.
+3. Atualize `workshop-e2e-stack/db/metadata.env` (`PROD_TAG=vX.Y.Z`, `LAST_MIGRATION=<N>`).
+4. Atualize `workshop-e2e-stack/db/sql/00_*.sql .. 03_*.sql` (e cenários afetados) para cobrir o novo schema.
+5. Valide com `bash workshop-e2e-stack/scripts/db-seed.sh --reset` + grupos aplicáveis do Patrol e commite as alterações em `workshop-e2e-stack/`.

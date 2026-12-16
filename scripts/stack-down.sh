@@ -4,8 +4,8 @@
 # stack-up.sh, além de limpar .runs/stack.env.
 #
 # Uso:
-#   bash e2e-maestro/scripts/stack-down.sh
-#   bash e2e-maestro/scripts/stack-down.sh -h
+#   bash workshop-e2e-stack/scripts/stack-down.sh
+#   bash workshop-e2e-stack/scripts/stack-down.sh -h
 #
 # É seguro rodar sem stack ativa: serviços ausentes e worktrees já removidas
 # apenas geram mensagens informativas.

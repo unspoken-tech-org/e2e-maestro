@@ -2,7 +2,7 @@
 -- Delta opcional: OS em status NOVO dedicada a validar bloqueio de pagamento
 -- ou regras de transição que exigem status posterior a NOVO.
 -- Aplicar após os SQLs base:
---   bash e2e-maestro/scripts/db-seed.sh --reset scenarios/device_novo_payment_block.sql
+--   bash workshop-e2e-stack/scripts/db-seed.sh --reset scenarios/device_novo_payment_block.sql
 --
 -- Desde a V26 o aparelho físico precisa existir antes da OS (id_customer_device NOT NULL e o
 -- trigger da V20 não existe mais). O INSERT do customer_devices usa o próximo id da sequence,
