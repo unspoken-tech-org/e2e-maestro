@@ -13,7 +13,7 @@
 #   Xavier Lote E  -> 1 aparelho com 2 OS (R44: aviso no "Editar aparelho")
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
-source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por stack)
 # Snapshot do estado final do cenário (cache em ~/.cache/e2e-maestro/db-snapshots):
 # com a mesma massa/migrations/dia, restaura o dump em 1 psql em vez das dezenas de
 # chamadas HTTP abaixo. Opt-out: E2E_DB_SNAPSHOT=0.
@@ -159,6 +159,7 @@ WILLIAM_DEVICE_B=$DEVICE_ID
 WILLIAM_ORDER_B=$ORDER_ID
 status "$WILLIAM_ORDER_B" ENTREGUE
 sql "update service_orders set entry_date = now() - interval '20 days', departure_date = now() - interval '15 days', closed_at = now() - interval '15 days' where id = $WILLIAM_ORDER_B"
+# shellcheck disable=SC2140 # concatenação intencional dos 3 IDs
 WILLIAM_GROUP="$WILLIAM_CUSTOMER-$WILLIAM_DEVICE_A"_"$WILLIAM_DEVICE_B"
 printf 'WILLIAM_CUSTOMER=%s\nWILLIAM_DEVICE_A=%s\nWILLIAM_ORDER_A=%s\nWILLIAM_DEVICE_B=%s\nWILLIAM_ORDER_B=%s\nWILLIAM_GROUP=%s\n' \
   "$WILLIAM_CUSTOMER" "$WILLIAM_DEVICE_A" "$WILLIAM_ORDER_A" "$WILLIAM_DEVICE_B" "$WILLIAM_ORDER_B" "$WILLIAM_GROUP" >>"$out"

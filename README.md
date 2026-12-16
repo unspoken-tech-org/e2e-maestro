@@ -1,50 +1,33 @@
-# Eletroluk Workshop Management System — E2E Test Suite
+# Eletroluk Workshop Management System — Stack E2E
 
-![Maestro](https://img.shields.io/badge/Maestro-E2E_Automation-6C47FF?style=flat)
-![Flutter Web](https://img.shields.io/badge/Flutter-Web_Profile-02569B?style=flat&logo=flutter&logoColor=white)
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot-Real_API-6DB33F?style=flat&logo=springboot&logoColor=white)
 ![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16_tmpfs-4169E1?style=flat&logo=postgresql&logoColor=white)
+![Docker Compose](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat&logo=docker&logoColor=white)
 ![Bash & Python](https://img.shields.io/badge/Harness-Bash_%26_Python-4EAA25?style=flat&logo=gnubash&logoColor=white)
 
-Decoupled end-to-end test suite and local orchestration harness for the **Eletroluk Workshop Management System** — running **70+ Maestro flows** against the real Spring Boot API, Flutter Web client, and an isolated `tmpfs` PostgreSQL database with 100% synthetic data.
+Stack/infraestrutura E2E local para o **Eletroluk Workshop Management System**: banco PostgreSQL 16 em `tmpfs`, gateway S3-compatível para fotos das OS, API Spring Boot real, proxy de injeção de falhas e Fake WAHA (WhatsApp automático).
 
-> **Part of the Eletroluk Full-Stack System:** validates real end-to-end journeys across the backend API ([`workshop_rest_api`](https://github.com/unspoken-tech-org/workshop_rest_api)) and the Flutter client ([`flutter-workshop-front`](https://github.com/unspoken-tech-org/flutter-workshop-front)), governed by the multi-repo workflow hub in [`workshop-coord`](https://github.com/unspoken-tech-org/workshop-coord).
+Os testes E2E e o runner **Patrol** vivem em [`flutter-workshop-front`](https://github.com/unspoken-tech-org/flutter-workshop-front) (`scripts/patrol/`). Este repositório fornece apenas a stack e os utilitários de dados/API usados pelo Patrol e por verificações de backend.
 
----
-
-## Engineering Highlights
-
-- **Full-Stack Ephemeral Environment:** Boots the real Spring Boot API, a SHA-cached Flutter Web `profile` bundle served with runtime config injection (`window.__E2E_CONFIG__`), and an isolated PostgreSQL 16 instance backed by `tmpfs` with deterministic SQL seeds (`db/sql/`) and synthetic API keys — zero coupling to QA or production environments.
-- **Parallel Workers & Session Isolation:** `run-matrix.sh --jobs N` spins up independent worker stacks (per-worker database, API, proxy, and web server) routed through `portless` HTTPS (`https://w<k>-<service>.<session>.localhost`), using Longest-Processing-Time (LPT) scheduling and DB snapshot caching to keep full-suite runs fast.
-- **Programmable Fault-Injection Proxy:** A lightweight Python HTTP proxy ([`scripts/proxy.py`](scripts/proxy.py)) sits between Flutter Web and the API, recording structured JSONL traffic traces and supporting live failure injection (`pass`, `502`, `403html`, `403json`, `refresh400`) to verify error handling, token refresh, and atomic rollbacks.
-- **WhatsApp / WAHA Integration Harness:** Includes a local Fake WAHA server ([`scripts/waha-mock.py`](scripts/waha-mock.py)) for deterministic notification testing, plus optional real WAHA container orchestration guarded by mandatory dev-redirect / allowlist safety locks.
-- **Impact-Based Selection & Selector Verification:** [`e2e-impactado.sh`](scripts/e2e-impactado.sh) maps Git diffs in the API and Flutter repos to the exact impacted test groups, while [`semantics-index.sh --check-flows`](scripts/semantics-index.sh) cross-checks every Maestro `id:` selector against Flutter's `Semantics(identifier:)` tree to catch broken selectors before running a browser.
-- **Self-Tested Harness & One-Command Triage:** [`check-e2e.sh`](scripts/check-e2e.sh) enforces flow linting, orphan-flow detection, ShellCheck, and 14 harness unit test scripts. When a flow fails, [`triage.sh`](scripts/triage.sh) correlates Maestro output, proxy traces, and API logs in a single summary.
+> **Parte do workspace full-stack:** [`workshop_rest_api`](https://github.com/unspoken-tech-org/workshop_rest_api), [`flutter-workshop-front`](https://github.com/unspoken-tech-org/flutter-workshop-front), `e2e-maestro` e [`workshop-coord`](https://github.com/unspoken-tech-org/workshop-coord).
 
 ---
 
-## Architecture
+## Componentes
 
-```text
-Maestro Flows (71 flows + 10 subflows + 3 fault flows)
-        │
-        ▼  Headless Chromium (Semantics id: selectors)
-Flutter Web (profile bundle, runtime window.__E2E_CONFIG__)
-        │
-        ▼  HTTP / HTTPS (portless per-worker isolation)
-Fault-Injection Proxy (scripts/proxy.py — pass | 502 | 403html | 403json | refresh400)
-        │
-        ▼
-workshop_rest_api (Spring Boot 3.5 — real Flyway migrations & RS256 auth)
-   ├──▶ PostgreSQL 16 (Docker tmpfs + deterministic synthetic seeds)
-   └──▶ Fake WAHA (scripts/waha-mock.py) or isolated WAHA container
-```
+- **PostgreSQL 16 temporário:** container `e2e-maestro-db` em `tmpfs` (`127.0.0.1:5545`, database `workshop_db`) com seed SQL sintético em `db/sql/`.
+- **Gateway S3 das fotos:** container `e2e-maestro-s3` (`127.0.0.1:7070`) no mesmo compose, com isolamento por bucket (`e2e-photos-w<E2E_WORKER>`).
+- **API Spring Boot real:** `api-start.sh` sobe a API de `workshop_rest_api` com cache de bootJar por SHA e worktree temporária via `--ref`.
+- **Proxy de falhas:** `scripts/proxy.py` entre Flutter Web e API, registrando trace JSONL e injetando modos `pass`, `502`, `403html`, `403json`, `403revoked` e `refresh400` (`proxy-mode.sh`).
+- **Fake WAHA:** `scripts/waha-mock.py` simula sessões, QR Code e `sendText`; `waha-group.sh` liga/desliga a API com WhatsApp automático para o grupo `commercial_whatsapp` do Patrol. WAHA real em Docker é opcional (`--waha real`).
+- **Cenários de dados:** `db/scenarios/*.sh` montam a massa de cada grupo e gravam os valores em `$E2E_RUNS_DIR/scenario-*.env`, lidos pelo Patrol.
+- **Isolamento por sessão:** com `portless` no `PATH`, cada stack usa portas efêmeras publicadas em `https://w<k>-<serviço>.<sessão>.localhost`; opt-out com `E2E_USE_PORTLESS=0`.
 
 ---
 
 ## Quickstart
 
-Clone all three sibling repositories into the same workspace directory:
+Clone os repositórios irmãos no mesmo diretório:
 
 ```text
 workshop-fe-be/
@@ -53,60 +36,62 @@ workshop-fe-be/
 └── e2e-maestro/
 ```
 
-Run commands from the workspace root (`workshop-fe-be/`):
-
 ```bash
-# 1. Optional: copy .env.example to .env if you want custom paths or ports
+# 1. Configuração local (opcional; defaults sintéticos em .env.example)
 cp e2e-maestro/.env.example e2e-maestro/.env
 
-# 2. Boot the isolated stack (tmpfs Postgres + API + proxy + Flutter Web)
-bash e2e-maestro/scripts/stack-up.sh --waha mock
+# 2. Subir o banco tmpfs + gateway S3
+bash e2e-maestro/scripts/db-up.sh
 
-# 3. Verify stack readiness (read-only)
+# 3. Subir a API (Flyway aplica as migrations) e semear os dados base
+bash e2e-maestro/scripts/api-start.sh
+# bash e2e-maestro/scripts/api-start.sh --ref origin/feature/minha-branch
+bash e2e-maestro/scripts/db-seed.sh --reset
+
+# 4. Subir o proxy de falhas
+bash e2e-maestro/scripts/proxy-start.sh
+
+# 5. Conferir a stack (read-only)
 bash e2e-maestro/scripts/doctor.sh
 
-# 4. Run the smoke suite (5 high-coverage flows)
-bash e2e-maestro/scripts/run-suite.sh smoke
+# 6. Rodar o Patrol apontando para esta stack
+(cd flutter-workshop-front && E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh linux <grupo>)
+# ou: (cd flutter-workshop-front && E2E_DIR=../e2e-maestro bash scripts/patrol/run.sh linux customers_base commercial_whatsapp)
 
-# 5. Or run impacted groups in parallel across 4 isolated workers
-bash e2e-maestro/scripts/run-matrix.sh --jobs 4
-
-# 6. Validate flow lint, Semantics coverage, and harness unit tests
-bash e2e-maestro/scripts/check-e2e.sh
-
-# 7. Tear down the stack
+# 7. Derrubar a stack
 bash e2e-maestro/scripts/stack-down.sh
 ```
 
-> **Prerequisites:** Docker, Java 25 (for `workshop_rest_api`), Flutter SDK, Python 3, `psql`, and Maestro CLI (or the patched build via `scripts/maestro-fork.sh`).
+Alternativamente, `bash e2e-maestro/scripts/stack-up.sh` sobe DB+S3+API+proxy (e WAHA opcional) a partir de uma worktree isolada da ref pedida e grava o estado em `.runs/stack.env`.
+
+> **Pré-requisitos:** Docker, Java 25 (para construir/rodar a API), Python 3, `psql` e, para o Patrol, Flutter/Dart conforme o repositório do frontend.
 
 ---
 
-## Repository Structure
+## Estrutura
 
 ```text
 e2e-maestro/
 ├── db/
-│   ├── compose.e2e.yml       # Ephemeral PostgreSQL 16 (tmpfs)
-│   ├── sql/                  # Base synthetic seeds (auth, catalog, customers, orders)
-│   └── scenarios/            # Scenario seed builders with DB snapshot caching
-├── flows/
-│   ├── auth/                 # Authentication & device-binding sad paths
-│   ├── faults/               # Proxy fault-injection flows (502 / rollback / boot)
-│   ├── subflows/             # Reusable navigation & boot subflows
-│   └── *.yaml                # Feature & regression flows (orders, devices, billing, WhatsApp)
+│   ├── compose.e2e.yml       # PostgreSQL 16 tmpfs + gateway S3 de fotos
+│   ├── fixtures/fotos/       # Imagens sintéticas usadas pelos cenários
+│   ├── sql/                  # Base sintética + deltas opcionais
+│   └── scenarios/            # Cenários ativos usados pelo Patrol
 ├── scripts/
-│   ├── stack-up.sh           # Full-stack lifecycle orchestration (API, proxy, Web, WAHA)
-│   ├── run-matrix.sh         # Multi-worker parallel runner (LPT scheduling)
-│   ├── proxy.py              # Fault-injection & JSONL tracing proxy
-│   ├── waha-mock.py          # Deterministic Fake WAHA server
-│   ├── e2e-impactado.sh      # Git diff -> impacted E2E group mapper
-│   ├── semantics-index.sh    # Flutter Semantics(identifier:) indexer & verifier
-│   ├── check-e2e.sh          # Flow lint, orphan check, ShellCheck & harness unit tests
-│   └── triage.sh             # One-command failure triage (Maestro + proxy + API logs)
-├── docs/                     # Detailed operational guides (in Portuguese)
-├── .env.example              # Synthetic local defaults (zero real secrets)
-└── AGENTS.md                 # Suite guardrails & workflow rules
+│   ├── db-*.sh               # Start/stop/reset/seed/snapshot do banco
+│   ├── s3-bucket.sh          # Criação idempotente dos buckets de fotos
+│   ├── api-start.sh          # Boot da API (jar cacheado por SHA / --ref)
+│   ├── api-stop.sh / api.sh  # Stop e cliente HTTP autenticado
+│   ├── proxy*.sh / proxy.py  # Proxy de falhas e trace
+│   ├── waha*.sh / waha-mock.py # Fake WAHA (e WAHA real opcional)
+│   ├── stack-up.sh / stack-down.sh / stack-procs.sh
+│   ├── doctor.sh             # Diagnóstico read-only da stack
+│   ├── sql.sh / keygen.sh / cpfgen.sh / cnpjgen.sh
+│   ├── trace.sh / api-log.sh # Inspeção de tráfego e logs da API
+│   └── tests/                # Testes unitários do harness
+├── docs/                     # Guias operacionais
+├── .env.example              # Defaults sintéticos (zero segredos reais)
+└── AGENTS.md                 # Guardrails do repositório
 ```
 
 ---

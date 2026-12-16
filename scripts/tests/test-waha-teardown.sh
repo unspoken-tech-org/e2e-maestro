@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
-# Valida o teardown do grupo `ocom` (WORKS-69): o ramo
-# `E2E_WAHA_SKIP_TEARDOWN_REBOOT=1` (worker efêmero: pula o reboot de restauração da
-# API, derruba o Fake WAHA e limpa o estado) e o ramo padrão (sem a variável ou `=0`:
-# teardown completo, religando a API sem WAHA).
+# Valida o teardown do WhatsApp automático (WORKS-69): o ramo
+# `E2E_WAHA_SKIP_TEARDOWN_REBOOT=1` (pula o reboot de restauração da API, derruba o
+# Fake WAHA e limpa o estado) e o ramo padrão (sem a variável ou `=0`: teardown
+# completo, religando a API sem WAHA).
 #
 # Uso:
 #   bash e2e-maestro/scripts/tests/test-waha-teardown.sh
 #
 # Roda numa cópia temporária de scripts/ + .runs/, em portas livres, com `api-start.sh`,
-# `api-stop.sh`, `waha-mock-stop.sh` e `stack-watch.sh` SUBSTITUÍDOS por stubs que só
-# registram a chamada: não toca na API, no banco nem no Fake WAHA reais. O health da API
-# que o `down` consulta no ramo padrão vem de um servidor Python trivial local.
+# `api-stop.sh` e `waha-mock-stop.sh` SUBSTITUÍDOS por stubs que só registram a chamada:
+# não toca na API, no banco nem no Fake WAHA reais. O health da API que o `down` consulta
+# no ramo padrão vem de um servidor Python trivial local.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -49,10 +49,10 @@ EOF
 }
 # A API "religada" sai sem WAHA: o marcador $E2E_RUNS_DIR/api.whatsapp some e o
 # api.source continua com o MESMO SHA (é o que restart_api confere).
+# shellcheck disable=SC2016 # avaliado pelo stub, não aqui
 stub api-start.sh ': >"$E2E_RUNS_DIR/api.whatsapp"'
 stub api-stop.sh
 stub waha-mock-stop.sh
-stub stack-watch.sh
 
 git -c user.email=e2e@test -c user.name=e2e -C "$TMP" init -q api
 git -C "$TMP/api" commit -q --allow-empty -m "api"
@@ -107,7 +107,7 @@ seed_state() {
   printf 'waha http://127.0.0.1:%s\n' "$E2E_WAHA_PORT" >"$E2E_RUNS_DIR/api.whatsapp"
 }
 
-echo "== down com E2E_WAHA_SKIP_TEARDOWN_REBOOT=1 (worker efêmero) =="
+echo "== down com E2E_WAHA_SKIP_TEARDOWN_REBOOT=1 (pula reboot) =="
 seed_state
 out="$(E2E_WAHA_SKIP_TEARDOWN_REBOOT=1 bash "$SCRIPTS/waha-group.sh" down 2>&1)" || fail "down (skip) falhou: $out"
 grep -q "pulando o reboot de restauração da API" <<<"$out" ||
@@ -160,4 +160,4 @@ if [[ ! -f "$SCRIPTS/waha-mock-stop.sh" ]]; then
 fi
 
 echo
-echo "OK: $CHECKS verificacoes do teardown do ocom (WORKS-69) passaram."
+echo "OK: $CHECKS verificacoes do teardown do WAHA (WORKS-69) passaram."

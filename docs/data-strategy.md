@@ -14,7 +14,7 @@ Este guia orienta como planejar, criar e manter a massa SQL em `e2e-maestro/db/s
 
 ## 2. Planejamento de Massa por Feature
 
-Antes de escrever ou rodar um flow E2E, mapeie os dados necessários nas 3 categorias:
+Antes de escrever ou rodar um teste E2E, mapeie os dados necessários nas 3 categorias:
 
 ### A. Caminho Feliz (Happy Path)
 - Cadastros completos com relacionamentos válidos (`customers` + `phones` + `brands_models_types` + `technicians` + `customer_devices` + `service_orders`).
@@ -90,4 +90,4 @@ Sempre que uma nova tag de produção (`vX.Y.Z`) incluir novas migrations:
 2. Inspecione as tabelas alteradas com `bash e2e-maestro/scripts/sql.sh --schema <tabela>`.
 3. Atualize `e2e-maestro/db/metadata.env` (`PROD_TAG=vX.Y.Z`, `LAST_MIGRATION=<N>`).
 4. Atualize `e2e-maestro/db/sql/00_*.sql .. 03_*.sql` (e cenários afetados) para cobrir o novo schema.
-5. Valide com `bash e2e-maestro/scripts/db-seed.sh --reset` + suíte de flows Maestro e commite as alterações em `e2e-maestro/`.
+5. Valide com `bash e2e-maestro/scripts/db-seed.sh --reset` + grupos aplicáveis do Patrol e commite as alterações em `e2e-maestro/`.

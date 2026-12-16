@@ -11,7 +11,7 @@
 #   Rafael Lote C   -> 1ª OS ENTREGUE há 200d (90d vencida) + 2ª OS PRONTO 60d (R29: garantia do aparelho = última ENTREGUE)
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
-source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por stack)
 api() { bash "$S/api.sh" "$@"; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 

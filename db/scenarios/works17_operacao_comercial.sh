@@ -13,7 +13,7 @@
 # determinísticos, o aparelho 6 vira ENTREGUE (nenhum flow do grupo depende dele).
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
-source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por worker)
+source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por stack)
 api() { bash "$S/api.sh" "$@"; }
 sql() { bash "$S/sql.sh" "$@" >/dev/null; }
 sqlq() { bash "$S/sql.sh" "$1" | grep -Eo '^ *[0-9]+' | tr -d ' ' | head -1; }
