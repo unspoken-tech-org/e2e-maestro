@@ -207,5 +207,5 @@ case "$cmd" in
     if [[ -s "$STATE" ]]; then echo "estado do up:"; cat "$STATE"; fi
     exit 0
     ;;
-  *) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac

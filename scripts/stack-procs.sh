@@ -126,16 +126,16 @@ classify_pid() {
     waha) port="$(env_var_of_pid "$pid" E2E_WAHA_PORT)" ;;
   esac
   [[ -n "$port" ]] || port=""
+  # Processos do checkout principal só entram se estiverem na porta E2E:
+  # evita matar o dev local (API :8080).
+  if [[ "$comp" == "api" ]] && ! path_under "$cwd" "$RUNS_ROOT_NORM/worktrees"; then
+    [[ "$port" == "$E2E_API_PORT" ]] || return 1
+  fi
   case "$comp" in
     proxy) port="${port:-$E2E_PROXY_PORT}" ;;
     api) port="${port:-$E2E_API_PORT}" ;;
     waha) port="${port:-$E2E_WAHA_PORT}" ;;
   esac
-  # Processos do checkout principal só entram se estiverem na porta E2E:
-  # evita matar o dev local (API :8080).
-  if [[ "$comp" == "api" && "$port" != "$E2E_API_PORT" ]]; then
-    return 1
-  fi
   printf '%s|%s\n' "$comp" "$port"
 }
 

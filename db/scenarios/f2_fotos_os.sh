@@ -2,8 +2,8 @@
 # Massa das fotos da OS (F2/WORKS-118), usada pelos flows f2_*.
 # Rodar depois de `db-seed.sh --reset` com a API da onda no ar e o gateway S3 do
 # harness de pé (`db-up.sh` sobe ambos). Tudo nasce pela API — intenção, PUT na URL
-# assinada e confirmação — e os ids vão para $RUNS_DIR/scenario-fotos.env, que
-# O Patrol lê esse arquivo e repassa os valores aos testes como `-e`.
+# assinada e confirmação — e os ids vão para $RUNS_DIR/scenario-fotos.env.
+# O Patrol lê esse arquivo e repassa os valores aos testes.
 #   Tania Fotos -> OS ABERTA (o fluxo não depende do status), técnica Mariana Souza, com 3
 #                  fotos confirmadas: ENTRADA, DEFEITO e PRONTO (o flow exclui a PRONTO em
 #                  nome de Carlos Silva e confere a trilha em "Fotos excluídas").
