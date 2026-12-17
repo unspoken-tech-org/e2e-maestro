@@ -71,7 +71,8 @@ Cada grupo reseta/seeda o banco via `db-seed.sh` + `db/scenarios/<cenario>.sh`, 
 No Linux, `--jobs N` roda até N grupos de uma vez (N de 1 a 3; `--jobs=2` não é aceito; `web` e `all` não aceitam N > 1). O `--jobs` vem depois da plataforma e antes dos grupos; sem `--jobs`, nada muda:
 
 ```bash
-(cd flutter-workshop-front && E2E_DIR=../workshop-e2e-stack bash scripts/patrol/run.sh linux --jobs 3 [grupos...])
+(cd flutter-workshop-front && E2E_DIR=../workshop-e2e-stack bash scripts/patrol/run.sh linux --jobs 3)
+# (cd flutter-workshop-front && E2E_DIR=../workshop-e2e-stack bash scripts/patrol/run.sh linux --jobs 2 auth photos)
 ```
 
 Para a suíte completa, o recomendado é `--jobs 3`: cerca de 6 a 7 min com 3 workers, contra cerca de 16 min em série. Para um único grupo, use o modo serial: um grupo nunca é dividido entre workers.
@@ -110,15 +111,18 @@ bash workshop-e2e-stack/scripts/stack-procs.sh list
 bash workshop-e2e-stack/scripts/stack-down.sh
 ```
 
-Postgres e S3 são containers compartilhados pela stack normal e por todos os workers do `--jobs`: `db-down.sh` e `stack-down.sh` derrubam qualquer stack ou execução paralela em andamento. Os comandos por PID abaixo param só o componente da stack atual (`E2E_RUNS_DIR`):
+Postgres e S3 são containers compartilhados pela stack normal e por todos os workers do `--jobs`. Durante uma execução paralela, não use `db-down.sh`, `stack-down.sh` nem `stack-procs.sh kill`. O que cada comando para:
 
 | Comando | O que para |
 | :--- | :--- |
 | `db-down.sh` | Containers Postgres e S3 compartilhados (`docker compose ... down --volumes`); quebra a stack normal e qualquer `--jobs` em andamento. |
 | `stack-down.sh` | Proxy, API, Fake/WAHA real e órfãos da stack normal (`stack-procs.sh kill --all`, que também mata proxies e Fake WAHAs dos workers), containers Postgres/S3 via `db-down.sh` e a worktree temporária. |
+| `stack-procs.sh kill <alvo>` | `--all` e `db` param o container compartilhado do Postgres. `--all`, `proxy` e `waha` também matam proxies e Fake WAHAs dos workers deste checkout. |
 | `api-stop.sh` | Só a API da stack atual (normal, ou worker `<k>` com o `worker.env` dele carregado). |
 | `proxy-stop.sh` | Só o proxy da stack atual (normal, ou worker `<k>` com o `worker.env` dele carregado). |
 | `worker.sh down <k>` | Processos do worker `<k>`, o banco `workshop_db_w<k>` (se for deste checkout) e o bucket `e2e-photos-patrol-w<k>`. Não afeta a stack normal nem os outros workers. |
+
+Para parar só componentes que você subiu manualmente:
 
 ```bash
 bash workshop-e2e-stack/scripts/proxy-stop.sh
