@@ -19,6 +19,7 @@ Stack E2E local (PostgreSQL `tmpfs`, gateway S3 de fotos, API Spring Boot, proxy
 ## Critical Rules
 
 - **Patrol é o runner:** testes E2E vivem em `flutter-workshop-front/scripts/patrol/`; rode `E2E_DIR=<caminho>/workshop-e2e-stack bash scripts/patrol/run.sh ...` de dentro do front.
+- **Patrol paralelo (Linux):** `E2E_DIR=../workshop-e2e-stack bash scripts/patrol/run.sh linux --jobs 3 [grupos...]`; só `db-up.sh` no ar, 3 GB livres por worker (N=1..3), recomendado `--jobs 3` na suíte completa, logs em `flutter-workshop-front/build/patrol/w<k>/`. Detalhes e comandos de parada: [docs/quickstart.md](docs/quickstart.md).
 - **Proxy sempre em `pass`:** após qualquer modo de falha (`502`, `403html`, `403json`, `403revoked`, `refresh400`), restaure `proxy-mode.sh pass`.
 - **Chaves sintéticas:** nunca use chaves reais de QA/PRD; `.env` local é ignorado e os defaults estão em `.env.example`. Nunca commite `.env`/`.runs`.
 - **Isolamento:** `E2E_USE_PORTLESS=1` (default quando `portless` está no `PATH`) usa portas efêmeras/rotas por sessão; use `E2E_SESSION_ID` ou `E2E_RUNS_DIR` para stacks paralelas. Opt-out `E2E_USE_PORTLESS=0`.

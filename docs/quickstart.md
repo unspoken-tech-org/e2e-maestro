@@ -66,6 +66,35 @@ O Patrol lê `E2E_DIR` para localizar esta stack e usa `scripts/patrol/run.sh <l
 
 Cada grupo reseta/seeda o banco via `db-seed.sh` + `db/scenarios/<cenario>.sh`, aplica `proxy-mode.sh pass` e roda os testes; o grupo `commercial_whatsapp` sobe o Fake WAHA com `waha-group.sh up` e desliga com `waha-group.sh down`.
 
+### Patrol paralelo (`--jobs N`)
+
+No Linux, `--jobs N` roda até N grupos de uma vez (N de 1 a 3; `--jobs=2` não é aceito; `web` e `all` não aceitam N > 1). O `--jobs` vem depois da plataforma e antes dos grupos; sem `--jobs`, nada muda:
+
+```bash
+(cd flutter-workshop-front && E2E_DIR=../workshop-e2e-stack bash scripts/patrol/run.sh linux --jobs 3)
+# (cd flutter-workshop-front && E2E_DIR=../workshop-e2e-stack bash scripts/patrol/run.sh linux --jobs 2 auth photos)
+```
+
+Para a suíte completa, o recomendado é `--jobs 3`: cerca de 6 a 7 min com 3 workers, contra cerca de 16 min em série. Para um único grupo, use o modo serial: um grupo nunca é dividido entre workers.
+
+Requisitos:
+
+- Só o `db-up.sh` precisa estar no ar. Cada worker cria a própria API, proxy, banco, bucket e KWin; a stack que já está aberta não é usada nem alterada.
+- 3 GB de memória disponível por worker; `PATROL_SKIP_MEMORY_CHECK=1` pula a checagem.
+- Uma execução paralela por usuário por vez; a segunda sai com status 2.
+- A API testada é `API_DIR`, senão o checkout que a stack aberta está rodando, senão o padrão da stack. Ela é impressa no início da execução: confira.
+
+Logs e status:
+
+- Logs em `flutter-workshop-front/build/patrol/w<k>/`, apagados no início do próximo `--jobs`. Logs do modo serial ficam em `build/patrol/`.
+- Status de saída: 0 se todos passaram, 1 se algum teste falhou, 2 se algo não pôde rodar; 2 prevalece sobre 1. Interrompido: 130 (Ctrl+C) ou 143 (SIGTERM); SIGHUP retorna 129.
+
+Limpeza e recuperação:
+
+- Ctrl+C limpa sozinho. Depois de um `kill -9`, o próximo `--jobs` limpa. Se não for possível (por exemplo, o checkout da stack foi apagado), o `worker.sh up` recusa o banco de outro dono e imprime como removê-lo.
+- As cópias em `~/.cache/workshop-patrol/workers` ocupam cerca de 5 GB e podem ser apagadas quando nenhuma execução paralela estiver em andamento; a próxima execução fica mais lenta.
+- Para uso manual, `bash workshop-e2e-stack/scripts/worker.sh up <k>` e `down <k>` (k de 1 a 3) sobem/derrubam a stack isolada do worker `<k>` (exige `db-up.sh` no ar e `API_DIR` válido), com banco `workshop_db_w<k>`, bucket `e2e-photos-patrol-w<k>` e estado em `.runs/workers/w<k>/`.
+
 ---
 
 ## 4. Inspeção e teardown
@@ -82,12 +111,23 @@ bash workshop-e2e-stack/scripts/stack-procs.sh list
 bash workshop-e2e-stack/scripts/stack-down.sh
 ```
 
-Se subiu os componentes manualmente e quer apenas parar processos específicos:
+Postgres e S3 são containers compartilhados pela stack normal e por todos os workers do `--jobs`. Durante uma execução paralela, não use `db-down.sh`, `stack-down.sh` nem `stack-procs.sh kill`. O que cada comando para:
+
+| Comando | O que para |
+| :--- | :--- |
+| `db-down.sh` | Containers Postgres e S3 compartilhados (`docker compose ... down --volumes`); quebra a stack normal e qualquer `--jobs` em andamento. |
+| `stack-down.sh` | Proxy, API, Fake/WAHA real e órfãos da stack normal (`stack-procs.sh kill --all`, que também mata proxies e Fake WAHAs dos workers), containers Postgres/S3 via `db-down.sh` e a worktree temporária. |
+| `stack-procs.sh kill <alvo>` | `--all` e `db` param o container compartilhado do Postgres. `--all`, `proxy` e `waha` também matam proxies e Fake WAHAs dos workers deste checkout. |
+| `api-stop.sh` | Só a API da stack atual (normal, ou worker `<k>` com o `worker.env` dele carregado). |
+| `proxy-stop.sh` | Só o proxy da stack atual (normal, ou worker `<k>` com o `worker.env` dele carregado). |
+| `worker.sh down <k>` | Processos do worker `<k>`, o banco `workshop_db_w<k>` (se for deste checkout) e o bucket `e2e-photos-patrol-w<k>`. Não afeta a stack normal nem os outros workers. |
+
+Para parar só componentes que você subiu manualmente:
 
 ```bash
 bash workshop-e2e-stack/scripts/proxy-stop.sh
 bash workshop-e2e-stack/scripts/api-stop.sh
 bash workshop-e2e-stack/scripts/waha-mock-stop.sh
 bash workshop-e2e-stack/scripts/waha-real-stop.sh
-bash workshop-e2e-stack/scripts/db-down.sh   # só se nenhuma outra stack usa o container
+bash workshop-e2e-stack/scripts/db-down.sh   # compartilhado por stack normal e workers; derruba tudo
 ```
