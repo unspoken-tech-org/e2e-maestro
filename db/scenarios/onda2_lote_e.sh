@@ -18,7 +18,7 @@ source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por stack)
 # com a mesma massa/migrations/dia, restaura o dump em 1 psql em vez das dezenas de
 # chamadas HTTP abaixo. Opt-out: E2E_DB_SNAPSHOT=0.
 source "$S/db-snapshot.sh"
-api() { bash "$S/api.sh" "$@"; }
+api() { bash "$S/api-seed.sh" "$@"; }  # garante o catálogo (Opção B)
 sql() { bash "$S/sql.sh" "$@" >/dev/null; }
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 
