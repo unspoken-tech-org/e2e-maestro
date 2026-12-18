@@ -5,7 +5,7 @@
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
 source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por stack)
-api() { bash "$S/api.sh" "$@"; }
+api() { bash "$S/api-seed.sh" "$@"; }  # garante o catálogo (Opção B)
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 fmt_cnpj() {
   python3 -c 'import sys; c=sys.argv[1]; print(f"{c[:2]}.{c[2:5]}.{c[5:8]}/{c[8:12]}-{c[12:]}")' "$1"
