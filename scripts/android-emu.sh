@@ -120,6 +120,10 @@ list_emulators() {
   "$ADB_BIN" devices 2>/dev/null | awk 'NR > 1 && $1 ~ /^emulator-/ && $2 == "device" { print $1 }' || true
 }
 
+list_all_emulators() {
+  "$ADB_BIN" devices 2>/dev/null | awk 'NR > 1 && $1 ~ /^emulator-/ { print $1 }' || true
+}
+
 contains_line() {
   local needle="$1" haystack="$2"
   grep -Fxq -- "$needle" <<< "$haystack"
@@ -173,6 +177,10 @@ apply_reverse() {
 
 cmd_up() {
   local avd_name="${E2E_ANDROID_AVD:-$DEFAULT_AVD}"
+  local avd_explicit=0
+  if [[ -n "${E2E_ANDROID_AVD:-}" ]]; then
+    avd_explicit=1
+  fi
   local device_serial=""
   local proxy_port="${E2E_PROXY_PORT:-8086}"
   local s3_port="${E2E_S3_PORT:-7070}"
@@ -182,9 +190,10 @@ cmd_up() {
       --avd)
         if [[ $# -lt 2 ]]; then echo "[android-emu] ERRO: --avd exige um valor." >&2; return 2; fi
         avd_name="$2"
+        avd_explicit=1
         shift 2
         ;;
-      --avd=*) avd_name="${1#*=}"; shift ;;
+      --avd=*) avd_name="${1#*=}"; avd_explicit=1; shift ;;
       --device)
         if [[ $# -lt 2 ]]; then echo "[android-emu] ERRO: --device exige um serial." >&2; return 2; fi
         device_serial="$2"
@@ -281,14 +290,24 @@ cmd_up() {
     local available_avds=""
     available_avds="$("$EMULATOR_BIN" -list-avds 2>/dev/null || true)"
     if ! contains_line "$avd_name" "$available_avds"; then
-      echo "[android-emu] ERRO: AVD '$avd_name' não encontrado. AVDs disponíveis:" >&2
-      if [[ -n "$available_avds" ]]; then
-        printf '%s\n' "$available_avds" | sed 's/^/  /' >&2
+      if [[ "$avd_explicit" == "0" && -n "$available_avds" ]]; then
+        local fallback_avd=""
+        fallback_avd="$(head -n1 <<<"$available_avds" | tr -d '\r')"
+        echo "[android-emu] AVISO: AVD padrão '$avd_name' não encontrado; usando primeiro AVD disponível: '$fallback_avd'." >&2
+        avd_name="$fallback_avd"
       else
-        echo "  (nenhum)" >&2
+        echo "[android-emu] ERRO: AVD '$avd_name' não encontrado. AVDs disponíveis:" >&2
+        if [[ -n "$available_avds" ]]; then
+          printf '%s\n' "$available_avds" | sed 's/^/  /' >&2
+        else
+          echo "  (nenhum)" >&2
+        fi
+        return 1
       fi
-      return 1
     fi
+
+    local before_emulators=""
+    before_emulators="$(list_all_emulators)"
 
     mkdir -p "$RUNTIME_DIR"
     local emulator_log="$RUNTIME_DIR/emulator.log"
@@ -312,7 +331,7 @@ cmd_up() {
       current_emulators="$(list_emulators)"
       if [[ -n "$current_emulators" ]]; then
         while IFS= read -r candidate; do
-          if [[ -n "$candidate" ]] && ! contains_line "$candidate" "$existing_emulators"; then
+          if [[ -n "$candidate" ]] && ! contains_line "$candidate" "$before_emulators"; then
             serial="$candidate"
             break
           fi
@@ -368,9 +387,10 @@ cmd_capture_failure() {
 
   local log_tmp="$out_dir/.logcat.$$.tmp"
   local screen_tmp="$out_dir/.screen.$$.tmp"
+  local capture_timeout="${E2E_ANDROID_CAPTURE_TIMEOUT:-20}"
   rm -f "$log_tmp" "$screen_tmp"
 
-  if "$ADB_BIN" -s "$serial" logcat -d >"$log_tmp" 2>/dev/null; then
+  if timeout "$capture_timeout" "$ADB_BIN" -s "$serial" logcat -d >"$log_tmp" 2>/dev/null; then
     mv -f "$log_tmp" "$out_dir/logcat.txt"
     echo "[android-emu] logcat salvo em $out_dir/logcat.txt" >&2
   else
@@ -378,7 +398,7 @@ cmd_capture_failure() {
     echo "[android-emu] AVISO: falha ao capturar logcat de $serial." >&2
   fi
 
-  if "$ADB_BIN" -s "$serial" exec-out screencap -p >"$screen_tmp" 2>/dev/null && [[ -s "$screen_tmp" ]]; then
+  if timeout "$capture_timeout" "$ADB_BIN" -s "$serial" exec-out screencap -p >"$screen_tmp" 2>/dev/null && [[ -s "$screen_tmp" ]]; then
     mv -f "$screen_tmp" "$out_dir/screen.png"
     echo "[android-emu] screenshot salvo em $out_dir/screen.png" >&2
   else
@@ -408,9 +428,12 @@ cmd_down() {
 
   resolve_tools
   local state_serial="" state_managed="" state_pid=""
+  local state_proxy_port="" state_s3_port=""
   state_serial="$(state_get ANDROID_SERIAL)"
   state_managed="$(state_get MANAGED_EMU)"
   state_pid="$(state_get EMULATOR_PID)"
+  state_proxy_port="$(state_get PROXY_PORT)"
+  state_s3_port="$(state_get S3_PORT)"
 
   local serial="$explicit_serial"
   if [[ -z "$serial" ]]; then
@@ -421,9 +444,38 @@ cmd_down() {
     return 2
   fi
 
+  local has_state=0
+  if [[ -f "$STATE_FILE" && ( -z "$state_serial" || "$state_serial" == "$serial" ) ]]; then
+    has_state=1
+  fi
+  local reverse_proxy_port="" reverse_s3_port=""
+  if [[ "$has_state" == "1" ]]; then
+    reverse_proxy_port="$state_proxy_port"
+    reverse_s3_port="$state_s3_port"
+  fi
+  reverse_proxy_port="${reverse_proxy_port:-${E2E_PROXY_PORT:-}}"
+  reverse_s3_port="${reverse_s3_port:-${E2E_S3_PORT:-}}"
+
   if [[ -n "$ADB_BIN" ]]; then
-    "$ADB_BIN" -s "$serial" reverse --remove-all >/dev/null 2>&1 || true
-    echo "[android-emu] adb reverse removido (best-effort) para $serial." >&2
+    if [[ "$has_state" == "1" || -n "$reverse_proxy_port" || -n "$reverse_s3_port" ]]; then
+      local removed_reverse=0
+      if [[ -n "$reverse_proxy_port" ]]; then
+        "$ADB_BIN" -s "$serial" reverse --remove "tcp:${reverse_proxy_port}" >/dev/null 2>&1 || true
+        removed_reverse=1
+      fi
+      if [[ -n "$reverse_s3_port" ]]; then
+        "$ADB_BIN" -s "$serial" reverse --remove "tcp:${reverse_s3_port}" >/dev/null 2>&1 || true
+        removed_reverse=1
+      fi
+      if [[ "$removed_reverse" == "1" ]]; then
+        echo "[android-emu] adb reverse das portas gerenciadas removido (best-effort) para $serial." >&2
+      else
+        echo "[android-emu] estado sem portas conhecidas; adb reverse preservado em $serial." >&2
+      fi
+    else
+      "$ADB_BIN" -s "$serial" reverse --remove-all >/dev/null 2>&1 || true
+      echo "[android-emu] adb reverse removido (best-effort) para $serial." >&2
+    fi
   else
     echo "[android-emu] AVISO: adb não encontrado; adb reverse não removido." >&2
   fi
