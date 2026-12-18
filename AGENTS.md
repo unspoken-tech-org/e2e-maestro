@@ -18,7 +18,7 @@ Local E2E stack (`tmpfs` PostgreSQL, S3 photo gateway, Spring Boot API, fault pr
 
 ## Critical Rules
 
-- **Patrol is the runner:** E2E tests live in `flutter-workshop-front/scripts/patrol/`; run `E2E_DIR=<path>/workshop-e2e-stack bash scripts/patrol/run.sh ...` from the frontend repo.
+- **Patrol is the runner:** E2E tests live in `flutter-workshop-front/patrol_test/` (authoring rules, `impacted.sh`, and `check-ids.sh` live in `flutter-workshop-front/patrol_test/AGENTS.md`); run `E2E_DIR=<path>/workshop-e2e-stack bash scripts/patrol/run.sh ...` from the frontend repo.
 - **Parallel Patrol (Linux):** `E2E_DIR=../workshop-e2e-stack bash scripts/patrol/run.sh linux --jobs 3 [groups...]`; only `db-up.sh` up, 3 GB free RAM per worker (`N=1..3`), `--jobs 3` recommended for the full suite, logs in `flutter-workshop-front/build/patrol/w<k>/`. Stop-command warnings: [docs/quickstart.md](docs/quickstart.md).
 - **Keep proxy in `pass`:** after any fault mode (`502`, `403html`, `403json`, `403revoked`, `refresh400`), restore `proxy-mode.sh pass`.
 - **Synthetic keys only:** never use real QA/PRD keys; local `.env` is gitignored and defaults live in `.env.example`. Never commit `.env` or `.runs`.
