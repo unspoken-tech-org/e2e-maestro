@@ -15,6 +15,7 @@ Local E2E stack (`tmpfs` PostgreSQL, S3 photo gateway, Spring Boot API, fault pr
 - Restore proxy after fault injection: `bash workshop-e2e-stack/scripts/proxy-mode.sh pass`
 - Authenticated HTTP / SQL client: `bash workshop-e2e-stack/scripts/api.sh GET /v1/customers/lookup?q=AP-0001` / `bash workshop-e2e-stack/scripts/sql.sh "SELECT ..."`
 - Inspect traffic and API logs: `bash workshop-e2e-stack/scripts/trace.sh [--errors]` / `bash workshop-e2e-stack/scripts/api-log.sh [--errors]`
+- Start Android AVD or validate a physical device (`--device <serial>`) for Patrol Android: `bash workshop-e2e-stack/scripts/android-emu.sh up|status|down|capture-failure` (see [docs/quickstart.md](docs/quickstart.md))
 
 ## Critical Rules
 
@@ -22,6 +23,7 @@ Local E2E stack (`tmpfs` PostgreSQL, S3 photo gateway, Spring Boot API, fault pr
 - **Parallel Patrol (Linux):** `E2E_DIR=../workshop-e2e-stack bash scripts/patrol/run.sh linux --jobs 3 [groups...]`; only `db-up.sh` up, 3 GB free RAM per worker (`N=1..3`), `--jobs 3` recommended for the full suite, logs in `flutter-workshop-front/build/patrol/w<k>/`. Stop-command warnings: [docs/quickstart.md](docs/quickstart.md).
 - **Keep proxy in `pass`:** after any fault mode (`502`, `403html`, `403json`, `403revoked`, `refresh400`), restore `proxy-mode.sh pass`.
 - **Synthetic keys only:** never use real QA/PRD keys; local `.env` is gitignored and defaults live in `.env.example`. Never commit `.env` or `.runs`.
+- **Android `--device`:** `android-emu.sh` never starts, kills, or changes settings of a physical device; only managed AVDs (`MANAGED_EMU=1`) are shut down, and device state is only touched via `adb reverse`.
 - **Isolation:** `E2E_USE_PORTLESS=1` (default when `portless` is on `PATH`) allocates per-session routes/ports; set `E2E_SESSION_ID` or `E2E_RUNS_DIR` for parallel stacks (`E2E_USE_PORTLESS=0` to opt out).
 - **WhatsApp:** Fake WAHA / real WAHA bind only `127.0.0.1:${E2E_WAHA_PORT:-3010}`; real WAHA requires dev safety lock (`--whatsapp-redirect-to` or `--whatsapp-allowlist`).
 - **Git & Human Gates:** Follow [workshop-coord/GIT_AND_DEPLOY.md](../workshop-coord/GIT_AND_DEPLOY.md) and [workshop-coord/templates/commits.md](../workshop-coord/templates/commits.md).
