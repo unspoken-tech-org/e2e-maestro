@@ -269,6 +269,9 @@ if [[ "$E2E_PHOTOS_STORAGE" == "1" ]]; then
     APP_PHOTOS_STORAGE_CHECKSUM_VALIDATION=when-required
     APP_PHOTOS_STORAGE_ACCESS_KEY="$E2E_S3_ACCESS_KEY"
     APP_PHOTOS_STORAGE_SECRET_KEY="$E2E_S3_SECRET_KEY"
+    # Leitura de etiqueta (A1/WORKS-167): coleta opt-in de amostras usa o mesmo
+    # bucket (`label-scan-samples/{scanId}`); `E2E_LABEL_SCAN_SAMPLES=0` desliga.
+    APP_LABEL_SCAN_SAMPLE_COLLECTION_ENABLED="$([[ "${E2E_LABEL_SCAN_SAMPLES:-1}" == 0 ]] && echo false || echo true)"
   )
   echo "[api] fotos: storage habilitado em $(e2e_s3_endpoint) (bucket $E2E_S3_BUCKET)."
 else

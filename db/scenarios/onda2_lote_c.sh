@@ -12,7 +12,7 @@
 set -euo pipefail
 S="$(cd "$(dirname "$0")/../../scripts" && pwd)"
 source "$S/lib.sh"   # RUNS_DIR (respeita E2E_RUNS_DIR por stack)
-api() { bash "$S/api.sh" "$@"; }
+api() { bash "$S/api-seed.sh" "$@"; }  # garante o catálogo (Opção B)
 jget() { python3 -c "import json,sys;d=json.load(sys.stdin);print($1)"; }
 
 out="$RUNS_DIR/scenario-lote_c.env"
