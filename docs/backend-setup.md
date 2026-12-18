@@ -10,6 +10,7 @@ Principais variáveis:
 - `E2E_API_PORT`/`E2E_PROXY_PORT`/`E2E_WEB_PORT`: portas fixas (default `8085`/`8086`/`3000`). Com portless, viram portas efêmeras por sessão e rotas `https://w<k>-<serviço>.<sessão>.localhost`.
 - `E2E_USE_PORTLESS=0`: opt-out do portless (portas fixas).
 - `E2E_ADMIN_API_KEY` e demais chaves sintéticas: usadas nos testes e nos seeds (`db/sql/00_auth.sql`).
+- `E2E_LABEL_SCAN_FIXTURE`: quando definida e não vazia, `api-start.sh` a repassa à API Spring como `APP_LABEL_SCAN_FAKE_FIXTURE`.
 
 ---
 
@@ -47,6 +48,7 @@ bash workshop-e2e-stack/scripts/api-start.sh /caminho/para/worktree-api
 - `api-start.sh` grava a origem exata da API em `$E2E_RUNS_DIR/api.source` (usada por `waha-group.sh` para religar no mesmo código) e o marcador `api.whatsapp`.
 - `api.sh <METHOD> <path> [body]` usa uma chave ADMIN dedicada de cenário (`$RUNS_DIR/scenario-api-key`) para chamadas ad-hoc; `keygen.sh --role ADMIN --name ...` cria chaves sintéticas extras.
 - Logs: `$E2E_RUNS_DIR/api.log`; build: `$E2E_RUNS_DIR/api-build.log`.
+- Fixture de leitura de etiqueta (WORKS-169): `E2E_LABEL_SCAN_FIXTURE=<valor> bash workshop-e2e-stack/scripts/api-start.sh` exporta `APP_LABEL_SCAN_FAKE_FIXTURE=$E2E_LABEL_SCAN_FIXTURE` para a API Spring.
 
 ---
 
@@ -66,6 +68,8 @@ bash workshop-e2e-stack/scripts/proxy-stop.sh
 ```
 
 Sempre volte para `proxy-mode.sh pass` depois de injetar falhas.
+
+O proxy repassa headers de requisição customizados intactos — só remove hop-by-hop e reescreve `Host` — incluindo `X-Workshop-Label-Fixture` (também listado em `ALLOWED_HEADERS` do preflight CORS). Ele não tem injeção dinâmica de headers: `proxy-mode.sh` controla apenas os modos de falha; a fixture de etiqueta vem de `E2E_LABEL_SCAN_FIXTURE` no boot da API ou do header `X-Workshop-Label-Fixture` enviado pelo cliente.
 
 Inspeção de tráfego e logs:
 

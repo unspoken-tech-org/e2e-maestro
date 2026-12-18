@@ -56,7 +56,13 @@ for _origin in os.environ.get("E2E_PROXY_EXTRA_ORIGINS", "").split(","):
     _origin = _origin.strip()
     if _origin:
         ALLOWED_ORIGINS.add(_origin)
-ALLOWED_HEADERS = "Authorization, Content-Type, X-API-Key, X-Request-Id, Idempotency-Key"
+# Headers de requisição permitidos no preflight CORS. O _forward repassa qualquer
+# header (exceto hop-by-hop/Host) intacto; X-Workshop-Label-Fixture (WORKS-169)
+# precisa constar aqui para clientes web/WebView conseguirem enviá-lo via CORS.
+ALLOWED_HEADERS = (
+    "Authorization, Content-Type, X-API-Key, X-Request-Id, Idempotency-Key, "
+    "X-Workshop-Label-Fixture"
+)
 ALLOWED_METHODS = "GET, POST, PUT, DELETE, PATCH, OPTIONS"
 HOP_BY_HOP = {
     "connection",

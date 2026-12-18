@@ -278,6 +278,14 @@ else
   echo "[api] fotos: E2E_PHOTOS_STORAGE=0 (app.photos.storage.enabled=false; operações de foto respondem 502)."
 fi
 
+# Fixture sintética da leitura de etiqueta (WORKS-169): repassada para a API Spring
+# como APP_LABEL_SCAN_FAKE_FIXTURE somente quando definida e não vazia.
+LABEL_FIXTURE_ENV=()
+if [[ -n "${E2E_LABEL_SCAN_FIXTURE:-}" ]]; then
+  LABEL_FIXTURE_ENV=(APP_LABEL_SCAN_FAKE_FIXTURE="$E2E_LABEL_SCAN_FIXTURE")
+  echo "[api] label scan: fixture sintética ativa (E2E_LABEL_SCAN_FIXTURE -> APP_LABEL_SCAN_FAKE_FIXTURE)."
+fi
+
 # Modo portless: garante o daemon do proxy de pé ANTES de resolver URLs/CORS
 # (com o proxy parado, `portless get` devolve fallback http://...:1355 em vez de https://).
 if [[ "$E2E_PORTLESS" == 1 ]]; then
@@ -314,6 +322,7 @@ echo "[api] iniciando $API_EFFECTIVE_MODE em $TARGET_DIR (porta $E2E_API_PORT, D
     WHATSAPP_DEV_REDIRECT_TO="${WHATSAPP_DEV_REDIRECT_TO:-}" \
     WHATSAPP_DEV_ALLOWLIST="${WHATSAPP_DEV_ALLOWLIST:-}" \
     ${PHOTOS_ENV[@]+"${PHOTOS_ENV[@]}"} \
+    ${LABEL_FIXTURE_ENV[@]+"${LABEL_FIXTURE_ENV[@]}"} \
     "${API_RUN_CMD[@]}"
 ) >>"$LOG_FILE" 2>&1 &
 
